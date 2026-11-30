@@ -335,6 +335,17 @@ class Records(unittest.TestCase):
         self.assertNotIn('no credit', manifest['recordings_note'])
         self.assertIn('A. Recordist', page)
 
+    def test_wav_recordings_need_no_ffmpeg_whatever_the_configuration_names(self):
+        from sfxlib import render
+        folder = helpers.scratch('samples_no_ffmpeg')
+        samples.add(as_folder(folder / 'test-sounds', pack_members()), folder / 'library', licence='CC0-1.0')
+        proj = project.validate({'schema': 'sound-effects/1', 'title': 't', 'variants': 1, 'sounds': [
+            {'id': 'knock', 'category': 'impact', 'layers': [
+                {'source': {'type': 'sample', 'library': 'test-sounds', 'file': 'woodKnock_light_000'}, 'length': 0.3}]}]})
+        for n, config in enumerate(({'soundfonts': {}}, {'ffmpeg': {'path': str(folder / 'gone.exe')}})):
+            report = render.render(proj, folder / f'render_{n}', config=config, samples=folder / 'library', page=False)
+            self.assertEqual(report['files'], 1)
+
     def test_a_render_without_recordings_records_none(self):
         from sfxlib import render
         folder = helpers.scratch('samples_none')

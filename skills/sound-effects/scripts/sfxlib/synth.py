@@ -1,6 +1,6 @@
 """Rendering: one layer, then a whole sound (its layers summed, then its fixed chain, then a tidy ending), or a loop.
 
-A layer runs source -> filter -> drive -> envelope -> gain -> placement. After the layers are summed the chain runs in
+A layer runs source -> filter -> drive -> envelope -> Surge effects -> gain -> placement. After the layers are summed the chain runs in
 a fixed order, each stage only when the sound names it: console, eq, tilt, saturation, compressor, delay, room, fade;
 then a DC block.
 Random parts are drawn from streams seeded by the sound's seed, the layer's position and the part's name, so renders
@@ -32,6 +32,7 @@ DC_BLOCK_HZ = 10.0       # a first-order high-pass below hearing takes out any D
 EVENT_MAX_S = 3.0        # a layer of a loop up to this long is an event that should be heard over the rest of the loop
 OVER_REST_S = 0.05       # ... judged over its loudest 50 ms
 RUN_OUT_MIN_S = 0.01     # a layer that outlasts its recording by less than this is only rounding
+WET_SILENT = 0.01        # a layer's effects have let go of its recording where they are this far under its peak (-40 dB)
 RUN_OUT_LEVEL = 0.1      # ... and a layer under -20 dB there, by its envelope and how far the recording has died away
 STRAY_ENVELOPE = 0.1     # a tick the layer's envelope holds under -20 dB is not in the sound
 RUN_OUT_TAIL_S = 0.01    #     (the recording's last 10 ms against its level over the part played), has let it go
@@ -234,6 +235,10 @@ def layer_signal(layer, seed, index, channels=1, loop=False, instruments=None, s
     if info is not None and info.get('stray'):           # a tick the layer ends or fades before is not in the sound
         info['stray'] = [k for k in info['stray'] if k < n and float(env[k]) >= STRAY_ENVELOPE]
     sig = sig * (env if sig.ndim == 1 else env[:, None])
+    if layer.get('surge_fx'):
+        if getattr(instruments, 'fx', None) is None:
+            raise ValueError("a layer's Surge effects are takes kept beside the project: render it with sfx.py render")
+        sig = instruments.effects(layer, sig, seed, index, channels, samples)
     return sig * 10 ** (float(layer.get('gain_db', 0.0)) / 20)
 
 
@@ -314,9 +319,14 @@ def _layer_report(layer, frames, start, info=None):
     top = int(np.argmax(level))
     out = {'source': name, 'peak_db': round(20 * math.log10(max(float(level[top]), 1e-10)), 1),
            'peak_s': round((start + top) / RATE, 3)}
-    if info and info.get('level_there', 0.0) >= RUN_OUT_LEVEL and len(frames) - info['ends'] >= RUN_OUT_MIN_S * RATE:
-        out['runs_out_s'] = round(info['ends'] / RATE, 3)
-        out['length_s'] = round(len(frames) / RATE, 3)
+    own = max(1, curves.samples(layer['length']))             # its effects may ring on past it
+    ends = info.get('ends') if info else None
+    if ends is not None and layer.get('surge_fx'):            # ... and past its recording
+        heard = np.nonzero(level > WET_SILENT * level[top])[0]
+        ends = max(ends, int(heard[-1]) + 1 if len(heard) else 0)
+    if ends is not None and info.get('level_there', 0.0) >= RUN_OUT_LEVEL and own - ends >= RUN_OUT_MIN_S * RATE:
+        out['runs_out_s'] = round(ends / RATE, 3)
+        out['length_s'] = round(own / RATE, 3)
     if info and info.get('stray'):
         out['stray_attacks_s'] = [round((start + k) / RATE, 3) for k in info['stray']]
     return out

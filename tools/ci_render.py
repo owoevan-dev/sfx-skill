@@ -1,7 +1,9 @@
 """Render the small fixed project CI looks at: its masters are compared across systems (ci_compare.py) and its audition
-page is opened in real browsers (tests/browser).
+page is opened in real browsers (tests/browser). With a second folder, a render of the same project, two of its sounds (a one-shot and a
+loop) are changed and the page compares the two.
 
-Usage: python tools/ci_render.py OUT_FOLDER"""
+Usage: python tools/ci_render.py OUT_FOLDER [EARLIER_RENDER]"""
+import copy
 import sys
 from pathlib import Path
 
@@ -22,10 +24,19 @@ PROJECT = {
 }
 
 
+def changed(project_data):
+    data = copy.deepcopy(project_data)
+    for name, params in (('zap', {'start_hz': 900}), ('breeze', {'band_hz': 400.0})):
+        next(s for s in data['sounds'] if s['id'] == name)['params'] = params
+    return data
+
+
 def main():
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         raise SystemExit(__doc__)
-    report = render.render(project.validate(PROJECT), sys.argv[1], ffmpeg=ffmpeg.find())      # with FFmpeg the page holds FLAC
+    earlier = sys.argv[2] if len(sys.argv) == 3 else None
+    report = render.render(project.validate(changed(PROJECT) if earlier else PROJECT), sys.argv[1], ffmpeg=ffmpeg.find(),      # with FFmpeg the page holds FLAC
+                           previous=earlier)
     print(f"{report['files']} files in {sys.argv[1]}, {report['flags']} flags")
     return 1 if report['flags'] else 0
 

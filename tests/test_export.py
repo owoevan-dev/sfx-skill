@@ -165,6 +165,26 @@ class Targets(Base):
         y = np.concatenate([np.zeros((120, 1)), x])[:48000]
         self.assertAlmostEqual(export.time_shift_ms(x, y), 2.5)
 
+    def test_ffmpeg_is_told_what_it_reads_and_opens_nothing_else(self):
+        calls = []
+
+        def run(ffmpeg, args, data=None, timeout=None):
+            calls.append((list(args), data))
+            return b''
+
+        with mock.patch.object(export, '_run', run):
+            export.encode('ffmpeg', 'ogg', self.base / 'master.wav', self.base / 'out.ogg')
+            export.encode('ffmpeg', 'flac', b'RIFF', self.base / 'out.flac')
+            for name in ('out.ogg', 'out.mp3', 'out.flac'):
+                export.decode('ffmpeg', self.base / name, 1)
+        (one, _), (two, data), *decoded = calls
+        self.assertEqual(one[:4], ['-f', 'wav', '-protocol_whitelist', 'file'])
+        self.assertEqual(one[4], '-i')
+        self.assertEqual(two[:6], ['-f', 'wav', '-protocol_whitelist', 'pipe', '-i', 'pipe:0'])
+        self.assertEqual(data, b'RIFF')
+        for (args, _), name in zip(decoded, ('ogg', 'mp3', 'flac')):
+            self.assertEqual(args[:5], ['-f', name, '-protocol_whitelist', 'file', '-i'])
+
     def test_the_command_line(self):
         out = self.base / 'cli'
         proc = subprocess.run([sys.executable, str(helpers.SCRIPTS / 'sfx.py'), 'export', str(self.render), '--target',

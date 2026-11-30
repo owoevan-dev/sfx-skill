@@ -125,7 +125,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg
-      - run: python tools/ci_render.py "$RUNNER_TEMP/render"
+      - run: python tools/ci_render.py "$RUNNER_TEMP/render" && python tools/ci_render.py "$RUNNER_TEMP/render_2" "$RUNNER_TEMP/render"
       - name: Install the browsers
         working-directory: tests/browser
         run: |
@@ -135,4 +135,4 @@ jobs:
         working-directory: tests/browser
         env:
           SFX_PAGE_FLAC: "1"
-        run: node audition.mjs "$RUNNER_TEMP/render/audition.html"
+        run: node audition.mjs "$RUNNER_TEMP/render/audition.html" && node audition.mjs "$RUNNER_TEMP/render_2/audition.html" && node rounds.mjs "$RUNNER_TEMP/render_2/audition.html"

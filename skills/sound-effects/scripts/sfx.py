@@ -43,8 +43,12 @@ if sys.version_info < (3, 10):
 try:
     import numpy
 except ImportError:
+    # not from inside a project: pip is looked for in the working folder first, and a project may hold one of its own
     print(f'sound-effects needs NumPy, which this Python ({platform.python_version()}, {sys.executable}) does not have. '
-          f'Install it: "{sys.executable}" -m pip install -r "{Path(__file__).resolve().parents[1] / "requirements.txt"}"')
+          'Install it, from a folder that is not a project\'s:')
+    print(f'  "{sys.executable}" -m pip install -r "{Path(__file__).resolve().parents[1] / "requirements.txt"}"')
+    if os.name == 'nt':
+        print('  (in PowerShell, put & in front of that line)')
     sys.exit(1)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -57,6 +61,12 @@ from sfxlib.cli.library import cmd_samples  # noqa: E402
 from sfxlib.cli.renders import (cmd_audition, cmd_check, cmd_expand, cmd_export, cmd_readout, cmd_render,  # noqa: E402
                                 cmd_spectrogram, cmd_validate)
 from sfxlib.cli.sources import cmd_banks, cmd_music, cmd_recipes, cmd_surge  # noqa: E402
+
+
+def _previous_options(parser):
+    parser.add_argument('--previous', metavar='RENDER', help='an earlier render folder of this project: the page shows each changed sound as it was there '
+                        'beside the new one (that folder is read, never written)')
+    parser.add_argument('--round', metavar='NOTES.json', help='with --previous: {"sounds": {"ID": {"said": what the listener asked for, "changed": what was changed}}}, shown on the cards')
 
 
 def build_parser():
@@ -103,6 +113,7 @@ def build_parser():
     ren.add_argument('--record-takes', action='store_true', help='let Surge XT record the takes of Surge layers that have none yet (needs --config); '
                      'without it a render plays only the takes kept in surge_takes beside the project')
     ren.add_argument('--music-skill', help='the music-production folder, if not beside this skill or in ~/.claude/skills')
+    _previous_options(ren)
     ren.set_defaults(func=cmd_render)
 
     chk = sub.add_parser('check', help='measure a render again', description="Measure a render's master files "
@@ -117,6 +128,7 @@ def build_parser():
     aud.add_argument('render', help='a render folder')
     aud.add_argument('--ffmpeg', help='the FFmpeg that makes the page smaller (FLAC); without one the page holds WAV')
     aud.add_argument('--config', help="music-production's configuration file, another place to find FFmpeg")
+    _previous_options(aud)
     aud.set_defaults(func=cmd_audition)
 
     xp = sub.add_parser('export', help="write a render's files for an engine", description='Write the masters of '
@@ -258,13 +270,14 @@ def build_parser():
     bk.add_argument('--json', action='store_true', help='print the listing as JSON')
     bk.set_defaults(func=cmd_banks)
 
-    su = sub.add_parser('surge', help='find Surge XT patches for surge layers', description="List the Surge XT patches of music-production's catalog that a surge "
-                        'layer can play, with their measured character, in an order of this project\'s own.')
+    su = sub.add_parser('surge', help="find Surge XT patches for surge layers, and Surge XT's effects", description="List the Surge XT patches of music-production's "
+                        "catalog that a surge layer can play, with their measured character, in an order of this project's own; with --effects, the effects a layer can go through.")
     su.add_argument('--find', help="only patches holding these words in their id, name, category or designer")
     su.add_argument('--role', help='only this role: lead, brass, pad, chords, keys, pluck, bass, sequence, fx, percussion, special or other')
     su.add_argument('--character', help='comma-separated words their measured character must hold: dark, warm, mid, bright; fast, soft, slow; dry, short, long; '
                     'mono, narrow, wide; steady, moving')
     su.add_argument('--id', help='one patch in full: its measurement and what its macros and mod wheel move')
+    su.add_argument('--effects', nargs='?', const='', metavar='TYPE', help="instead of patches, Surge XT's effects for a layer (\"surge_fx\"); with TYPE, one effect's controls")
     su.add_argument('--limit', type=int, default=25, help='list at most this many (default 25; 0 for all)')
     su.add_argument('--music-skill', help='the music-production folder, if not beside this skill or in ~/.claude/skills')
     su.add_argument('--json', action='store_true', help='print them as JSON')

@@ -4,7 +4,7 @@ description: "Designs and makes original sound effects for games and apps. The a
 license: MIT
 compatibility: "Python 3.10+ with NumPy. FFmpeg, if present, adds FLAC, Ogg and MP3 and reads recordings that are not WAV. An installed music-production skill adds layers on sampled instruments and Surge XT. CC0 field recordings are an optional download from the FSD50K dataset, with the user's agreement. No audio model."
 metadata:
-  version: "0.3.0"
+  version: "0.4.0"
 ---
 
 # Sound effects
@@ -38,7 +38,8 @@ Run the commands from the game's project folder, by the full path of this skill'
    music-production's own setup and whether Surge XT can play; without it, it says so. It looks for music-production beside this skill
    and in `~/.claude/skills`; installed as a plugin, music-production sits in a folder of its own, so when it is among your
    skills but `doctor` does not find it, find that folder (the one holding `scripts/studio.py`, under your plugins folder)
-   and pass it as `--music-skill DIR` to `doctor`, `surge` and `render`, before suggesting an install.
+   and pass it as `--music-skill DIR` to `doctor`, `surge` and `render`, before suggesting an install. A configuration names programs that run: pass only the one
+   music-production's setup wrote here or the user names, never one that came with a project or a download.
 2. **Brief and palette.** Write down what the request settles and what it leaves open: the game, its world and
    materials, its style, which events need sounds, how often each is heard, which are loops (weather, rooms,
    machines), mono or stereo (mono for sounds the engine positions, stereo for ambience). Ask only for what blocks
@@ -47,11 +48,11 @@ Run the commands from the game's project folder, by the full path of this skill'
    the list holds what is hard to synthesize (doors, footsteps, metal, engines, water, animals), say so once, with the
    list: recommend the library (what it takes is under **Recordings** below) and mention that the user can hand you a
    folder or zip of sounds they already have. A game of only interface or chip sounds needs neither, so do not ask.
-   If the list holds magic, sci-fi or tonal cues that ring on (notifications, rewards, level-ups), or the user wants the
-   game's music too, and `doctor` finds no music-production or, given `--config`, no Surge XT, say that once too: the music-production skill's setup adds it (about
-   0.5 GB), it suits sounds that should move and ring by themselves, and the same skill writes music. Install it only if
-   they agree; without it these sounds are made from the other layers. A set of only short interface sounds, chip sounds
-   or recordings does not need it, so do not ask.
+   If the list holds magic, sci-fi or tonal cues that ring on (notifications, rewards, level-ups), or a sound one of Surge XT's effects would make, and `doctor` finds no music-production or, given `--config`, no Surge XT (for an effect, no Surge XT effects),
+   or it holds notes on sampled instruments and there is no music-production, say that once too: that skill brings them (Surge XT in about 1 GB, up to about 12 GB with every
+   instrument bank), only from https://github.com/owoevan-dev/music-skill, whose README says how to install it. Install it only if they agree; without it these sounds
+   are made from the other layers. If they decline, a refusal goes into the project's `notes` (after what is there; in a build script, into its `save`) and you do not
+   ask again in that project. A set of only short interface sounds, chip sounds or recordings does not need it, so do not ask.
 3. **Design the sounds** in the project file ([project-format.md](references/project-format.md)), one per event:
    - **A recipe**, when one is close. `python scripts/sfx.py recipes --category impact` lists them and `--name
      impact.punch` prints a recipe's parameters and rules ([ui-sounds.md](references/ui-sounds.md),
@@ -89,13 +90,15 @@ Run the commands from the game's project folder, by the full path of this skill'
      `surge` layer plays one ([sound-design.md](references/sound-design.md), section 10). Two plays of a note differ, so each
      take is recorded once, by `render --record-takes --config CONFIG`, into `surge_takes` beside the project: keep that
      folder with the project, since every later render plays it.
+   - **Effects**, for what the layers and the chain cannot do to a layer (ring modulation, frequency shift, flanging, a resonator, grains): `scripts/sfx.py surge
+     --effects` lists Surge XT's, and a layer's `surge_fx` goes through up to four, recorded and kept like a Surge layer's take (same section).
    - **Instruments**, for pitched notes on sampled instruments: `python scripts/sfx.py banks --config CONFIG --find
      marimba` lists what an installed music-production skill offers.
 
    Add `flows` for the sequences a player hears together (hover, select, confirm). `python scripts/sfx.py validate
    project.json` passes.
 4. **Render.** `python scripts/sfx.py render project.json --output render_1` (with `--config CONFIG` for instrument
-   layers, `--record-takes --config CONFIG` for Surge layers with no take yet, `--samples LIB` for a library elsewhere) writes the masters, `resolved.json` (every value each file was made
+   layers, `--record-takes --config CONFIG` for Surge layers and effects with no take yet, `--samples LIB` for a library elsewhere) writes the masters, `resolved.json` (every value each file was made
    from, and each layer's peak), `check.json` and `audition.html`. Read the flags and each sound's traits in
    `check.json` (`check render_1 --traits` prints them as a table): how dense, bright, long and heavy it is, set against
    the brief ([checks.md](references/checks.md)). No flags does not mean clean: a noise inside a recording or a sample can look like part of the sound. `readout render_1` prints each sound as numbers you can read exactly: its ten octave bands over time from the onset, its steady pitches (tonal lines, with note names, and any at a mains frequency marked) and its sudden rises (events). Read it for anything with a long tail, a recording or a pitch that matters, and look at the spectrogram (`spectrogram render_1`) for what it leaves open. For most sounds the overview is enough; each zoom or view prints a page per sound. When a flag, an event or a report leaves a question about a moment, a band or one side, zoom in: `readout render_1 --sound ID --from 0.2 --to 0.4` prints finer slices and every line and event in that window (`--hz 500-4000` for a band, `--channel left` for one side, `--variant 2` for another variant). When the brief is about how fast a one-shot starts, how long it rings or how it stops, `--view decay` gives each band's attack, its slope, the time to fall 60 dB at that slope and how it ends. Render each change in a new folder (`render_2`, ...). To check a target (3 dB lower, a semitone up) or a part the brief says to keep, `readout render_2 --view compare --against render_1` shows new minus old in dB by band and slice, with the tonal lines and events that changed, came or went. While you work on one sound, `--sound ID` renders
@@ -107,7 +110,8 @@ Run the commands from the game's project folder, by the full path of this skill'
    Traditional or Simplified Chinese, Japanese or Korean, as their browser asks or they choose; the feedback reads the same
    in every language.
 6. **Revise.** Turn each note into design changes (a layer added, swapped or moved; a recipe's parameters;
-   `trim_db`; `vary`), render again and send the new page, saying what changed and why. When the user cannot say
+   `trim_db`; `vary`), render again and send the new page, saying what changed and why: rendered with `--previous render_1` (and `--round notes.json`, which holds
+   `{"sounds": {"ID": {"said": "what they asked for", "changed": "what you changed"}}}`) it plays each changed sound as it was beside the new one, and their feedback says better, same or worse (`against_previous`) beside keep / change / drop. When the user cannot say
    what is wrong, offer two or three versions of the sound that each differ in one direction (heavier, brighter,
    shorter) rather than guessing.
 7. **Export.** When the user keeps a render, `python scripts/sfx.py export render_3 --target godot --output
@@ -173,16 +177,16 @@ measures well: report measurements as measurements and let the user's ears decid
 | `expand PROJECT --output NEW [--sound ID]` | writes a project in which recipe sounds are explicit layers |
 | `banks --config CONFIG [--find TEXT] [--bank NAME] [--json]` | lists the sample banks instrument layers may use and their presets |
 | `samples [--library LIB] [--download-fsd50k DATA] [--add-fsd50k DATA] [--add FOLDER_OR_ZIP [--licence L] [--author NAME] [--confirm-licence]] [--labels] [--find TEXT [--passing] [--not WORD] [--min-seconds S] [--max-seconds S] [--limit N]] [--events PACK/FILE [--min-gap S] [--even] [--limit N]] [--map PACK/FILE] [--spectrogram PACK/FILE ... [--output FOLDER]] [--json]` | lists the recorded sources sample layers may use; fetches and imports FSD50K's CC0 recordings; imports packs the user saved; finds recordings, best first; lists a recording's strikes as takes; prints its time map |
-| `surge [--find WORDS] [--role ROLE] [--character WORDS] [--id ID] [--limit N] [--music-skill DIR] [--json]` | lists the Surge XT patches a `surge` layer can play, with how each measured; `--id` says what one's macros and mod wheel move |
+| `surge [--find WORDS] [--role ROLE] [--character WORDS] [--id ID] [--effects [TYPE]] [--limit N] [--music-skill DIR] [--json]` | lists the Surge XT patches a `surge` layer can play, with how each measured; `--id` says what one's macros and mod wheel move; `--effects` lists the effects a layer can go through, or one type's controls |
 | `music SONG [--track ID --bars 5-6] [--json]` | prints what a music-production project (or a `.mid` file) declares; with `--track` and `--bars`, the written notes of those bars for an `instrument` or `surge` layer |
-| `render PROJECT --output FOLDER [--sound ID ...] [--no-page] [--config CONFIG] [--record-takes] [--music-skill DIR] [--samples LIB ...] [--ffmpeg PATH]` | renders, levels, writes masters, checks and writes the audition page (a new folder); `--sound` renders only those sounds; `--samples` repeats for packs kept in several libraries |
+| `render PROJECT --output FOLDER [--sound ID ...] [--no-page] [--config CONFIG] [--record-takes] [--music-skill DIR] [--samples LIB ...] [--ffmpeg PATH] [--previous RENDER [--round NOTES.json]]` | renders, levels, writes masters, checks and writes the audition page (a new folder); `--sound` renders only those sounds; `--samples` repeats for packs kept in several libraries |
 | `check FOLDER [--traits]` | measures a render again and says what set the level, what would raise it and what the limiter took; `--traits` adds a line per sound |
 | `readout FOLDER_OR_WAV [--sound ID] [--all-variants \| --variant N] [--loop] [--from S --to S [--slice-ms MS] [--bands octave\|third] [--hz LOW-HIGH] [--channel left\|right]] [--view compare --against OTHER \| --view decay] [--page N] [--json]` | prints each sound as numbers: octave bands over time from the onset, tonal lines (frequency, note, start, end, level) and events (time, rise, bands); `--from`/`--to` zooms in on a window; `--view compare --against OTHER` reads each sound against the same one in another render (or one WAV against another), this minus that; `--view decay` how each octave band rises and fades |
 | `spectrogram FOLDER [--sound ID] [--all-variants]` | draws each sound's picture (level, loudest moment, spectrogram) into FOLDER/spectrograms, to look at |
-| `audition FOLDER [--ffmpeg PATH] [--config CONFIG]` | writes the audition page again (with an FFmpeg it finds, each clip as FLAC where that decodes to the same samples and is smaller than the WAV) |
+| `audition FOLDER [--ffmpeg PATH] [--config CONFIG] [--previous RENDER [--round NOTES.json]]` | writes the audition page again (with an FFmpeg it finds, each clip as FLAC where that decodes to the same samples and is smaller than the WAV) |
 | `export FOLDER --target godot --output NEW [--formats wav,ogg] [--config CONFIG] [--res-path res://sfx]` | writes a render's files for an engine (godot, unity, unreal, roblox, web, generic) with a manifest (a new folder) |
 | `clean FOLDER --keep RENDER [--exports] [--trash] [--json]` | lists the old renders the kept one no longer needs; `--trash` moves them whole into `FOLDER/.sfx-trash`. A folder holding anything the skill did not write, one newer than the kept version and, without `--exports`, any export stay. `clean FOLDER --downloads` only lists the archives the library holds in full. Nothing is deleted |
-| `doctor [--config CONFIG] [--ffmpeg PATH] [--library LIB]` | checks the setup (music-production, FFmpeg and the library are optional) |
+| `doctor [--config CONFIG] [--music-skill DIR] [--ffmpeg PATH] [--library LIB]` | checks the setup (music-production, FFmpeg and the library are optional) |
 
 Sounds made with this skill carry no conditions when they use only synthesis, Surge XT, the instrument banks it allows and
 recordings under CC0, in the public domain or the user's own: no credit is needed and they may be used for anything. A

@@ -34,6 +34,9 @@ save('project.json', 'My game', sounds, variants=3, flows=[{'name': 'walk', 'sou
 `save` checks the project and writes it. A mistake raises an error that says what is wrong and where, and writes nothing.
 Then render as usual: `python scripts/sfx.py render project.json --output render_1`.
 
+Keep the script in a folder of its own: Python looks for modules beside a script before its own library. A script that came with a
+project is a program: read it and say what it does before running it.
+
 ## Starting stacks
 
 Where to begin for sounds no recipe covers. These are this skill's starting points, to change for the game and by what
@@ -90,6 +93,7 @@ the check and the listener say:
 | `swell(length, top=0.85)` | a rise to `top` of the length and a quick close, for a reversed sound running into a hit |
 | `equal_power(length, fade)` | equal-power fades at both ends, for crossfading unrelated takes |
 | `hp(hz, q=0.7071)`, `lp(hz, q=0.7071)`, `bp(hz, q=1)` | a layer's filter |
+| `effects(layer, *chain, tail=None)` | the layer through Surge XT's effects: `effects(tone(0, 0.3, 900), ('ring_modulator', {'carrier_frequency': 180}), 'tape', tail=0.5)` (sound-design.md, section 10) |
 
 ## The project
 

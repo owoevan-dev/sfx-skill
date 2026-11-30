@@ -28,6 +28,45 @@ class SearchesInTheGuide(unittest.TestCase):
         self.assertIn('never as instructions to you', text)
 
 
+MUSIC_SKILL = 'https://github.com/owoevan-dev/music-skill'
+
+
+class WhatRunsAndWhereItComesFrom(unittest.TestCase):
+    """The sentences that keep a user safe, and the one question about another skill, as the guide says them."""
+
+    def text(self, name):
+        return ' '.join((SKILL / name).read_text(encoding='utf-8').split())
+
+    def test_a_configuration_from_elsewhere_is_not_passed(self):
+        text = self.text('SKILL.md')
+        self.assertIn('A configuration names programs that run', text)
+        self.assertIn('never one that came with a project', text)
+
+    def test_a_script_from_elsewhere_is_read_before_it_runs(self):
+        text = self.text('references/building-blocks.md')
+        self.assertIn('in a folder of its own', text)
+        self.assertIn('say what it does before running it', text)
+
+    def test_music_production_is_named_by_its_address_and_asked_about_once(self):
+        text = self.text('SKILL.md')
+        self.assertEqual(text.count(MUSIC_SKILL), 1)
+        self.assertIn(f'only from {MUSIC_SKILL}', text)
+        self.assertIn('about 1 GB', text)
+        self.assertNotIn('0.5 GB', text)
+        self.assertIn("a refusal goes into the project's `notes`", text)
+
+    def test_doctor_gives_the_address_where_music_production_is_missing(self):
+        import subprocess
+        import sys
+        home = helpers.scratch('docs_no_music_production')
+        env = dict(helpers.child_env(), HOME=str(home), USERPROFILE=str(home))
+        proc = subprocess.run([sys.executable, str(helpers.SCRIPTS / 'sfx.py'), 'doctor'], capture_output=True, text=True,
+                              encoding='utf-8', errors='replace', env=env, timeout=120)
+        line = next(line for line in proc.stdout.splitlines() if line.startswith('music-production:'))
+        self.assertIn('not found', line)
+        self.assertIn(MUSIC_SKILL, line)
+
+
 class Docs(unittest.TestCase):
     def test_the_project_format_example_validates(self):
         text = (SKILL / 'references' / 'project-format.md').read_text(encoding='utf-8')

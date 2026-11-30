@@ -111,5 +111,5 @@ jobs:
           PY
       - name: Record a real take through its host
         env:
-          SFX_TEST_REQUIRE: surge
+          SFX_TEST_REQUIRE: surge,surge_fx
         run: python -m unittest discover -s tests -t tests -p "test_music_production_contract.py"

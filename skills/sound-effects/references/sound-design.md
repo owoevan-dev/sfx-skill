@@ -16,7 +16,7 @@ figures marked as this skill's are its own design or its own measurements.
 7. [Variants](#7-variants)
 8. [Checking while you design](#8-checking-while-you-design)
 9. [A worked example](#9-a-worked-example)
-10. [Surge XT layers](#10-surge-xt-layers)
+10. [Surge XT layers and effects](#10-surge-xt-layers-and-effects)
 11. [Sources](#sources)
 
 ## 1. From the brief to a palette
@@ -299,7 +299,7 @@ and given synthesized weight on its measured strikes, water
 magic from bubbles, a swept noise and a rising chord, and the sea on the rocks from noise alone. Its notes say why each
 sound is built as it is.
 
-## 10. Surge XT layers
+## 10. Surge XT layers and effects
 
 Surge XT is a free synthesizer that music-production's setup installs. A patch holds oscillators, filters, modulators and
 effects of its own (its manual lists twelve LFOs and eight macros), so one held note can beat, sweep and ring by itself.
@@ -347,6 +347,38 @@ body and the tail.
 | A shimmer | a bright, wide patch on quick rising notes high up, and a rain- or noise-like patch for the glitter | one struck glass or chime recording at the start; low frequencies filtered away |
 | A portal | dark, moving patches on a low note, `bend` climbing until it opens, and an impact patch where it does | a sine dropping in pitch under the impact, and a short burst of low-passed noise |
 
+**Effects on a layer.** A layer of any kind, but not in a loop, can go through one to four of Surge XT's own effects (`surge_fx`, with music-skill 0.11 or later;
+`doctor` says whether they can be recorded). `sfx.py surge --effects` lists the nineteen types, `--effects TYPE` one type's controls. Use one where the
+brief asks for what layers and the chain cannot make. Which effect and how much is for the person who listens: record two settings and let them hear both.
+
+| To | Types |
+|---|---|
+| break up a tone's harmonics | `ring_modulator`: each partial leaves as its sum with the carrier and its difference from it (1 kHz through 180 Hz gives 820 and 1180 Hz); `frequency_shifter`: each partial moves by the same number of Hz, and its delay and feedback give echoes that each shift again |
+| give noise or a hit a pitch | `resonator`: three tuned filters; `combulator`: three comb filters, at a pitch and two intervals from it |
+| keep a held sound moving | `flanger`: evenly spaced notches that sweep; `phaser`: a few notches, unevenly spaced; `chorus` and `ensemble`: several slightly delayed and detuned copies, as of more than one source; `rotary_speaker`: a turning horn's Doppler shift and pulse |
+| colour it or break it up | `distortion`, `waveshaper`, `bonsai` and `exciter`, which add harmonics; `tape`: a tape machine's saturation and losses |
+| place or repeat it | `reverb_1`, `reverb_2`, `spring_reverb`, `delay`. The chain's `room` and `delay` do it for a whole sound and need no take |
+| turn it into grains | `nimbus` |
+
+The layer goes in after its envelope, always at the same peak, and comes out before its `gain_db`, `pan` and `start`, which can change without another take; an
+edit of what shapes it (its source, pitch, envelope or effects) asks for one. Set how hard a distortion works by its own drive, not by the layer's level. `tail`
+is how long it may ring on past the layer: a reverb takes 2 to 4 s to die away, and where it is cut while it still sounds the render fades it and says so.
+
+Four things to check, by this skill's measurements. Some effects come late by themselves (`chorus` 11 to 14 ms at its defaults, `frequency_shifter` 4 ms, `combulator` 3.6 ms), so keep a
+hit's transient on a layer without them. In a mono sound the take is the mean of the two sides, and some effects lose level there (`ensemble` 2.9 dB at its default width, `flanger` 1.7 dB): the
+render names those, and a smaller width or a stereo sound answers it. A shifted or ring-modulated tone no longer has the pitch that was written: look at its tonal lines in `readout`. And a few
+settings (`--effects TYPE` names them) come out otherwise each time they are recorded: the take that was heard is the one that is kept.
+
+```json
+{"schema": "sound-effects/1", "title": "A zap", "variants": 3, "sounds": [{"id": "zap", "category": "scifi", "vary": {"pitch_cents": 40}, "layers": [
+  {"source": {"type": "noise", "color": "white"}, "length": 0.03, "env": {"attack": 0.0005, "decay": 0.025}, "gain_db": -10},
+  {"source": {"type": "osc", "wave": "saw"}, "length": 0.35, "pitch": [[0, 900], [0.35, 140]], "env": {"attack": 0.002, "decay": 0.3},
+   "surge_fx": {"effects": [{"type": "ring_modulator", "params": {"carrier_frequency": 180, "output_mix": 60}}], "tail": 0.2}}]}]}
+```
+
+The contact stays dry and only the body goes through the ring modulator. `render project.json --output render_1 --record-takes --config CONFIG` records a take for each variant
+(`vary` moves their pitch; variants whose layer is the same share one), every later `render` plays them with no music-skill, and `export` treats the render as any other. A new carrier asks for these takes again (another render with `--record-takes`) and for no others.
+
 ## Sources
 
 - Metcalfe, N. (2013). Designer Sounds. *Sound On Sound*, October 2013.
@@ -386,3 +418,4 @@ body and the tail.
 - Giordano, B. L. (2003). Everyday listening: an annotated bibliography. In Rocchesso, D. and Fontana, F. (eds.), *The
   Sounding Object* (on Warren and Verbrugge's study of breaking and bouncing, 1984).
 - Surge Synth Team. *Surge XT User Manual* and *Frequently Asked Questions*, surge-synthesizer.github.io.
+- Smith, J. O. (2010). *Physical Audio Signal Processing*. W3K Publishing, ccrma.stanford.edu/~jos/pasp (flanging, phasing, chorus, the Leslie).

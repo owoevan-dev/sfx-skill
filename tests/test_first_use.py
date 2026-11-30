@@ -51,8 +51,8 @@ class WithoutNumPy(unittest.TestCase):
         out = proc.stdout + proc.stderr
         self.assertEqual(proc.returncode, 1, out)
         self.assertNotIn('Traceback', out)
-        self.assertIn('-m pip install -r', out)
-        self.assertIn('requirements.txt', out)
+        self.assertIn("from a folder that is not a project's", out)         # pip is looked for in the working folder first
+        self.assertIn(f'-m pip install -r "{SKILL / "requirements.txt"}"', out)
 
 
 class NarrowConsole(unittest.TestCase):

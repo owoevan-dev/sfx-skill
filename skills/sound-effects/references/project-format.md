@@ -63,7 +63,7 @@ changes no other sound's draws (the shared level step can still move every file 
 
 ## A layer
 
-A layer runs source, filter, drive, envelope, gain and, in a stereo sound, its placement.
+A layer runs source, filter, drive, envelope, effects, gain and, in a stereo sound, its placement.
 
 | Field | What |
 |---|---|
@@ -75,6 +75,7 @@ A layer runs source, filter, drive, envelope, gain and, in a stereo sound, its p
 | `env` | a curve of gain, or `{"attack", "hold", "decay", "curve"}`; an envelope that does not end at 0 is closed by a 2 ms fade |
 | `filter` | `{"type": "lowpass" / "highpass" / "bandpass" / "notch", "cutoff": Hz or a curve, "q": 0.707}` |
 | `drive` | 0-1 soft saturation |
+| `surge_fx` | `{"effects": [{"type": "ring_modulator", "params": {"carrier_frequency": 180}}], "tail": 0.5}`: the layer goes through one to four of Surge XT's effects, in order, and may ring on for `tail` seconds (0-10, default 1) past its length. `sfx.py surge --effects` lists the types, `--effects TYPE` a type's controls with their limits; one left out is at its default. The result is a take, recorded and kept as a `surge` layer's is: only `render --record-takes --config CONFIG` (music-skill 0.11 or later) may record, later renders play it with no Surge (what the layer itself needs, a library or an instrument's `--config`, they still need), and a change of `start`, `gain_db`, `pan` or of another layer records nothing (a layer added or taken out before a noise, drops or wind layer makes that one another sound, with or without effects). Not in a loop, nor in a recipe's sound (references/sound-design.md, section 10) |
 | `gain_db` | the layer's level |
 | `pan` | -1 (left) to 1 (right), constant-power; for a layer with a spread it balances the two channels |
 | `spread` | `noise`, `drops` and `wind` in a stereo sound: 0 renders one signal in both channels, 1 two independent ones (noise and the wind's wake drawn twice, each bubble placed on its own between the speakers) |

@@ -339,7 +339,8 @@ def _check_source(c, src, path):
 
 
 LAYER_FIELDS = {'source', 'start', 'length', 'pitch', 'vibrato', 'tremolo', 'env', 'filter', 'drive', 'gain_db', 'pan',
-                'spread'}
+                'spread', 'surge_fx'}
+FX_TYPE_RE = re.compile(r'^[a-z][a-z0-9_]{0,39}$')
 SPREAD_KINDS = ('noise', 'drops', 'wind')
 
 
@@ -392,7 +393,39 @@ def _check_layer(c, layer, path, limit=MAX_LENGTH_S):
     c.number(layer, 'drive', path, 0.0, 1.0)
     c.number(layer, 'gain_db', path, -120.0, 24.0)
     c.number(layer, 'pan', path, -1.0, 1.0)
+    if 'surge_fx' in layer:
+        _check_surge_fx(c, layer, _join(path, 'surge_fx'))
     return kind
+
+
+def _check_surge_fx(c, layer, path):
+    """The effects of a layer: structure only, as a Surge patch's name is not looked up here (the types and their limits are read from
+    music-production's table when a take is recorded)."""
+    from . import surgefx
+    spec = layer['surge_fx']
+    if not c.fields(spec, path, {'effects', 'tail'}, ('effects',)):
+        return
+    tail = c.number(spec, 'tail', path, 0.0, surgefx.MAX_TAIL_S, default=surgefx.DEFAULT_TAIL_S)
+    effects = spec.get('effects')
+    if not isinstance(effects, list) or not 1 <= len(effects) <= surgefx.MAX_EFFECTS:
+        c.err(_join(path, 'effects'), f'expected a list of 1 to {surgefx.MAX_EFFECTS} effects, each {{"type": "ring_modulator", "params": {{...}}}}')
+        return
+    for i, fx in enumerate(effects):
+        where = f'{_join(path, "effects")}[{i}]'
+        if not c.fields(fx, where, {'type', 'params'}, ('type',)):
+            continue
+        if fx.get('type') == 'airwindows':
+            c.err(_join(where, 'type'), 'the Airwindows effects are not offered yet: choose another type (sfx.py surge --effects)')
+        elif not (isinstance(fx.get('type'), str) and FX_TYPE_RE.match(fx['type'])):
+            c.err(_join(where, 'type'), f"{fx.get('type')!r}: expected the name of an effect, such as ring_modulator (sfx.py surge --effects)")
+        params = fx.get('params', {})
+        if not isinstance(params, dict) or not all(isinstance(k, str) and FX_TYPE_RE.match(k) for k in params):
+            c.err(_join(where, 'params'), 'expected an object of control names and values')
+        elif not all((isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)) or isinstance(v, str) for v in params.values()):
+            c.err(_join(where, 'params'), 'a control takes a number or a name')
+    length = layer.get('length')
+    if isinstance(length, (int, float)) and not isinstance(length, bool) and tail is not None and length + tail > surgefx.MAX_JOB_S:
+        c.err(path, f'the layer and its tail are {length + tail:g} s: at most {surgefx.MAX_JOB_S:g} s go through effects')
 
 
 BED_KINDS = ('noise', 'drops', 'wind', 'osc', 'fm')
@@ -411,7 +444,9 @@ def _ends_agree(spec, seconds):
 
 def _check_loop_layer(c, layer, kind, path, seconds):
     """A layer of a loop: a bed (start 0, the loop's whole length) must be able to join its own start; any other layer
-    is an event, folded onto the loop, and must start inside it."""
+    is an event, folded onto the loop, and must start inside it. A loop's layers take no Surge effects."""
+    if isinstance(layer, dict) and 'surge_fx' in layer:
+        c.err(_join(path, 'surge_fx'), "a loop's layers take no Surge effects: their tail would not join the loop's start")
     if not isinstance(layer, dict) or 'length' not in layer:
         return
     try:
