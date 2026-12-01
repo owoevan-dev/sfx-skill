@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.4.0
+
+- **FFmpeg is found in the folders the PATH names, in their order.** A file called `ffmpeg` in the folder you work in is no longer found first on
+  Windows, unless the PATH names that folder. Exports tell FFmpeg what each file is and let it open nothing else.
+- **The audition page shows what changed.** `render --previous render_1` (or `audition`) marks each sound as changed, moved only in level, the same or new, plays a changed sound's
+  earlier version beside the new one (a loop goes over at the same spot, "previous, then this" plays one after the other), and shows what you asked for and what was changed
+  (`--round`). The earlier render is read, never written, and no more sounds are designed for it.
+- **Surge XT effects on a layer.** With [music-skill](https://github.com/owoevan-dev/music-skill) 0.11 or later, a layer (`surge_fx`) goes through one to four of nineteen of Surge XT's effects: ring
+  modulator, frequency shifter, flanger, phaser, chorus, resonator, tape, delays, reverbs and more. As with a Surge layer, the result is recorded once (`render --record-takes`)
+  into `surge_takes`, and every later render plays it with no Surge. `sfx.py surge --effects` lists the effects and their controls, `doctor` says whether they can be recorded, and
+  `sfxkit` has `effects(layer, ...)`.
+- The audition page keeps each render's notes apart, so a new render in a folder of an old one's name starts without the old notes.
+- A library of WAV recordings renders without FFmpeg, also with a configuration that names none.
+- The hint for a Python without NumPy asks you to run pip outside a project's folder.
+- When it would help and is missing, the guide asks once about music-skill, with its size (about 1 GB for Surge XT, up to about 12 GB with every instrument
+  bank) and the address it comes from, and keeps a refusal with the project.
+
 ## 0.3.0
 
 - **Read a sound as numbers.** `sfx.py readout RENDER` (or a WAV file) prints each sound's ten octave bands over time from its

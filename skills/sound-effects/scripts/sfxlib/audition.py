@@ -16,17 +16,22 @@ until "stop"; "hear the join" starts two seconds before the end, so the join com
 "Music" takes a file from the listener's own computer and plays it, looping if asked, under the sounds at a level of its
 own. The file is decoded in the page and goes nowhere: it is not embedded, kept or sent, and no master holds any of it.
 
+With `previous`, an earlier render of the project, each sound that changed (rounds.py) keeps that render's clips too: its card plays this version or
+the previous one (a loop goes over at the spot it plays), or one after the other; `notes` says what the listener asked for and what was changed. The
+changed sounds come first.
+
 The page speaks English, Traditional or Simplified Chinese, Japanese or Korean (page_text.py), as the browser's languages
 ask, and its language menu changes it. Only labels change: the feedback keeps its keys and its verdicts keep, change and
 drop."""
 import base64
 import html
 import json
+import os
 from pathlib import Path
 
 import numpy as np
 
-from . import dsp, licences, page_text, record, wav
+from . import dsp, licences, page_text, record, rounds, wav
 
 FLAC_LEVEL = '8'                         # FFmpeg's highest FLAC compression: smaller, and decoded as fast
 FFMPEG_TIMEOUT_S = 60                    # for one variant: a page is not held up by an FFmpeg that hangs
@@ -68,6 +73,17 @@ textarea { width: 100%; font: inherit; border: 1px solid var(--line); border-rad
 .flag { color: var(--warn); font-size: 0.9rem; margin-top: 6px; }
 .small { font-size: 0.85rem; }
 input[type=range] { width: 140px; }
+.card.changed { border-color: var(--accent); border-width: 2px; }
+.card.old { border-style: dashed; }
+.tag { font-size: 0.75rem; font-weight: normal; vertical-align: middle; margin-left: 8px; padding: 0 8px; border: 1px solid var(--line);
+       border-radius: 999px; color: var(--muted); }
+.tag.on { color: var(--accent); border-color: var(--accent); }
+.said { border-left: 3px solid var(--accent); margin-top: 8px; padding: 4px 10px; background: var(--bg); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; }
+.seg button + button { border-left: 1px solid var(--line); }
+.nums { display: contents; }
+.hide { display: none !important; }
 </style>
 </head>
 <body>
@@ -94,6 +110,7 @@ input[type=range] { width: 140px; }
     <span class="muted small" id="musicnote"></span>
   </div>
   <div class="bar" id="flows"></div>
+  <div class="bar" id="rounds"></div>
 </header>
 <main><div class="grid" id="cards"></div></main>
 <footer>
@@ -106,11 +123,16 @@ input[type=range] { width: 140px; }
 <script type="application/json" id="data">__DATA__</script>
 <script>
 const DATA = JSON.parse(document.getElementById('data').textContent);
-const STORE = 'sound-effects-audition:' + DATA.title + ':' + DATA.render;
-const LANGUAGE_STORE = STORE + ':language';      // apart from the feedback, so a language change in one window writes over no notes
+const PAGE = 'sound-effects-audition:' + DATA.title + ':' + DATA.render;
+const STORE = PAGE + ':' + DATA.id;              // the notes are about this very render, whatever its folder is called
+const LANGUAGE_STORE = PAGE + ':language';      // apart from the feedback, so a language change in one window writes over no notes
 // keyed by sound ids, which may be any name ("constructor" too): no prototype to find them in
 const buffers = Object.create(null);
 const last = Object.create(null);
+// an earlier round (DATA.before): the clips of each changed sound, and which version its card plays
+const oldBuffers = Object.create(null);
+const version = Object.create(null);
+const lastPlayed = Object.create(null);
 const views = Object.create(null);      // each card's way to show the feedback as it is now
 let showGeneral = () => {};
 // a text box shows the feedback as saved. The cursor of someone who left it there moves with the text around it; a selection
@@ -136,6 +158,7 @@ let ctx = null;
 let master = null;
 let state = loadState();
 let LANG = pickLanguage();
+let onlyChanged = false;
 
 function own(object, key) { return Object.prototype.hasOwnProperty.call(object, key); }
 function loadState() {
@@ -208,6 +231,10 @@ function entry(id) {
 }
 function dbToGain(db) { return Math.pow(10, db / 20); }
 function byId(id) { return DATA.sounds.find(s => s.id === id); }
+function clips(sound, which) { return (which || version[sound.id]) === 'before' && sound.before ? sound.before.variants : sound.variants; }
+function bufferOf(sound, n, which) {
+  return ((which || version[sound.id]) === 'before' && sound.before ? oldBuffers : buffers)[sound.id + '/' + n];
+}
 function bytesOf(b64) {
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
@@ -240,13 +267,17 @@ async function ensureAudio() {
     for (const v of s.variants) {
       jobs.push(ctx.decodeAudioData(bytesOf(v.audio)).then(buf => { buffers[s.id + '/' + v.n] = buf; }));
     }
+    for (const v of (s.before ? s.before.variants : [])) {
+      jobs.push(ctx.decodeAudioData(bytesOf(v.audio)).then(buf => { oldBuffers[s.id + '/' + v.n] = buf; }));
+    }
   }
   const all = Promise.all(jobs);
   decoding = all.catch(() => {});                  // a press while the files decode waits for them
   await all;
 }
-function play(sound, n, when) {
-  const buf = buffers[sound.id + '/' + n];
+let lastSource = null;
+function play(sound, n, when, which) {
+  const buf = bufferOf(sound, n, which);
   if (!buf) return 0;
   const src = ctx.createBufferSource();
   src.buffer = buf;
@@ -255,8 +286,10 @@ function play(sound, n, when) {
   src.connect(g);
   g.connect(master);
   src.start(when || 0);
+  lastSource = src;
+  lastPlayed[sound.id] = n;
   drawWave(sound.id, buf);
-  flash(sound.id, n);
+  flash(sound.id, n, which);
   return buf.duration;
 }
 const loops = Object.create(null);
@@ -266,32 +299,55 @@ function stopLoop(id) {
   try { l.src.stop(); } catch (e) { /* already stopped */ }
   delete loops[id];
 }
-function playLoop(sound, n, fromEnd) {
+function playLoop(sound, n, fromEnd, which) {
   stopLoop(sound.id);
-  const buf = buffers[sound.id + '/' + n];
+  const buf = bufferOf(sound, n, which);
   if (!buf) return;
+  startLoop(sound, n, fromEnd ? Math.max(0, buf.duration - fromEnd) : 0, 0, which);
+}
+const CROSSFADE_S = 0.03;
+function startLoop(sound, n, spot, fade, which) {
+  const buf = bufferOf(sound, n, which);
   const src = ctx.createBufferSource();
   src.buffer = buf;
   src.loop = true;
   const g = ctx.createGain();
   g.gain.value = dbToGain(entry(sound.id).gain_db || 0);
+  const f = ctx.createGain();
+  const at = ctx.currentTime;
+  if (fade) { f.gain.setValueAtTime(0, at); f.gain.linearRampToValueAtTime(1, at + fade); }
   src.connect(g);
-  g.connect(master);
-  src.start(0, fromEnd ? Math.max(0, buf.duration - fromEnd) : 0);
-  loops[sound.id] = { src: src, gain: g, n: n };
+  g.connect(f);
+  f.connect(master);
+  src.start(at, spot);
+  lastPlayed[sound.id] = n;
+  loops[sound.id] = { src: src, gain: g, fade: f, n: n, at: at, spot: spot, seconds: buf.duration };
   drawWave(sound.id, buf);
-  flash(sound.id, n);
+  flash(sound.id, n, which);
+}
+// the version now chosen, from the spot the loop has reached (the seconds played, round the new length)
+function switchLoop(sound) {
+  const l = loops[sound.id];
+  const wanted = clips(sound).some(v => v.n === l.n) ? l.n : 1;
+  const at = ctx.currentTime;
+  const played = (l.spot + (at - l.at)) % l.seconds;
+  l.fade.gain.cancelScheduledValues(at);
+  l.fade.gain.setValueAtTime(1, at);
+  l.fade.gain.linearRampToValueAtTime(0, at + CROSSFADE_S);
+  try { l.src.stop(at + 2 * CROSSFADE_S); } catch (e) { /* already stopped */ }
+  delete loops[sound.id];
+  startLoop(sound, wanted, played % bufferOf(sound, wanted).duration, CROSSFADE_S);
 }
 function pickRandom(sound) {
-  const count = sound.variants.length;
+  const count = clips(sound).length;
   if (count === 1) return 1;
   let n;
   do { n = 1 + Math.floor(Math.random() * count); } while (n === last[sound.id]);
   last[sound.id] = n;
   return n;
 }
-function flash(id, n) {
-  const b = document.getElementById('v-' + id + '-' + n);
+function flash(id, n, which) {
+  const b = document.getElementById(((which || version[id]) === 'before' ? 'b-' : 'v-') + id + '-' + n);
   if (!b) return;
   b.classList.add('playing');
   setTimeout(() => b.classList.remove('playing'), 250);
@@ -324,10 +380,93 @@ function el(tag, attrs, text) {
 }
 function fmt(v, digits) { return (v === null || v === undefined) ? '-' : Number(v).toFixed(digits); }
 function signed(v) { return (v > 0 ? '+' : '') + fmt(v, 1); }
+const STATE_TAG = { same: 'tag_same', level: 'tag_level', changed: 'tag_changed', new: 'tag_new' };
+// one version's numbers: each plays its own version
+function numbers(s, which) {
+  const box = el('span', { class: 'nums' });
+  for (const v of clips(s, which)) {
+    const b = el('button', { id: (which === 'before' ? 'b-' : 'v-') + s.id + '-' + v.n, title: v.file }, String(v.n));
+    b.addEventListener('click', async () => { await ensureAudio(); if (s.use === 'loop') playLoop(s, v.n, 0, which); else play(s, v.n, 0, which); });
+    box.appendChild(b);
+  }
+  return box;
+}
+// this version or the previous one: pressing either plays it (a loop goes over at its spot), and the card's other buttons follow
+const queued = Object.create(null);              // for each sound, what takes back the second half of "previous, then this"
+const drawVersion = Object.create(null);         // for each sound, how the card it has now is drawn: another language builds its card again
+function versionRow(s, card, sets) {
+  const box = el('div', { class: 'row' });
+  const seg = el('span', { class: 'seg' });
+  const pick = { before: el('button', { id: 'was-' + s.id }, t('previous_one')), now: el('button', { id: 'now-' + s.id }, t('this_one')) };
+  const hearing = el('span', { class: 'small flag' });
+  const draw = lit => {
+    const old = version[s.id] === 'before';
+    for (const k in pick) pick[k].classList.toggle('on', lit === undefined ? (k === 'before') === old : k === lit);
+    card.classList.toggle('old', old);
+    hearing.textContent = old && lit === undefined ? t('hearing_previous') : '';
+    for (const which in sets) sets[which].classList.toggle('hide', (which === 'before') !== old);
+  };
+  drawVersion[s.id] = draw;
+  const choose = async which => {
+    await ensureAudio();
+    if (queued[s.id]) queued[s.id]();
+    version[s.id] = which;
+    drawVersion[s.id]();
+    const wanted = clips(s).some(v => v.n === lastPlayed[s.id]) ? lastPlayed[s.id] : 1;
+    if (s.use !== 'loop') play(s, wanted);
+    else if (loops[s.id]) switchLoop(s);
+    else playLoop(s, wanted, 0);
+  };
+  pick.before.addEventListener('click', () => choose('before'));
+  pick.now.addEventListener('click', () => choose('now'));
+  seg.appendChild(pick.before);
+  seg.appendChild(pick.now);
+  box.appendChild(seg);
+  if (s.use === 'loop') {
+    box.appendChild(el('span', { class: 'small muted' }, t('switch_loop')));
+  } else {
+    const both = el('button', { id: 'both-' + s.id }, t('both'));
+    both.addEventListener('click', async () => {
+      await ensureAudio();
+      if (queued[s.id]) queued[s.id]();
+      const n = clips(s, 'before').some(v => v.n === lastPlayed[s.id]) && clips(s, 'now').some(v => v.n === lastPlayed[s.id]) ? lastPlayed[s.id] : 1;
+      const gap = 0.35;
+      const t0 = ctx.currentTime + 0.05;
+      const first = bufferOf(s, n, 'before').duration;
+      play(s, n, t0 + first + gap, 'now');                 // the later one is put in first, so that the picture shows the one now playing
+      const later = lastSource;
+      play(s, n, t0, 'before');
+      drawVersion[s.id]('before');
+      const timers = [
+        setTimeout(() => { drawVersion[s.id]('now'); drawWave(s.id, bufferOf(s, n, 'now')); }, 1000 * (0.05 + first + gap)),
+        setTimeout(() => { delete queued[s.id]; drawVersion[s.id](); }, 1000 * (0.05 + first + gap + bufferOf(s, n, 'now').duration)),
+      ];
+      queued[s.id] = () => {
+        timers.forEach(clearTimeout);
+        try { later.stop(); } catch (e) { /* already over */ }
+        delete queued[s.id];
+      };
+    });
+    box.appendChild(both);
+  }
+  box.appendChild(hearing);
+  draw();
+  return box;
+}
 function buildCard(s) {
-  const card = el('div', { class: 'card' });
-  card.appendChild(el('h2', {}, s.id));
+  const card = el('div', { class: 'card' + (s.state === 'changed' ? ' changed' : '') });
+  if (DATA.before && (s.state === 'same' || s.state === 'level')) card.setAttribute('data-quiet', '');
+  const heading = el('h2', {}, s.id);
+  if (DATA.before) heading.appendChild(el('span', { class: s.state === 'same' || s.state === 'level' ? 'tag' : 'tag on' }, t(STATE_TAG[s.state], { db: signed(s.gain_db || 0) })));
+  card.appendChild(heading);
   card.appendChild(el('div', { class: 'muted small' }, [s.recipe || t('layers'), s.notes].filter(Boolean).join(' - ')));
+  if (DATA.before && s.design_same) card.appendChild(el('div', { class: 'muted small' }, t('design_same')));
+  if (s.said || s.changed) {
+    const said = el('div', { class: 'said small' });
+    if (s.said) said.appendChild(el('div', {}, t('you_said') + s.said));
+    if (s.changed) said.appendChild(el('div', { class: 'muted' }, t('we_changed') + s.changed));
+    card.appendChild(said);
+  }
   const m = s.variants[0];
   if (s.use === 'loop') {
     card.appendChild(el('div', { class: 'muted small' }, t('loop_info', { seconds: fmt(m.duration_ms / 1000, 1), trim: fmt(s.trim_db, 1) })));
@@ -339,16 +478,13 @@ function buildCard(s) {
     card.appendChild(el('div', { class: 'muted small' }, t('shot_info', { ms: fmt(m.duration_ms, 0), peak: fmt(m.true_peak_db, 1),
       lufs: fmt(m.brief_lufs, 1), trim: fmt(s.trim_db, 1) })));
   }
-  const row = el('div', { class: 'row' });
-  for (const v of s.variants) {
-    const b = el('button', { id: 'v-' + s.id + '-' + v.n, title: v.file }, String(v.n));
-    if (s.use === 'loop') {
-      b.addEventListener('click', async () => { await ensureAudio(); playLoop(s, v.n, 0); });
-    } else {
-      b.addEventListener('click', async () => { await ensureAudio(); play(s, v.n); });
-    }
-    row.appendChild(b);
+  const sets = { now: numbers(s, 'now') };
+  if (s.before) {
+    sets.before = numbers(s, 'before');
+    card.appendChild(versionRow(s, card, sets));
   }
+  const row = el('div', { class: 'row' });
+  for (const which in sets) row.appendChild(sets[which]);
   if (s.use === 'loop') {
     const j = el('button', {}, t('join'));
     j.addEventListener('click', async () => {
@@ -422,6 +558,7 @@ function buildCard(s) {
 function showFeedback() {
   const out = { project: DATA.title, render: DATA.render, made_by: DATA.made_by, general: state.general || '',
                 sounds: {} };
+  if (DATA.before) Object.assign(out, { render_id: DATA.id, previous_render: DATA.before.render, previous_id: DATA.before.id });
   for (const s of DATA.sounds) {
     const st = entry(s.id);
     out.sounds[s.id] = { verdict: st.verdict || '', gain_db: st.gain_db || 0, note: st.note || '' };
@@ -500,6 +637,25 @@ function setupMusic() {
   showLevel();
 }
 // everything the page says, in LANG: the marked labels, then the cards and flows, built again with their state
+function hideQuiet() {
+  for (const c of document.querySelectorAll('[data-quiet]')) c.classList.toggle('hide', onlyChanged);
+}
+// the earlier round, in one line, and the box that leaves only what changed
+function showRound() {
+  const box = document.getElementById('rounds');
+  if (!DATA.before) return;
+  box.textContent = '';
+  const count = state => DATA.sounds.filter(s => s.state === state).length;
+  box.appendChild(el('span', {}, t('round', { now: DATA.render, before: DATA.before.render, changed: count('changed'), added: count('new'),
+    level: count('level'), same: count('same') }) + (DATA.before.gone.length ? ' ' + t('round_gone', { ids: DATA.before.gone.join(', ') }) : '')));
+  const label = el('label', { class: 'small' });
+  const only = el('input', { type: 'checkbox', id: 'onlychanged' });
+  only.checked = onlyChanged;
+  only.addEventListener('change', () => { onlyChanged = only.checked; hideQuiet(); });
+  label.appendChild(only);
+  label.appendChild(el('span', {}, ' ' + t('only_changed')));
+  box.appendChild(label);
+}
 function showLanguage() {
   document.documentElement.lang = LANG;
   for (const node of document.querySelectorAll('[data-t]')) node.textContent = t(node.getAttribute('data-t'));
@@ -508,16 +664,22 @@ function showLanguage() {
     (DATA.level.target_lufs === null ? '' : t('about_level', { lufs: fmt(DATA.level.target_lufs, 1) }));
   showMusic();
   musicNote(music.note[0], music.note[1]);
+  showRound();
   const cards = document.getElementById('cards');
   const built = DATA.sounds.map(buildCard);
   if (cards.replaceChildren) cards.replaceChildren(...built); else built.forEach(c => cards.appendChild(c));
+  hideQuiet();
   const flows = document.getElementById('flows');
   const buttons = DATA.flows.map(flow => {
     const b = el('button', {}, t('flow', { name: flow.name }));
     b.addEventListener('click', async () => {
       await ensureAudio();
       let at = ctx.currentTime + 0.05;
-      for (const id of flow.sounds) { const s = byId(id); at += play(s, pickRandom(s), at) + flow.gap; }
+      for (const id of flow.sounds) {
+        const s = byId(id);
+        const next = at + play(s, pickRandom(s), at) + flow.gap;
+        at = DATA.before ? Math.max(at, next) : next;                // a short earlier version does not bring the next sound in before it
+      }
     });
     return b;
   });
@@ -530,6 +692,7 @@ function setup() {
   document.getElementById('recordings').textContent = DATA.recordings.length ? DATA.recordings_note +
     ' Recordings layered in these sounds: ' + Object.entries(packs).map(([pack, files]) => pack + ' (' + files.join(', ') +
     ')').join('; ') + '.' : '';
+  if (DATA.before && DATA.before.recordings_note) document.getElementById('recordings').textContent += ' ' + t('previous_credits') + ' ' + DATA.before.recordings_note;
   const select = document.getElementById('lang');
   for (const code of DATA.languages) select.appendChild(el('option', { value: code }, DATA.text[code].name));
   select.value = LANG;
@@ -607,9 +770,39 @@ def _page_audio(folder, rel, seed, ffmpeg):
     return blob, len(x)
 
 
-def build(render_dir, ffmpeg=None):
+def _named(folder):
+    """A render folder's name, also where it is given as `.`."""
+    return Path(os.path.abspath(folder)).name
+
+
+def _add_previous(data, folder, resolved, previous, notes, ffmpeg):
+    """The earlier render `previous` in the page's data: each sound's state and, where it changed, that render's clips."""
+    earlier = rounds.load(previous, folder, [s['id'] for s in resolved['sounds']], bool(resolved.get('partial')))
+    states, gone = rounds.states(folder, resolved, earlier)
+    then = {s['id']: s for s in earlier['resolved']['sounds']}
+    for s in data['sounds']:
+        s.update(states[s['id']])
+        if s['state'] == 'changed':
+            s['before'] = {'variants': []}
+            for v in then[s['id']]['variants']:
+                blob, frames = _page_audio(earlier['folder'], v['file'], dsp.seed_for(earlier['resolved']['seed'], v['file'], 'page'), ffmpeg)
+                s['before']['variants'].append({'n': v['n'], 'file': v['file'], 'audio': base64.b64encode(blob).decode('ascii'), 'frames': frames})
+        for key, name in (('said', 'said'), ('changed', 'changed')):
+            if (notes or {}).get(s['id'], {}).get(key):
+                s[name] = notes[s['id']][key]
+    heard = [then[s['id']] for s in data['sounds'] if s['state'] == 'changed']
+    played = {f"{layer['source']['library']}/{layer['source']['file']}" for s in heard for v in s['variants'] for layer in v['spec']['layers']
+              if layer.get('source', {}).get('type') == 'sample'}                 # the recordings in the clips that are on the page
+    credited = [r for r in earlier['resolved'].get('recordings', []) if f"{r.get('library')}/{r.get('file')}" in played]
+    data['before'] = {'render': _named(earlier['folder']), 'id': earlier['id'], 'gone': gone, 'recordings_note': licences.note(credited, heard)}
+    order = {'changed': 0, 'new': 1, 'level': 2, 'same': 3}
+    data['sounds'].sort(key=lambda s: order[s['state']])
+
+
+def build(render_dir, ffmpeg=None, previous=None, notes=None):
     """Write audition.html into the render folder (replacing an earlier page there) and return its path. With `ffmpeg`,
-    the variants are embedded as FLAC where it can make them."""
+    the variants are embedded as FLAC where it can make them. With `previous`, an earlier render (a folder), the page shows
+    each changed sound's clips from there; `notes` is {sound id: {'said': ..., 'changed': ...}}."""
     folder = Path(render_dir)
     resolved = record.load(folder)
     check = json.loads((folder / 'check.json').read_text(encoding='utf-8'))
@@ -631,11 +824,13 @@ def build(render_dir, ffmpeg=None):
         sounds.append({'id': s['id'], 'category': s['category'], 'use': s.get('use', 'one_shot'),
                        'recipe': s.get('recipe', ''), 'notes': s['notes'], 'trim_db': s['trim_db'],
                        'flags': flags.get(s['id'], []), 'variants': variants})
-    data = {'title': resolved['title'], 'render': folder.name, 'made_by': resolved['made_by'],
+    data = {'title': resolved['title'], 'render': _named(folder), 'id': rounds.identity(folder), 'made_by': resolved['made_by'],
             'level': resolved['level'], 'flows': resolved['flows'], 'sounds': sounds,
             'recordings': resolved.get('recordings', []),
             'recordings_note': licences.note(resolved.get('recordings', []), resolved['sounds']),
             'languages': list(page_text.LANGUAGES), 'text': page_text.TEXT}
+    if previous is not None:
+        _add_previous(data, folder, resolved, previous, notes, ffmpeg)
     # "<" is written as its JSON escape so that no text inside the data can close the script element
     text = json.dumps(data, ensure_ascii=False).replace('<', chr(92) + 'u003c')
     page = TEMPLATE.replace('__TITLE__', html.escape(f"{resolved['title']}: audition")).replace('__DATA__', text)

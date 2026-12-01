@@ -149,9 +149,14 @@ class WhatALicenceCovers(unittest.TestCase):
                      'https://creativecommons.org/licenses/by/4.0/', 'changed'):
             self.assertIn(part, line)
 
-    def test_the_note_says_to_keep_the_notices(self):
-        text = licences.note([{'recording': 'Door', 'author': 'Alice', 'licence': 'CC-BY-4.0', 'conditions': ['attribution']}])
+    def test_the_note_says_to_keep_the_notices_and_where_they_are(self):
+        by = {'recording': 'Door', 'author': 'Alice', 'licence': 'CC-BY-4.0', 'conditions': ['attribution']}
+        text = licences.note([by])
         self.assertIn('notice', text)
+        self.assertNotIn('library', text)
+        text = licences.note([dict(by, library='doors', file='a'), dict(by, library='doors', file='b'), dict(by, library='bells', file='a'),
+                              {'recording': 'Wind', 'licence': 'CC0-1.0', 'conditions': [], 'library': 'free', 'file': 'w'}])
+        self.assertIn('The documents the import kept are in the sound library (bells/LICENCE-*, doors/LICENCE-*); look for others in the packs as they came.', text)       # each pack that asks for something, once
 
     def test_share_alike_licences_that_cannot_be_mixed(self):
         self.assertTrue(licences.clash(['CC-BY-SA-4.0', 'CC-BY-NC-SA-4.0']))

@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sfxlib import project as _project  # noqa: E402
 
 __all__ = ['hp', 'lp', 'bp', 'clip', 'decay', 'swell', 'equal_power', 'speed', 'lands', 'take', 'rec', 'looped', 'tone', 'noise',
-           'chip', 'fm', 'wind', 'modal', 'thump', 'rumble', 'crack', 'whoosh', 'sound', 'save']
+           'chip', 'fm', 'wind', 'modal', 'thump', 'rumble', 'crack', 'whoosh', 'effects', 'sound', 'save']
 
 
 def hp(hz, q=0.7071):
@@ -216,6 +216,13 @@ def whoosh(start, length, low, high, gain=0.0, q=1.5, color='pink', peak=0.6):
     top = peak * length
     return noise(start, length, color, env=[[0, 0, 'cos'], [top, 1, 'cos'], [length, 0]],
                  filt={'type': 'bandpass', 'cutoff': [[0, low, 'exp'], [top, high, 'exp'], [length, low]], 'q': q}, gain=gain)
+
+
+def effects(layer, *chain, tail=None):
+    """A layer played through Surge XT's effects in this order: each a type, or (type, {control: value}) (`sfx.py surge --effects` lists them).
+    `tail`: the seconds they may ring on past the layer (1 unless given)."""
+    fx = {'effects': [{'type': e} if isinstance(e, str) else {'type': e[0], 'params': e[1]} for e in chain]}
+    return dict(layer, surge_fx=fx if tail is None else dict(fx, tail=tail))
 
 
 def sound(sid, category, notes, layers, chain=None, **extra):

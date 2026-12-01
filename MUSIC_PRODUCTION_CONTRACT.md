@@ -1,17 +1,17 @@
 # What sound-effects uses from music-production
 
-sound-effects needs music-production only for instrument layers (its FluidSynth and sample banks), for finding Surge patches
-(`sfx.py surge` reads its catalog) and for recording the takes of Surge layers (its Surge XT); FFmpeg can come from its configuration or from elsewhere (`--ffmpeg`,
+sound-effects needs music-production only for instrument layers (its FluidSynth and sample banks), for finding Surge patches and effects
+(`sfx.py surge` reads its catalog and its table) and for recording the takes of Surge layers and of effects (its Surge XT and Surge XT Effects); FFmpeg can come from its configuration or from elsewhere (`--ffmpeg`,
 `SFX_SKILL_FFMPEG`, the PATH: sfxlib/ffmpeg.py), and everything else works without it, also a project whose Surge takes
 are already recorded. `sfx.py music` reads a music-production project file and needs nothing else of it. It uses
 music-production only through its configuration file, its command line and the data files named below, and never imports
 its modules. This list is the whole contract. `tests/test_music_production_contract.py` checks it against the installed
 copy where it can: its configuration (FFmpeg with the codecs used, FluidSynth, the banks and their presets), its doctor, a
 project's bars, parts, notes and length against `studio.py validate`, quoted notes played on an instrument layer, and a
-Surge take recorded through its host and played again.
+Surge take and an effect take recorded through their hosts and played again.
 How a quote names what the performance adds (rubato, swing, legato, controllers) follows music-production's guide and code
 as written down here, and no test renders those against it. Written against music-production 0.8.0; checked again
-against 0.9.1 on 2026-11-22, and the Surge part written against 0.9.2.
+against 0.9.1 on 2026-11-22, the Surge part written against 0.9.2 and the effects part against 0.11.0.
 
 ## Finding music-production
 
@@ -27,6 +27,7 @@ the same skills folder); `~/.claude/skills/music-production`. A folder counts wh
 | `soundfont.path`, `.license`, `.sha256` | the default bank (`"soundfont": "default"` in an instrument layer) |
 | `soundfonts.<name>.path`, `.license`, `.sha256` | the named banks; a bank is used only when its licence starts with CC0, University of Iowa, Unlicense or MIT (music-production's soundbanks.md: music rendered with the banks its setup installs needs no credit). `sfx.py banks` lists them all, marking those it may not use |
 | `surge.path`, `.binary`, `.sha256`, `.version`, `.catalog` | the Surge XT plugin (its bundle, and the file inside it checked by hash), and the folder of its 3,008 patches |
+| `surge_fx.path`, `.binary`, `.sha256`, `.version` | the Surge XT Effects plugin, from 0.11 (its bundle, and the file inside it checked by hash) |
 | `pedalboard.path`, `.record_sha256`, `.version` | the folder of the pedalboard package the host loads; each of its files is checked against its `RECORD` before a take is recorded |
 
 The FFmpeg it names must have these encoders, decoders and filters: `pcm_s16le`, `pcm_s24le`, `pcm_f32le`,
@@ -43,12 +44,12 @@ at 60 quarters a minute) and ends three seconds after the last note, so releases
 
 | Command line | Used for |
 |---|---|
-| `ffmpeg -hide_banner -loglevel error -i MASTER.wav -c:a libvorbis -q:a 5 -n OUT.ogg` | Ogg Vorbis from a 24-bit master |
-| `ffmpeg -hide_banner -loglevel error -i MASTER.wav -c:a libmp3lame -q:a 2 -n OUT.mp3` | MP3 from a 24-bit master |
-| `ffmpeg -hide_banner -loglevel error -f wav -i pipe:0 -c:a flac -n OUT.flac` | FLAC from the 16-bit dithered WAV bytes given on standard input |
-| `ffmpeg -hide_banner -loglevel error -i FILE -f f32le -c:a pcm_f32le -ac C -ar 48000 pipe:1` | every encoded file decoded back to float frames for measurement |
-| `ffmpeg -hide_banner -i FILE` (its stderr: `Audio: ..., RATE Hz, mono` or `stereo`) | a library recording's own rate and channels (`sfx.py samples --add`, sample layers) |
-| `ffmpeg -hide_banner -loglevel error -i FILE -f f32le -c:a pcm_f32le -ac C pipe:1` | a library recording (Ogg, FLAC, MP3) decoded at its own rate; this skill resamples it to 48 kHz itself |
+| `ffmpeg -hide_banner -loglevel error -f wav -protocol_whitelist file -i MASTER.wav -c:a libvorbis -q:a 5 -n OUT.ogg` | Ogg Vorbis from a 24-bit master |
+| `ffmpeg -hide_banner -loglevel error -f wav -protocol_whitelist file -i MASTER.wav -c:a libmp3lame -q:a 2 -n OUT.mp3` | MP3 from a 24-bit master |
+| `ffmpeg -hide_banner -loglevel error -f wav -protocol_whitelist pipe -i pipe:0 -c:a flac -n OUT.flac` | FLAC from the 16-bit dithered WAV bytes given on standard input |
+| `ffmpeg -hide_banner -loglevel error -f OGG_MP3_OR_FLAC -protocol_whitelist file -i FILE -f f32le -c:a pcm_f32le -ac C -ar 48000 pipe:1` | every encoded file decoded back to float frames for measurement |
+| `ffmpeg -hide_banner -nostdin -protocol_whitelist file -f CONTAINER -i FILE` (its stderr: `Audio: ..., RATE Hz, mono` or `stereo`) | a library recording's own rate and channels (`sfx.py samples --add`, sample layers) |
+| `ffmpeg -hide_banner -loglevel error -nostdin -protocol_whitelist file -f CONTAINER -i FILE -map 0:a:0 -t SECONDS -f f32le -c:a pcm_f32le -ac C pipe:1` | a library recording (Ogg, FLAC, MP3) decoded at its own rate; this skill resamples it to 48 kHz itself |
 
 Observed with the FFmpeg of music-production's configuration (9.0.2): MP3 files decode to their master's length (the
 encoder's gapless information is honoured); Ogg one-shots of a fraction of a second may decode up to one long Vorbis
@@ -95,6 +96,22 @@ their receipts. `JOB.json` holds:
 | `duration`, `trim` | 0.1 s + the last note-off + the layer's `tail`; 4800 frames, which take that lead off again |
 | `macros`, `bend_range` | the patch's macros (`"1"` to `"8"`, 0 to 1); the bend range in semitones |
 
+## Effects host (recording an effect take), from 0.11
+
+`python <music-production>/scripts/surgefx_host.py JOB.json`, with the scripts folder as the working directory: a GPL-3.0-or-later program of music-production that runs as its own
+process, as the Surge host does. The job, the audio in and out and the report are in the render's own folder (`surge_work`), emptied once they are read. `JOB.json` holds:
+
+| Field | Value |
+|---|---|
+| `plugin`, `pylib` | `surge_fx.path`, `pedalboard.path` |
+| `rate` | 48000 |
+| `input`, `output` | raw 32-bit float stereo, interleaved: the layer at a peak of 0.5 with its `tail` of silence after it; as many frames come back, or the take is not kept |
+| `report` | the file of the report: a list of one entry an effect, `type` (the plugin's own name) and `shown`, what the plugin shows of each control it was given |
+| `chain` | the effects in order: `type`, `type_raw` (the raw value that selects it), `params` (each control of the type, by the plugin's name: a name from its `values`, or `{"unit", "value"}`) and `preroll_s` where the table has one |
+
+`references/surge-fx.json`, under `types.<id>` (`airwindows` is not used): `surge`, `raw`, `params.<control>` (`plugin`, and `unit`, `min`, `max`, `steps` or `values`, `default`, and `shown_by_mode` where a control
+is shown by another one's mode), `fixed`, `preroll_s` and, for what `sfx.py surge --effects` says, `varies_when`.
+
 ## Surge catalog
 
 `references/surge-catalog.json`, under `presets.<id>`: `path`, `bytes`, `sha256` (the patch file inside `surge.catalog`), `transpose` (added to each written key), `flags` (`MPE` and
@@ -108,15 +125,18 @@ records: name, program, bank, ...; the sample data is skipped). Every configured
 
 ## Output files
 
-None but the host's take above: instrument layers are rendered by this skill's own FluidSynth command line, not by music-production's renders.
+None but the hosts' audio above: instrument layers are rendered by this skill's own FluidSynth command line, not by music-production's renders.
 
-## Code copied from music-production (MIT)
+## Code copied or adapted from music-production (MIT)
 
 | Here | From music-production 0.8.0 | What |
 |---|---|---|
 | `sfxlib/wav.py` (reader part) | `scripts/musiclib/wavfile.py` | bounded RIFF/WAVE reader with `smpl` loops |
 | `sfxlib/loudness.py` (K-weighting part) | `scripts/musiclib/measure.py` | BS.1770 K-weighting at 48 kHz, momentary and integrated loudness |
 | `sfxlib/surge.py` (`at_tempo`, `board_intact`), from 0.9.2 | `scripts/musiclib/surge.py` | a patch's tempo-synced parameters set free; a package checked against its `RECORD` |
-| `sfxlib/music.py` (`Clock`), from 0.9.2 | `scripts/musiclib/model.py` | seconds along the step tempo map, each tempo held as whole microseconds a quarter note |
+| `sfxlib/surgefx.py` (adapted: `host_chain`, `check_report`, `_shown`, `_through_host`), from 0.11.0 | `scripts/musiclib/surgefx.py` | the effects as their host is given them, the host run, what it reports checked |
+| `sfxlib/ffmpeg.py` (adapted: `_on_path`), from 0.11.0 | `scripts/bootstrap.py` | a program found in the folders the PATH names |
+| `sfxlib/music.py` (`Clock`; adapted: `_swung`), from 0.9.2 | `scripts/musiclib/model.py` | seconds along the step tempo map, each tempo held as whole microseconds a quarter note; where a swing plays a written position |
+| `sfxlib/filters.py` (adapted: `response_at`) | `scripts/musiclib/measure.py` | second-order sections' response at a DFT's frequencies |
 
-Each copied block keeps music-production's MIT notice in its header.
+Each file keeps music-production's MIT notice in its header.

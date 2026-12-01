@@ -330,7 +330,12 @@ def _write(path, data):
 
 class Provider:
     """The takes of one project, in `folder`. A take is replayed from there with no Surge. With `record`, one that is missing is
-    played by the Surge of the music-production configuration `config`."""
+    played by the Surge of the music-production configuration `config`. The effects of a layer are recorded in the same way by another
+    program of music-production's (surgefx.Effects)."""
+
+    ENTRY, SCRIPT, PLUGIN = 'surge', 'surge_host.py', 'Surge XT'       # the configuration's entry, the host, the plugin
+    MISSING = "this music-production configuration has no Surge XT with its patches: music-production's bootstrap.py installs them"
+    SINCE = ''
 
     def __init__(self, folder, config=None, music_skill=None, record=False, work=None):
         self.folder = Path(folder) if folder else None
@@ -366,11 +371,14 @@ class Provider:
             raise SurgeError(f'{path.name} in {FOLDER} is not a receipt this skill wrote: move it out of the folder')
         return data
 
+    def _called(self, receipt):
+        return receipt['patch']['id']
+
     def _missing(self, receipt):
         path = self.folder / receipt['wav']
         self._no_link(path)
         if not path.is_file():
-            return SurgeError(f"the recording of take {receipt['key'][:12]} ({receipt['patch']['id']}) is missing from {FOLDER}: put it back, "
+            return SurgeError(f"the recording of take {receipt['key'][:12]} ({self._called(receipt)}) is missing from {FOLDER}: put it back, "
                               f"or move its receipt {receipt['key']}.json out of the folder and record the take again")
         return None
 
@@ -408,19 +416,19 @@ class Provider:
             return self._set_up
         if self.config is None:
             raise SurgeError("recording a Surge take needs music-production's configuration: add --config")
-        found, board = self.config.get('surge'), self.config.get('pedalboard')
-        if not found or not board or not found.get('catalog'):
-            raise SurgeError("this music-production configuration has no Surge XT with its patches: music-production's bootstrap.py installs them")
+        found, board = self.config.get(self.ENTRY), self.config.get('pedalboard')
+        if not found or not board or (self.ENTRY == 'surge' and not found.get('catalog')):
+            raise SurgeError(self.MISSING)
         skill = self._skill()
-        host = skill / 'scripts' / 'surge_host.py'
+        host = skill / 'scripts' / self.SCRIPT
         if not host.is_file():
-            raise SurgeError(f'this music-production ({_version(skill)}) has no scripts/surge_host.py')
+            raise SurgeError(f'this music-production ({_version(skill)}) has no scripts/{self.SCRIPT}{self.SINCE}')
         plugin, binary, pylib = Path(found['path']), Path(found.get('binary', found['path'])), Path(board['path'])
         same = lambda a, b: os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
         if not (same(binary, plugin) or any(same(plugin, up) for up in binary.parents)):
-            raise SurgeError(f"the Surge XT binary checked ({binary.name}) is not the plugin that would load ({plugin.name}): run music-production's bootstrap.py again")
+            raise SurgeError(f"the {self.PLUGIN} binary checked ({binary.name}) is not the plugin that would load ({plugin.name}): run music-production's bootstrap.py again")
         if not binary.is_file() or _sha(binary.read_bytes()) != found.get('sha256'):
-            raise SurgeError(f"the Surge XT plugin is missing or changed ({binary.name}): run music-production's bootstrap.py again")
+            raise SurgeError(f"the {self.PLUGIN} plugin is missing or changed ({binary.name}): run music-production's bootstrap.py again")
         if not (pylib / 'pedalboard').is_dir() or not board_intact(pylib, board.get('record_sha256')):
             raise SurgeError("pedalboard is not the package music-production installed: run its bootstrap.py again")
         native = [f for f in pylib.iterdir() if f.name.startswith('pedalboard')] + list((pylib / 'pedalboard').rglob('*'))   # its wheel puts the
@@ -600,11 +608,39 @@ class Provider:
 
 
 class Players:
-    """What a render plays recorded layers with: music-production's banks (or None) and the project's Surge takes."""
+    """What a render plays recorded layers with: music-production's banks (or None), the project's Surge takes and, where a layer
+    has effects, its effect takes (surgefx.Effects)."""
 
-    def __init__(self, banks, takes):
+    def __init__(self, banks, takes, fx=None):
         self.banks = banks
         self.takes = takes
+        self.fx = fx
+
+    def feeds(self, source, samples):
+        """What goes into a layer's effects by content, or None where that take is not recorded yet."""
+        kind = source.get('type')
+        if kind == 'sample':
+            if samples is None:
+                raise ValueError('a sample layer plays a recording of a sound library: render with --samples LIBRARY (sfx.py samples)')
+            return {'recording': samples.provenance(source['library'], source['file'])['sha256']}
+        if kind == 'instrument':
+            if self.banks is None:
+                raise ValueError("an instrument layer plays on music-production's sample banks: render with its configuration (--config)")
+            return {'instrument': {k: v for k, v in self.banks.identity(source).items() if k != 'fluidsynth_sha256'}}        # a take plays on as it was recorded, whichever FluidSynth is there
+        if kind == 'surge':
+            receipt = self.takes._receipt(key_of(performance(source)))
+            return None if receipt is None else {'take': receipt['wav_sha256']}
+        return {}
+
+    def effects(self, layer, dry, seed, place, channels, samples):
+        """The wet layer for `dry`, the layer's own signal at unit gain, played once through its effects (surgefx.py)."""
+        source = layer['source']
+        feeds = self.feeds(source, samples)
+        credit = None
+        if source.get('type') == 'sample':
+            found = samples.provenance(source['library'], source['file'])
+            credit = {k: found.get(k) for k in ('recording', 'author', 'page', 'licence', 'conditions') if found.get(k)}
+        return self.fx.apply(layer, dry, channels, place, self.fx.key(layer, channels, seed, place, feeds), credit)
 
     def render(self, source):
         if source.get('type') == 'surge':

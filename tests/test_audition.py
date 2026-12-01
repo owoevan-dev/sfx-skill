@@ -132,7 +132,7 @@ function find(node, pred) {
 }
 const fire = (el, type) => el.listeners[type].forEach(f => f());
 const DATA = JSON.parse(dataText);
-const KEY = 'sound-effects-audition:' + DATA.title + ':' + DATA.render;
+const KEY = 'sound-effects-audition:' + DATA.title + ':' + DATA.render + ':' + DATA.id;
 const firstId = DATA.sounds[0].id;
 const noteOf = w => find(w.ids['cards'].children[0], n => n.tag === 'textarea');
 if (scenario === 'stale' || scenario === 'full' || scenario === 'select') {
@@ -239,7 +239,7 @@ class Page(unittest.TestCase):
         self.assertRegex(self.html, r'<input type="file" id="musicfile"')
         script = re.search(r'<script>(.*?)</script>', self.html, re.S).group(1)
         self.assertNotRegex(script, r'fetch\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|createObjectURL|FileReader')
-        self.assertEqual(len(re.findall(r'localStorage', script)), 5)         # the listener's choices (read, read again before a write, written)
+        self.assertEqual(len(re.findall(r"localStorage", script)), 5)         # the listener's choices (read, read again before a write, written)
                                                                               # and language (read, written)
 
     def test_the_feedback_says_nothing_of_the_music(self):

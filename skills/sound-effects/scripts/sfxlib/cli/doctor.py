@@ -3,7 +3,7 @@ import platform
 from pathlib import Path
 import numpy
 
-from .. import mpbridge, samples, surge
+from .. import mpbridge, samples, surge, surgefx
 from .common import _ffmpeg
 
 
@@ -42,14 +42,15 @@ def cmd_doctor(args):
         print(f'music-production: {error}')
         return 1
     print(f'music-production: {skill}' if skill else
-          'music-production: not found (needed only for instrument and Surge layers; one installed as a plugin sits in a folder of its '
-          'own: name it with --music-skill DIR)')
+          'music-production: not found (needed only for instrument and Surge layers and Surge XT effects; one installed as a plugin sits in a folder of its '
+          'own: name it with --music-skill DIR; it comes only from https://github.com/owoevan-dev/music-skill)')
     try:
         config = mpbridge.load_config(args.config) if args.config else None
     except mpbridge.MusicSkillError as error:
         print(f'configuration: {error}')
         return 1
     print(f'Surge XT: {surge.status(config, skill)}')
+    print(f'Surge XT effects: {surgefx.status(config, skill)}')
 
     print(_library_line(args.library))
     found, ff = _ffmpeg(args, 'FFmpeg')

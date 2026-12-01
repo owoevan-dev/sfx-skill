@@ -4,7 +4,12 @@ A cut-off that moves runs through a state-variable filter integrated with the tr
 however fast the cut-off moves (Zavalishin, The Art of VA Filter Design, the zero-delay-feedback state-variable
 filter; written here in the form with two integrator states). A fixed cut-off uses the same transfer function, the
 bilinear transform of the analog two-pole prototypes pre-warped at the cut-off (the forms of R. Bristow-Johnson's Audio
-EQ Cookbook), applied in the frequency domain; the two paths give the same output."""
+EQ Cookbook), applied in the frequency domain; the two paths give the same output.
+
+response_at is adapted from music-production 0.8.0, scripts/musiclib/measure.py:
+
+    MIT License, Copyright (c) 2026 music-skill contributors; the full notice is in
+    LICENSES/music-production-MIT.txt beside this skill."""
 import math
 
 import numpy as np

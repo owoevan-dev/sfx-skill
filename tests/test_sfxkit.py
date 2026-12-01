@@ -9,7 +9,7 @@ import numpy as np
 import helpers
 import sfxkit
 import test_samples as ts
-from sfxkit import (bp, clip, crack, decay, equal_power, fm, hp, lands, looped, lp, modal, noise, rec, rumble, save, sound, speed,
+from sfxkit import (bp, clip, crack, decay, effects, equal_power, fm, hp, lands, looped, lp, modal, noise, rec, rumble, save, sound, speed,
                     swell, take, thump, tone, whoosh, wind)
 from sfxlib import project, render, samples
 
@@ -104,6 +104,16 @@ class ALoopFromARecording(unittest.TestCase):
         render.render(proj, folder / 'r', samples=folder / 'library')
         check = json.loads((folder / 'r' / 'check.json').read_text(encoding='utf-8'))
         self.assertEqual([f['kind'] for f in check['flags']], [])
+
+
+class Effects(unittest.TestCase):
+    def test_a_layer_through_effects(self):
+        layer = tone(0, 0.2, 440.0)
+        wet = effects(layer, 'tape', ('ring_modulator', {'carrier_frequency': 180}), tail=0.5)
+        self.assertEqual(wet['surge_fx'], {'effects': [{'type': 'tape'}, {'type': 'ring_modulator', 'params': {'carrier_frequency': 180}}], 'tail': 0.5})
+        self.assertNotIn('surge_fx', layer)                               # the dry layer is another one
+        self.assertEqual(effects(layer, 'tape')['surge_fx'], {'effects': [{'type': 'tape'}]})
+        project.validate({'schema': 'sound-effects/1', 'title': 't', 'sounds': [sound('zap', 'scifi', 'a zap', [wet])]})
 
 
 class Documented(unittest.TestCase):

@@ -95,20 +95,26 @@ def _run(ffmpeg, args, data=None, timeout=None):
     return proc.stdout
 
 
+def _reads(container, protocol, source):
+    """FFmpeg's input arguments: the container it is to expect and the only protocol it may open, so that a file that is
+    not what its name says opens nothing else."""
+    return ['-f', container, '-protocol_whitelist', protocol, '-i', source]
+
+
 def encode(ffmpeg, fmt, source, target):
     """Encode `source` (a WAV path, or WAV bytes) into `target` with FFmpeg (never overwriting a file)."""
     codec = {'flac': ['-c:a', 'flac'], 'ogg': ['-c:a', 'libvorbis', '-q:a', str(VORBIS_QUALITY)],
              'mp3': ['-c:a', 'libmp3lame', '-q:a', str(MP3_QUALITY)]}[fmt]
     if isinstance(source, (bytes, bytearray)):
-        _run(ffmpeg, ['-f', 'wav', '-i', 'pipe:0', *codec, '-n', str(target)], data=bytes(source))
+        _run(ffmpeg, [*_reads('wav', 'pipe', 'pipe:0'), *codec, '-n', str(target)], data=bytes(source))
     else:
-        _run(ffmpeg, ['-i', str(source), *codec, '-n', str(target)])
+        _run(ffmpeg, [*_reads('wav', 'file', str(source)), *codec, '-n', str(target)])
 
 
 def decode(ffmpeg, path, channels):
     """A file decoded by FFmpeg to float frames (n x channels) at 48 kHz."""
-    raw = _run(ffmpeg, ['-i', str(path), '-f', 'f32le', '-c:a', 'pcm_f32le', '-ac', str(channels), '-ar', str(RATE),
-                        'pipe:1'])
+    raw = _run(ffmpeg, [*_reads(Path(path).suffix.lstrip('.'), 'file', str(path)), '-f', 'f32le', '-c:a', 'pcm_f32le', '-ac', str(channels),
+                        '-ar', str(RATE), 'pipe:1'])
     return np.frombuffer(raw, dtype='<f4').astype(np.float64).reshape(-1, channels)
 
 

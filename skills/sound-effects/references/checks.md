@@ -190,7 +190,7 @@ file would set the level then (`level.next` in `resolved.json`); that, or a soft
 less any negative trim.
 
 Platform loudness recommendations measure a whole game's output over at least 30 minutes of play (PlayStation:
--24 LUFS for consoles and -18 LUFS for portable devices, each within 2 LU, and at most -1 dBTP; Audiokinetic 2024), not
+-24 LUFS for consoles and -18 LUFS for portable devices, each within 2 LU, and at most -1 dBTP; Couthier and Schembri 2024), not
 single sounds, so the skill sets no loudness target for a file: the game's mix sets each sound's final level.
 
 ## Sources
@@ -211,3 +211,17 @@ single sounds, so the skill sets no loudness target for a file: the game's mix s
   centroid and flatness).
 - Giannoulis, D., Massberg, M. and Reiss, J. D. (2012). Digital dynamic range compressor design: a tutorial and
   analysis. *Journal of the Audio Engineering Society* 60(6).
+- Liu, F., Eisenschlos, J., Piccinno, F., Krichene, S., Pang, C., Lee, K., Joshi, M., Chen, W., Collier, N. and Altun,
+  Y. (2023). DePlot: one-shot visual language reasoning by plot-to-table translation. *Findings of the Association for
+  Computational Linguistics: ACL 2023*, 10381-10399.
+- Rahmanzadehgervi, P., Bolton, L., Taesiri, M. R. and Nguyen, A. T. (2024). Vision language models are blind.
+  *Computer Vision - ACCV 2024*, 293-309.
+- Friedman, D. (1985). Instantaneous-frequency distribution vs. time: an interpretation of the phase structure of
+  speech. *Proceedings of ICASSP '85*, 1121-1124.
+- Charpentier, F. (1986). Pitch detection using the short-term phase spectrum. *Proceedings of ICASSP '86*, 113-116.
+- McAulay, R. and Quatieri, T. (1986). Speech analysis/synthesis based on a sinusoidal representation. *IEEE
+  Transactions on Acoustics, Speech, and Signal Processing* 34(4), 744-754.
+- Klapuri, A. (1999). Sound onset detection by applying psychoacoustic knowledge. *Proceedings of ICASSP99*, vol. 6,
+  3089-3092.
+- Bello, J. P., Daudet, L., Abdallah, S., Duxbury, C., Davies, M. and Sandler, M. B. (2005). A tutorial on onset
+  detection in music signals. *IEEE Transactions on Speech and Audio Processing* 13(5), 1035-1047.

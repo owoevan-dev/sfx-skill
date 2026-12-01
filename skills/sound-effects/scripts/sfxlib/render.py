@@ -11,8 +11,9 @@ from pathlib import Path
 
 import numpy as np
 
-from . import (VERSION, RATE, audition, check, dsp, dynamics, instruments, level, licences, loudness, measure, mpbridge,
-               surge, synth, variants, wav)
+from . import (VERSION, RATE, audition, check, dsp, dynamics, instruments, level, licences, loudness, measure, rounds, surge,
+               surgefx, synth, variants, wav)
+from . import ffmpeg as finder
 from .samples import Library as SampleLibrary, SampleError
 
 
@@ -197,6 +198,24 @@ def _within(path, folder):
     return path == folder or folder in path.parents
 
 
+def _effects(proj, folder, config, record, music_skill, players, library):
+    """The project's effect takes (surgefx.Effects), every layer's checked before the render makes its folder (a take whose own dry take is
+    still to be recorded is known later); None for a project whose layers have none."""
+    layers = [(sound, v, i, layer) for sound in proj['sounds'] for v in range(sound['variants'])
+              for i, layer in enumerate(variants.spec_for(sound, proj['seed'], v)[0]['layers']) if layer.get('surge_fx')]
+    if not layers:
+        return None
+    fx = surgefx.Effects(folder, config, music_skill, record=record)
+    for sound, v, i, layer in layers:
+        try:
+            feeds = players.feeds(layer['source'], library)
+            key = None if feeds is None else fx.key(layer, sound['channels'], dsp.seed_for(proj['seed'], sound['id'], v), i, feeds)
+            fx.check(layer, key)
+        except (ValueError, SampleError, instruments.InstrumentError) as error:
+            raise RenderError(f"{sound['id']}: {error}") from None
+    return fx
+
+
 def _surge_takes(proj, folder, config, record, music_skill):
     """The project's Surge takes (surge.Provider), every layer's take checked before the render makes its folder; None for a project
     with no Surge layer."""
@@ -214,36 +233,45 @@ def _surge_takes(proj, folder, config, record, music_skill):
     return takes
 
 
-def render(proj, out_dir, config=None, samples=None, ffmpeg=None, page=True, takes=None, record_takes=False, music_skill=None):
+def render(proj, out_dir, config=None, samples=None, ffmpeg=None, page=True, takes=None, record_takes=False, music_skill=None,
+           partial=False, previous=None, notes=None):
     """Render a validated project (project.validate) into out_dir; returns the report. `config` (music-production's
     configuration, a dict) is needed by instrument layers, which are rendered into out_dir/instruments, and by sample
     layers on files other than WAV (its FFmpeg decodes them); `samples` is the sample library's folder, or a list of
     them (samples.py); page=False leaves out the audition page while iterating (`sfx.py audition` writes it later).
     `takes` is the folder of the project's Surge takes, and only `record_takes` lets a missing take be played by Surge
-    (surge.py; `music_skill` names the music-production folder if it is not where it is usually found)."""
+    (surge.py; `music_skill` names the music-production folder if it is not where it is usually found). `partial` says that
+    the project holds some of its sounds only (--sound); `previous` is an earlier render for the page (rounds.py) and `notes` its
+    words on each sound."""
     started = time.time()
     out = Path(out_dir)
     if out.exists() and any(out.iterdir()):
         raise RenderError(f'{out} already holds files; a render goes into a new folder')
+    if previous is not None:
+        rounds.load(previous, out, [s['id'] for s in proj['sounds']], partial)      # before anything is written
     if takes is not None and _within(out, takes):
         raise RenderError(f"{out} is in the project's {surge.FOLDER}, which holds only takes: render into another folder")
     surge_takes = _surge_takes(proj, takes, config, record_takes, music_skill)
+    provider = instruments.Provider(config, out / 'instruments') if config else None
+    library = None
+    if samples:
+        if ffmpeg is None and config:
+            ffmpeg = finder.find(None, config)       # only recordings that are not WAV need one, and they say so
+        try:
+            library = SampleLibrary(samples, ffmpeg)
+        except SampleError as error:
+            raise RenderError(str(error)) from None
+    fx = _effects(proj, takes, config, record_takes, music_skill, surge.Players(provider, surge_takes), library)
     try:
         (out / 'master').mkdir(parents=True, exist_ok=False)      # the render's claim on the folder: a second one at once stops here
     except FileExistsError:
         raise RenderError(f'{out} is being written by another render; a render goes into a new folder') from None
     (out / '.gdignore').write_bytes(b'')               # inside a Godot project the editor would import every file here
-    provider = instruments.Provider(config, out / 'instruments') if config else None
-    if surge_takes is not None:
-        surge_takes.work = out / surge.WORK             # a recording's job, patch copy and raw take, emptied once read
-        provider = surge.Players(provider, surge_takes)
-    library = None
-    if samples:
-        try:
-            ffmpeg = ffmpeg or (mpbridge.ffmpeg_path(config) if config else None)
-            library = SampleLibrary(samples, ffmpeg)
-        except (SampleError, mpbridge.MusicSkillError) as error:
-            raise RenderError(str(error)) from None
+    if surge_takes is not None or fx is not None:
+        provider = surge.Players(provider, surge_takes, fx)
+        for takes_of in (surge_takes, fx):
+            if takes_of is not None:
+                takes_of.work = out / surge.WORK        # a recording's job, patch copy and raw take, emptied once read
     items = []
     for sound in proj['sounds']:
         for v in range(sound['variants']):
@@ -251,6 +279,8 @@ def render(proj, out_dir, config=None, samples=None, ffmpeg=None, page=True, tak
             spec = variants.with_style(spec, proj.get('style'), sound.get('style', True))
             seed = dsp.seed_for(proj['seed'], sound['id'], v)
             layers = []
+            if fx is not None:
+                fx.context = (sound['id'], v)
             try:
                 audio, level_lufs, peak = _synthesize(sound, spec, seed, provider, library, layers)
             except (ValueError, instruments.InstrumentError, SampleError) as error:
@@ -329,15 +359,21 @@ def render(proj, out_dir, config=None, samples=None, ffmpeg=None, page=True, tak
         resolved['recordings'] = _recordings(items, library)
     if surge_takes is not None:
         resolved['surge_takes'] = surge_takes.listing()
+    if fx is not None:
+        resolved['surge_fx_takes'] = fx.listing()
+    if partial:
+        resolved['partial'] = True
     _write_json(out / 'resolved.json', resolved)
     report_check = check.run(out)
     if page:
-        audition.build(out, ffmpeg=ffmpeg)
+        audition.build(out, ffmpeg=ffmpeg, previous=previous, notes=notes)
     report = {'status': 'RENDERED', 'title': proj['title'], 'files': len(items),
               'target_lufs': plan['target_lufs'], 'limited_by': plan['limited_by'],
               'flags': len(report_check['flags']), 'seconds': round(time.time() - started, 2)}
     if surge_takes is not None:
         report['surge_takes'] = {'recorded': surge_takes.recorded, 'played': len(surge_takes.used), 'folder_bytes': surge_takes.size()}
+    if fx is not None:
+        report['surge_fx'] = {'recorded': fx.recorded, 'played': len(fx.used), 'named': fx.named, 'folder_bytes': fx.size()}
     _write_json(out / 'report.json', report)
     _write_json(out / 'files.json', files_record(out))
     return report

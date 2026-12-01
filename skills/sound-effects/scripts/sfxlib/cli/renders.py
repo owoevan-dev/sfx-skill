@@ -3,8 +3,8 @@ readout."""
 import json
 from pathlib import Path
 
-from .. import (audition, check, export, ffmpeg, mpbridge, readout, recipes, record, render, samples, spectrogram, surge,
-                variants, wav)
+from .. import (audition, check, export, ffmpeg, mpbridge, readout, recipes, record, render, rounds, samples, spectrogram,
+                surge, variants, wav)
 from .common import _load_project, _print_flags, _print_level, _ffmpeg, _print_traits
 
 
@@ -19,9 +19,37 @@ def cmd_validate(args):
     return 0
 
 
+def _round(args):
+    """(ok, notes) of --previous and --round, checked before anything is written (the earlier render by rounds.load); (True, None) without them."""
+    if args.previous is None:
+        if args.round is not None:
+            print('--round goes with --previous RENDER, the render its notes are about')
+            return False, None
+        return True, None
+    if getattr(args, 'no_page', False):
+        print('--previous goes on the audition page: leave out --no-page')
+        return False, None
+    notes = {}
+    try:
+        if args.round is not None:
+            data = json.loads(Path(args.round).read_text(encoding='utf-8'))
+            notes = data['sounds'] if isinstance(data, dict) and isinstance(data.get('sounds'), dict) else None
+            if notes is None or not all(isinstance(v, dict) and all(isinstance(v.get(k, ''), str) and len(v.get(k, '')) <= 2000 for k in ('said', 'changed'))
+                                        for v in notes.values()):
+                print(f'{args.round}: expected {{"sounds": {{"ID": {{"said": "...", "changed": "..."}}}}}}, texts of up to 2000 characters')
+                return False, None
+    except (OSError, ValueError) as error:
+        print(str(error))
+        return False, None
+    return True, notes
+
+
 def cmd_render(args):
     proj = _load_project(args.project)
     if proj is None:
+        return 1
+    ok, notes = _round(args)
+    if not ok:
         return 1
     config = None
     if args.config:
@@ -46,8 +74,8 @@ def cmd_render(args):
     try:
         report = render.render(proj, args.output, config=config, samples=lib, ffmpeg=ff, page=not args.no_page,
                                takes=Path(args.project).absolute().parent / surge.FOLDER, record_takes=args.record_takes,
-                               music_skill=args.music_skill)
-    except render.RenderError as error:
+                               music_skill=args.music_skill, partial=bool(args.sound), previous=args.previous, notes=notes)
+    except (render.RenderError, rounds.RoundError) as error:
         print(f'render: {error}')
         return 1
     print(f"{report['title']}: {report['files']} files in {args.output} ({report['seconds']} s)")
@@ -55,6 +83,12 @@ def cmd_render(args):
         takes = report['surge_takes']
         print(f"Surge takes: {takes['recorded']} recorded, {takes['played'] - takes['recorded']} replayed; {surge.FOLDER} beside the project holds "
               f"{takes['folder_bytes'] / 1e6:.1f} MB and belongs with it")
+    if 'surge_fx' in report:
+        wet = report['surge_fx']
+        print(f"Effect takes: {wet['recorded']} recorded, {wet['played'] - wet['recorded']} replayed; {surge.FOLDER} beside the project holds "
+              f"{wet['folder_bytes'] / 1e6:.1f} MB and belongs with it")
+        for line in wet['named']:
+            print(f'  {line}')
     _print_level(args.output)
     _print_flags(json.loads((Path(args.output) / 'check.json').read_text(encoding='utf-8')))
     if args.sound and proj['level'].get('target_lufs') is None:
@@ -76,7 +110,14 @@ def cmd_audition(args):
     except (ffmpeg.FFmpegError, mpbridge.MusicSkillError) as error:
         print(f'audition: {error}; the page holds WAV')
         ff = None
-    path = audition.build(folder, ffmpeg=ff)
+    ok, notes = _round(args)
+    if not ok:
+        return 1
+    try:
+        path = audition.build(folder, ffmpeg=ff, previous=args.previous, notes=notes)
+    except rounds.RoundError as error:
+        print(f'audition: {error}')
+        return 1
     render.refresh_listing(folder, ['audition.html'])
     print(f'audition page: {path}')
     return 0

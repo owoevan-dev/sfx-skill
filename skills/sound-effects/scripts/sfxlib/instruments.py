@@ -64,15 +64,21 @@ class Provider:
             raise InstrumentError('the music-production configuration names no FluidSynth program')
         return Path(path), (fs.get('sha256', '') if isinstance(fs, dict) else '')
 
+    def identity(self, source):
+        """What a rendering of these notes is a function of: the bank and FluidSynth by hash, the preset and the notes."""
+        name = source.get('soundfont', 'default')
+        notes = [[float(v) if i in (0, 2) else int(v) for i, v in enumerate(n)] for n in source['notes']]
+        return {'bank': name, 'bank_sha256': self.bank(name)[2], 'fluidsynth_sha256': self.fluidsynth()[1],
+                'program': int(source.get('program', 0)), 'bank_number': int(source.get('bank', 0)),
+                'drums': bool(source.get('drums', False)), 'notes': notes, 'tail_s': TAIL_S}
+
     def render(self, source):
         """The layer's recording as stereo frames (n x 2) at a peak of PEAK."""
         name = source.get('soundfont', 'default')
-        bank_path, _, bank_sha = self.bank(name)
-        fs_path, fs_sha = self.fluidsynth()
-        notes = [tuple(float(v) if i in (0, 2) else int(v) for i, v in enumerate(n)) for n in source['notes']]
-        key_data = {'bank': name, 'bank_sha256': bank_sha, 'fluidsynth_sha256': fs_sha,
-                    'program': int(source.get('program', 0)), 'bank_number': int(source.get('bank', 0)),
-                    'drums': bool(source.get('drums', False)), 'notes': notes, 'tail_s': TAIL_S}
+        bank_path, _, _ = self.bank(name)
+        fs_path, _ = self.fluidsynth()
+        key_data = self.identity(source)
+        notes = [tuple(n) for n in key_data['notes']]
         key = hashlib.sha256(json.dumps(key_data, sort_keys=True).encode('utf-8')).hexdigest()[:24]
         if key in self.done:
             return self.done[key]

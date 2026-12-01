@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-from .. import instruments, midifile, mpbridge, music, project, recipes, samples, surge
+from .. import instruments, midifile, mpbridge, music, project, recipes, samples, surge, surgefx
 
 
 def cmd_recipes(args):
@@ -82,6 +82,8 @@ def cmd_surge(args):
         print("surge: Surge XT comes with the music-production skill, which was not found (its setup installs it; --music-skill names its folder)")
         return 1
     try:
+        if args.effects is not None:
+            return _surge_effects(args, surgefx.load_table(skill))
         presets = surge.load_catalog(skill)
     except surge.SurgeError as error:
         print(f'surge: {error}')
@@ -110,6 +112,24 @@ def cmd_surge(args):
         print(f'  {surge.summary(key, presets[key])}')
     print('--id ID shows what its macros and mod wheel move. A layer plays one: {"type": "surge", "patch": ID, "notes": [[0, 72, 0.5, 100]]}; '
           'render with --record-takes --config CONFIG to record it')
+    return 0
+
+
+def _surge_effects(args, table):
+    if args.effects and args.effects not in table:
+        print(f"surge: there is no effect '{args.effects}' (there are {', '.join(sorted(table))})")
+        return 1
+    if args.json:
+        print(json.dumps({args.effects: table[args.effects]} if args.effects else table, indent=1))
+        return 0
+    if args.effects:
+        print('\n'.join([f'{args.effects}:', *surgefx.describe(table[args.effects])]))
+        return 0
+    print(f'{len(table)} effects and their controls:')
+    for name in sorted(table):
+        print(f"  {name}: {', '.join(table[name]['params'])}")
+    print('--effects TYPE shows what each control takes. A layer goes through one or more: "surge_fx": {"effects": [{"type": "ring_modulator", '
+          '"params": {"carrier_frequency": 180}}], "tail": 0.5}; render with --record-takes --config CONFIG to record it')
     return 0
 
 
