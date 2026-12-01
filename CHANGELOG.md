@@ -13,7 +13,7 @@
   `sfxkit` has `effects(layer, ...)`.
 - The audition page keeps each render's notes apart, so a new render in a folder of an old one's name starts without the old notes.
 - A library of WAV recordings renders without FFmpeg, also with a configuration that names none.
-- The hint for a Python without NumPy runs pip from the skill's own folder.
+- The hint for a Python without NumPy asks you to run pip outside a project's folder.
 - When it would help and is missing, the guide asks once about music-skill, with its size (about 1 GB for Surge XT, up to about 12 GB with every instrument
   bank) and the address it comes from, and keeps a refusal with the project.
 
