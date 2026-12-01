@@ -58,12 +58,10 @@ async function check(name) {
   if (Math.abs(after.spot - spots.at) > 0.25) throw new Error(`the loop did not go on from its spot: ${after.spot} after ${spots.at}`);
   await page.evaluate(id => stopLoop(id), expected.loop);
 
-  // the box leaves only what changed, the vote is in what is copied, and it names both renders
+  // the box leaves only what changed, and what is copied names both renders
   await page.locator('#onlychanged').check();
   if (await page.locator('[data-quiet]:visible').count() !== 0) throw new Error('what did not change still shows');
-  await page.locator(`button[id="against-${sound}-better"]`).click();
   const feedback = JSON.parse(await page.locator('#feedback').inputValue());
-  if (feedback.sounds[sound].against_previous !== 'better') throw new Error('the feedback does not hold the vote');
   if (!feedback.previous_render || !feedback.previous_id || !feedback.render_id) throw new Error('the feedback does not name both renders');
   if (errors.length) throw new Error(errors.join(' | '));
   await browser.close();

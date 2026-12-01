@@ -328,12 +328,16 @@ class Records(unittest.TestCase):
         self.assertIn('no credit', page)
 
     def test_a_licence_with_conditions_is_carried_into_every_record(self):
-        _, resolved, manifest, page = self.render_with(BY_TEXT, licence='CC-BY-4.0', author='A. Recordist')
+        folder, resolved, manifest, page = self.render_with(BY_TEXT, licence='CC-BY-4.0', author='A. Recordist')
         self.assertTrue(all(r['conditions'] == ['attribution'] for r in resolved['recordings']))
         self.assertIn('Credits:', manifest['recordings_note'])
         self.assertIn('A. Recordist', manifest['recordings_note'])
         self.assertNotIn('no credit', manifest['recordings_note'])
         self.assertIn('A. Recordist', page)
+        pack = resolved['recordings'][0]['library']
+        for text in (manifest['recordings_note'], page):                            # and where the pack's own words are
+            self.assertIn(f'{pack}/LICENCE-*', text)
+        self.assertEqual([p.read_text(encoding='utf-8') for p in (folder / 'library').glob(f'{pack}/LICENCE-*')], [BY_TEXT])
 
     def test_wav_recordings_need_no_ffmpeg_whatever_the_configuration_names(self):
         from sfxlib import render

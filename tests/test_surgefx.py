@@ -56,6 +56,8 @@ for i in range(n):
     elif mode == "wide":                        # an echo on each side at its own time: the mean of the sides is lower than either
         l = L[i - 4800] if i >= 4800 else 0.0
         r = R[i - 9600] if i >= 9600 else 0.0
+    elif mode == "faint" and i >= 4800:         # the layer, and an echo 50 dB under it 0.1 s later
+        l, r = l + 0.003 * L[i - 4800], r + 0.003 * R[i - 4800]
     elif mode == "half" and i >= 0:
         l, r = 0.5 * l, 0.5 * r
     out.append(l); out.append(r)
@@ -194,6 +196,14 @@ class Key(unittest.TestCase):
         self.assertEqual(self.key({'surge_fx': effects(tail=1)}), self.key({'surge_fx': effects(tail=1.0)}))
         self.assertEqual(self.key({'source': {'type': 'osc', 'wave': 'sine', 'cents': 0}}), self.key())     # the resolver writes a 0 into later variants
         self.assertNotEqual(self.key({'source': {'type': 'osc', 'wave': 'sine', 'cents': 5}}), self.key())
+
+    def test_rounding_noise_in_what_feeds_a_layer_is_not_a_change(self):
+        plays = lambda at, length=0.2: {'instrument': {'bank_sha256': 'x', 'notes': [[at, 60, length, 100]], 'tail_s': 3.0}}
+        here = self.key(feeds=plays(0.3))
+        self.assertEqual(self.key(feeds=plays(0.1 + 0.2)), here)
+        self.assertEqual(self.key(feeds=plays(0.3, 0.1 + 0.1)), here)
+        for other in (plays(0.31), plays(0.3, 0.21), {'instrument': dict(plays(0.3)['instrument'], bank_sha256='y')}):
+            self.assertNotEqual(self.key(feeds=other), here, other)
 
     def test_the_seed_and_the_place_count_where_a_source_uses_them(self):
         noise = {'source': {'type': 'noise', 'color': 'white'}, 'pitch': None}
@@ -448,9 +458,10 @@ class Takes(unittest.TestCase):
     def test_a_recording_a_little_short_of_its_layer_is_no_short_recording_for_its_tail(self):
         samples.add(test_samples.as_folder(self.base / 'test-sounds', test_samples.pack_members()), self.base / 'library', licence='CC0-1.0')
         layer = {'source': {'type': 'sample', 'library': 'test-sounds', 'file': 'woodKnock_light_000'}, 'length': 0.302, 'env': [[0, 1], [0.302, 1]]}       # 2 ms longer than the recording
-        self.render(proj(dict(layer, surge_fx=effects(tail=0.4))), 'wet', mode='late', samples=self.base / 'library')
-        check = json.loads((self.game / 'wet' / 'check.json').read_text(encoding='utf-8'))
-        self.assertNotIn('short_recording', [f['kind'] for f in check['flags']])
+        for tail, mode in ((0.4, 'late'), (1.4, 'faint')):                                             # its effects ring on, as loud as it or far under it
+            self.render(proj(dict(layer, surge_fx=effects(tail=tail))), f'wet_{mode}', mode=mode, samples=self.base / 'library')
+            check = json.loads((self.game / f'wet_{mode}' / 'check.json').read_text(encoding='utf-8'))
+            self.assertNotIn('short_recording', [f['kind'] for f in check['flags']], mode)
         long = dict(layer, length=0.5, env=[[0, 1], [0.5, 1]], surge_fx=effects(tail=0.4))
         for tail, (name, mode, words) in enumerate((('short', 'copy', 'runs out after 0.30 s'), ('short_late', 'late', 'runs out after 0.35 s'), ('short_ring', 'ring', None), ('short_echo', 'echo', None))):
             self.render(proj(dict(long, surge_fx=effects(tail=0.4 + 0.1 * tail))), name, mode=mode, samples=self.base / 'library')          # the tail: a take each
@@ -546,6 +557,20 @@ class Takes(unittest.TestCase):
             feeds.append(surge.Players(banks, None).feeds(source, None))
         self.assertEqual(feeds[0], feeds[1])                                   # recorded with one FluidSynth, played where there is another
         self.assertNotEqual(feeds[0], feeds[2])
+
+    def test_an_instruments_take_is_found_again_when_its_times_were_worked_out(self):
+        """0.1 + 0.2 is 0.30000000000000004: the same MIDI file, so the same sound and the same take."""
+        for name in ('bank.sf2', 'fluidsynth'):
+            (self.base / name).write_bytes(b'')
+        self.fake.config.update(soundfont={'path': str(self.base / 'bank.sf2'), 'license': 'CC0-1.0', 'sha256': sha(b'')},
+                                fluidsynth={'path': str(self.base / 'fluidsynth'), 'sha256': sha(b'')})
+        layer = lambda at: {'source': {'type': 'instrument', 'notes': [[at, 60, 0.2, 100]]}, 'length': 0.7, 'surge_fx': effects(tail=0.0)}
+        played = np.repeat(0.5 * np.sin(2 * np.pi * 262 * np.arange(RATE) / RATE)[:, None], 2, axis=1)
+        with mock.patch.object(instruments.Provider, 'render', return_value=played):
+            self.render(proj(layer(0.3)), 'one')
+            again = self.render(proj(layer(0.1 + 0.2)), 'two', record=False)
+        self.assertEqual((again['surge_fx']['recorded'], len(self.fake.fx_jobs())), (0, 1))
+        self.assertEqual(self.masters('one'), self.masters('two'))
 
     def test_another_recording_of_the_same_name_is_another_take(self):
         layer = {'source': {'type': 'sample', 'library': 'test-sounds', 'file': 'woodKnock_light_000'}, 'length': 0.2, 'surge_fx': effects(tail=0.0)}

@@ -353,18 +353,19 @@ brief asks for what layers and the chain cannot make. Which effect and how much 
 
 | To | Types |
 |---|---|
-| break up a tone's harmonics | `ring_modulator`: each partial leaves as its sum with the carrier and its difference from it (1 kHz through 180 Hz gives 820 and 1180 Hz); `frequency_shifter`: each partial moves by the same number of Hz, and its delay and feedback give echoes that each shift again |
+| break up a tone's harmonics | `ring_modulator`: a partial leaves mostly as its sum with the carrier and its difference from it (1 kHz through 180 Hz gives 820 and 1180 Hz, with others 17 dB under them, which the carrier's shape and the diode's forward bias can raise); `frequency_shifter`: each partial moves by the same number of Hz, and its delay and feedback give echoes that each shift again |
 | give noise or a hit a pitch | `resonator`: three tuned filters; `combulator`: three comb filters, at a pitch and two intervals from it |
 | keep a held sound moving | `flanger`: evenly spaced notches that sweep; `phaser`: a few notches, unevenly spaced; `chorus` and `ensemble`: several slightly delayed and detuned copies, as of more than one source; `rotary_speaker`: a turning horn's Doppler shift and pulse |
 | colour it or break it up | `distortion`, `waveshaper`, `bonsai` and `exciter`, which add harmonics; `tape`: a tape machine's saturation and losses |
 | place or repeat it | `reverb_1`, `reverb_2`, `spring_reverb`, `delay`. The chain's `room` and `delay` do it for a whole sound and need no take |
 | turn it into grains | `nimbus` |
 
-What each does is from Surge XT's manual and, for the notches, the copies and the horn, from Smith (2010); the ring modulator's two tones are this skill's measurement.
+What each does is from Surge XT's manual and, for the notches, the copies and the horn, from Smith (2010); the ring modulator's tones are this skill's measurement.
 
 The layer goes in after its envelope, always at the same peak, and comes out before its `gain_db`, `pan` and `start`, which can change without another take; an
 edit of what shapes it (its source, pitch, envelope or effects) asks for one. Set how hard a distortion works by its own drive, not by the layer's level. `tail`
-is how long it may ring on past the layer: a reverb takes 2 to 4 s to die away, and where it is cut while it still sounds the render fades it and says so.
+is how long it may ring on past the layer: set it by the effect's own decay (the decay time of `reverb_1` and `reverb_2` is the time to fall 60 dB). Where it is cut while it
+still sounds the render fades it and says so.
 
 Four things to check, by this skill's measurements. Some effects come late by themselves (`chorus` 11 to 14 ms at its defaults, `frequency_shifter` 4 ms, `combulator` 3.6 ms), so keep a
 hit's transient on a layer without them. In a mono sound the take is the mean of the two sides, and some effects lose level there (`ensemble` 2.9 dB at its default width, `flanger` 1.7 dB): the

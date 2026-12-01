@@ -111,7 +111,7 @@ Run the commands from the game's project folder, by the full path of this skill'
    in every language.
 6. **Revise.** Turn each note into design changes (a layer added, swapped or moved; a recipe's parameters;
    `trim_db`; `vary`), render again and send the new page, saying what changed and why: rendered with `--previous render_1` (and `--round notes.json`, which holds
-   `{"sounds": {"ID": {"said": "what they asked for", "changed": "what you changed"}}}`) it plays each changed sound as it was beside the new one, and their feedback says better, same or worse (`against_previous`) beside keep / change / drop. When the user cannot say
+   `{"sounds": {"ID": {"said": "what they asked for", "changed": "what you changed"}}}`) it plays each changed sound as it was beside the new one. When the user cannot say
    what is wrong, offer two or three versions of the sound that each differ in one direction (heavier, brighter,
    shorter) rather than guessing.
 7. **Export.** When the user keeps a render, `python scripts/sfx.py export render_3 --target godot --output
@@ -193,5 +193,7 @@ recordings under CC0, in the public domain or the user's own: no credit is neede
 sound that quotes a melody is the exception: the melody keeps whatever rights it has, so it must be the user's own or music
 they may use.
 A sound that layers an imported recording under another licence carries that licence's conditions (credit,
-share-alike, non-commercial); the render, its audition page and each export manifest say which and give the credits.
+share-alike, non-commercial); the render, its audition page and each export manifest say which and give the credits. A copyright
+or warranty notice that came in the pack is not copied into them: it is in the pack's folder of the library (`LICENCE-*`), to
+go with what is shared.
 Each render records the recordings it used.

@@ -17,8 +17,8 @@ until "stop"; "hear the join" starts two seconds before the end, so the join com
 own. The file is decoded in the page and goes nowhere: it is not embedded, kept or sent, and no master holds any of it.
 
 With `previous`, an earlier render of the project, each sound that changed (rounds.py) keeps that render's clips too: its card plays this version or
-the previous one (a loop goes over at the spot it plays), one after the other, and takes "better", "about the same" or "worse" against it;
-`notes` says what the listener asked for and what was changed. The changed sounds come first.
+the previous one (a loop goes over at the spot it plays), or one after the other; `notes` says what the listener asked for and what was changed. The
+changed sounds come first.
 
 The page speaks English, Traditional or Simplified Chinese, Japanese or Korean (page_text.py), as the browser's languages
 ask, and its language menu changes it. Only labels change: the feedback keeps its keys and its verdicts keep, change and
@@ -133,7 +133,6 @@ const last = Object.create(null);
 const oldBuffers = Object.create(null);
 const version = Object.create(null);
 const lastPlayed = Object.create(null);
-const AGAINST = DATA.before ? 'against:' + DATA.before.id : null;          // a vote is of this render against that one
 const views = Object.create(null);      // each card's way to show the feedback as it is now
 let showGeneral = () => {};
 // a text box shows the feedback as saved. The cursor of someone who left it there moves with the text around it; a selection
@@ -179,7 +178,7 @@ const unsaved = new Map();
 function change(base, u) {
   if (u.id === null) { base.general = u.value; return; }
   const was = own(base.sounds, u.id) && base.sounds[u.id] && typeof base.sounds[u.id] === 'object' ? base.sounds[u.id] : {};
-  const now = Object.assign({}, was, { verdict: was.verdict || '', note: was.note || '', gain_db: was.gain_db || 0 });
+  const now = { verdict: was.verdict || '', note: was.note || '', gain_db: was.gain_db || 0 };
   now[u.field] = u.value;
   base.sounds[u.id] = now;
 }
@@ -526,23 +525,6 @@ function buildCard(s) {
   gainRow.appendChild(slider);
   gainRow.appendChild(label);
   card.appendChild(gainRow);
-  const against = {};
-  if (s.before) {
-    const line = el('div', { class: 'row small' });
-    line.appendChild(el('span', { class: 'muted' }, t('against')));
-    for (const [name, label] of [['better', 'better'], ['same', 'about_same'], ['worse', 'worse']]) {
-      const b = el('button', { id: 'against-' + s.id + '-' + name }, t(label));
-      against[name] = b;
-      b.addEventListener('click', () => {
-        const value = entry(s.id)[AGAINST] === name ? '' : name;
-        for (const k in against) against[k].classList.toggle('on', value === k);
-        saveState(s.id, AGAINST, value);
-      });
-      if (st[AGAINST] === name) b.classList.add('on');
-      line.appendChild(b);
-    }
-    card.appendChild(line);
-  }
   const verdicts = el('div', { class: 'row' });
   const buttons = {};
   for (const name of ['keep', 'change', 'drop']) {
@@ -568,7 +550,6 @@ function buildCard(s) {
     if (loops[s.id]) loops[s.id].gain.gain.value = dbToGain(now.gain_db || 0);
     showGain();
     for (const k in buttons) buttons[k].classList.toggle('on', now.verdict === k);
-    for (const k in against) against[k].classList.toggle('on', now[AGAINST] === k);
     showText(note, now.note || '');
   };
   for (const flag of s.flags) card.appendChild(el('div', { class: 'flag' }, flag));
@@ -581,7 +562,6 @@ function showFeedback() {
   for (const s of DATA.sounds) {
     const st = entry(s.id);
     out.sounds[s.id] = { verdict: st.verdict || '', gain_db: st.gain_db || 0, note: st.note || '' };
-    if (s.before) out.sounds[s.id].against_previous = st[AGAINST] || '';
   }
   document.getElementById('feedback').value = JSON.stringify(out, null, 1);
 }

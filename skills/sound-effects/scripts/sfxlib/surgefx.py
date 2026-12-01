@@ -81,7 +81,7 @@ def key_of(layer, channels, seed, place, feeds):
     if source['type'] == 'surge':
         source = {k: source[k] for k in ('type', 'cents') if k in source}        # its take is known by its audio, not by how its notes were written
     body = {'format': 1, 'channels': channels, 'effects': _canonical(spec['effects']), 'tail_frames': tail_frames(spec),
-            'layer': _canonical(dict(own, source=source)), 'feeds': feeds}
+            'layer': _canonical(dict(own, source=source)), 'feeds': _canonical(feeds)}
     if uses_seed(layer):
         body['seed'], body['place'] = seed, place
     return _sha(json.dumps(body, sort_keys=True, separators=(',', ':')).encode('utf-8'))

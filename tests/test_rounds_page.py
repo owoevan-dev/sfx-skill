@@ -1,4 +1,4 @@
-"""The page with an earlier round: which buffer each press plays, the loop that changes version at its spot, the flows, the votes.
+"""The page with an earlier round: which buffer each press plays, the loop that changes version at its spot, the flows, the feedback.
 Its script runs in Node on a stand-in for the browser's audio, whose clock and timers the test moves."""
 import json
 import shutil
@@ -69,7 +69,7 @@ global.clearTimeout = id => { const k = timers.findIndex(x => x[2] === id); if (
 Object.defineProperty(globalThis, 'navigator', { value: { languages: ['en'] }, configurable: true, writable: true });
 // what the page says back, for the next page open on the same storage
 for (const [k, v] of JSON.parse(process.argv[4] || '[]')) store.set(k, v);
-(0, eval)(script + '\n;globalThis.page_ = { version, STORE, AGAINST };');
+(0, eval)(script + '\n;globalThis.page_ = { version, STORE };');
 const settle = () => new Promise(r => setImmediate(() => setImmediate(() => setImmediate(() => setImmediate(r)))));
 const press = async id => { if (!ids[id]) throw new Error('no element ' + id); ids[id].click(); await settle(); };
 const tick = t => { now = t; };
@@ -228,59 +228,18 @@ class Page(unittest.TestCase):
     def test_the_feedback_says_which_two_renders_were_compared(self):
         from sfxlib import rounds
         out = self.run_page("""
-          await press('against-tone-better'); await press('against-bed-worse'); await press('against-bed-worse');
+          button('keep').click();
           out.feedback = JSON.parse(ids['feedback'].value);
-          out.saved = [...store.entries()];
+          out.saved = JSON.parse(store.get(page_.STORE)).sounds;
+          out.first = DATA_.sounds[0].id;
         """)
         fb = out['feedback']
         now, then = rounds.identity(self.folder / 'render_2'), rounds.identity(self.folder / 'render_1')
         self.assertEqual((fb['render'], fb['render_id'], fb['previous_render'], fb['previous_id']), ('render_2', now, 'render_1', then))
-        self.assertEqual(fb['sounds']['tone']['against_previous'], 'better')
-        self.assertEqual(fb['sounds']['bed']['against_previous'], '')                           # pressed twice: off again
-        self.assertNotIn('against_previous', fb['sounds']['pad'])                               # not changed, not asked
-        back = self.run_page("out.feedback = JSON.parse(ids['feedback'].value); out.lit = ids['against-tone-better'].classList.has('on');", store=out['saved'])
-        self.assertEqual(back['feedback']['sounds']['tone']['against_previous'], 'better')
-        self.assertTrue(back['lit'])
-
-    def test_a_vote_is_of_the_two_renders_it_was_cast_on(self):
-        folder = helpers.scratch('rounds_page_votes')
-        render.render(proj(sound('tone', TONE)), folder / 'a' / 'render_1', page=False)
-        render.render(proj(sound('tone', dict(TONE, pitch=300.0))), folder / 'b' / 'render_1', page=False)
-        for branch in ('a', 'b'):                                    # the two new renders are the same one, the earlier ones are not
-            render.render(proj(sound('tone', dict(TONE, pitch=550.0))), folder / branch / 'now', previous=folder / branch / 'render_1')
-        pages = {b: folder / b / 'now' / 'audition.html' for b in ('a', 'b')}
-        saved = self.run_page("await press('against-tone-better'); out.saved = [...store.entries()];", page=pages['a'])['saved']
-        same = self.run_page("out.v = JSON.parse(ids['feedback'].value).sounds.tone.against_previous;", store=saved, page=pages['a'])
-        other = self.run_page("out.v = JSON.parse(ids['feedback'].value).sounds.tone.against_previous;", store=saved, page=pages['b'])
-        self.assertEqual((same['v'], other['v']), ('better', ''))
-
-    def test_another_window_sees_the_vote_and_keeps_its_own(self):
-        out = self.run_page("""
-          await press('against-tone-better');
-          const other = value => store.set(page_.STORE, JSON.stringify({ sounds: { bed: { note: 'theirs', [page_.AGAINST]: value } } }));
-          other('worse');                                                // another window's vote lands
-          listeners.storage.forEach(f => f({ key: page_.STORE }));
-          out.votes = JSON.parse(ids['feedback'].value).sounds;
-          out.lit = ids['against-bed-worse'].classList.has('on');
-          other('same');                                                 // and another, of which this window is not told
-          await press('against-tone-better');                            // this window's own after that
-          out.after = JSON.parse(ids['feedback'].value).sounds;
-          out.saved = JSON.parse(store.get(page_.STORE)).sounds;
-          out.field = page_.AGAINST;
-        """)
-        self.assertEqual((out['votes']['bed']['against_previous'], out['votes']['bed']['note'], out['lit']), ('worse', 'theirs', True))
-        self.assertEqual((out['after']['bed']['against_previous'], out['saved']['bed'][out['field']]), ('same', 'same'))
-        self.assertEqual((out['after']['tone']['against_previous'], out['after']['bed']['note']), ('better', 'theirs'))
-
-    def test_a_vote_stays_beside_the_note_written_after_it(self):
-        out = self.run_page("""
-          await press('against-tone-worse');
-          const note = all.filter(e => e.tag === 'textarea' && e.attrs.rows === '2')[0];
-          note.value = 'softer'; note.listeners.input.forEach(f => f());
-          out.tone = JSON.parse(ids['feedback'].value).sounds.tone; out.first = DATA_.sounds[0].id;
-        """)
         self.assertEqual(out['first'], 'tone')
-        self.assertEqual((out['tone']['against_previous'], out['tone']['note']), ('worse', 'softer'))
+        self.assertEqual(fb['sounds']['tone'], {'verdict': 'keep', 'gain_db': 0, 'note': ''})      # of a changed sound the page asks what it asks of any other
+        self.assertEqual((fb['sounds']['bed'], fb['sounds']['pad']), ({'verdict': '', 'gain_db': 0, 'note': ''},) * 2)
+        self.assertEqual(out['saved'], fb['sounds'])
 
     def test_a_number_plays_its_own_version_and_the_others_are_hidden(self):
         folder = helpers.scratch('rounds_page_rows')
@@ -295,15 +254,6 @@ class Page(unittest.TestCase):
         self.assertEqual(out['old'], ['before:tone/4'])
         self.assertEqual((out['shown'], out['switched']), ([False, True, False], [True, False, False]))
         self.assertIn('.hide { display: none !important; }', page.read_text(encoding='utf-8'))       # it wins over `.card .row`
-
-    def test_a_vote_a_full_storage_did_not_take_comes_after_what_is_saved(self):
-        out = self.run_page("""
-          await press('against-tone-better');
-          window.localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
-          await press('against-tone-worse'); await press('against-bed-better');
-          out.feedback = JSON.parse(ids['feedback'].value).sounds;
-        """)
-        self.assertEqual((out['feedback']['tone']['against_previous'], out['feedback']['bed']['against_previous']), ('worse', 'better'))
 
     def test_a_language_changed_while_the_clips_decode_leaves_the_card_right(self):
         out = self.run_page("""
@@ -351,7 +301,7 @@ class Page(unittest.TestCase):
         """, page=page)['saved']
         audition.build(folder / 'render_2', previous=folder / 'render_1')
         out = self.run_page("out.n = JSON.parse(ids['feedback'].value).sounds.tone;", store=saved, page=page)
-        self.assertEqual(out['n'], {'verdict': '', 'gain_db': 0, 'note': 'softer', 'against_previous': ''})
+        self.assertEqual(out['n'], {'verdict': '', 'gain_db': 0, 'note': 'softer'})
 
     def test_the_box_leaves_only_what_changed(self):
         out = self.run_page("""
