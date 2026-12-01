@@ -360,6 +360,8 @@ brief asks for what layers and the chain cannot make. Which effect and how much 
 | place or repeat it | `reverb_1`, `reverb_2`, `spring_reverb`, `delay`. The chain's `room` and `delay` do it for a whole sound and need no take |
 | turn it into grains | `nimbus` |
 
+What each does is from Surge XT's manual and, for the notches, the copies and the horn, from Smith (2010); the ring modulator's two tones are this skill's measurement.
+
 The layer goes in after its envelope, always at the same peak, and comes out before its `gain_db`, `pan` and `start`, which can change without another take; an
 edit of what shapes it (its source, pitch, envelope or effects) asks for one. Set how hard a distortion works by its own drive, not by the layer's level. `tail`
 is how long it may ring on past the layer: a reverb takes 2 to 4 s to die away, and where it is cut while it still sounds the render fades it and says so.
@@ -418,4 +420,4 @@ The contact stays dry and only the body goes through the ring modulator. `render
 - Giordano, B. L. (2003). Everyday listening: an annotated bibliography. In Rocchesso, D. and Fontana, F. (eds.), *The
   Sounding Object* (on Warren and Verbrugge's study of breaking and bouncing, 1984).
 - Surge Synth Team. *Surge XT User Manual* and *Frequently Asked Questions*, surge-synthesizer.github.io.
-- Smith, J. O. (2010). *Physical Audio Signal Processing*. W3K Publishing, ccrma.stanford.edu/~jos/pasp (flanging, phasing, chorus, the Leslie).
+- Smith, J. O. (2010). *Physical Audio Signal Processing*. W3K Publishing, ccrma.stanford.edu/~jos/pasp (flanging, phasing, chorus, the rotating horn).

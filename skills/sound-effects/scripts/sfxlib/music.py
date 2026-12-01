@@ -3,7 +3,7 @@
 This reads one song.json and needs nothing else of music-production. It shows what the project says and works nothing out: it
 detects no key, finds no motif and fits nothing to the music. Which notes go into a sound is the agent's choice.
 
-Clock counts seconds as Clock does in music-production 0.9.2, scripts/musiclib/model.py:
+Clock counts seconds as Clock does in music-production 0.9.2, scripts/musiclib/model.py, and _swung is adapted from its swung:
 
     MIT License, Copyright (c) 2026 music-skill contributors; the full notice is in
     LICENSES/music-production-MIT.txt beside this skill."""

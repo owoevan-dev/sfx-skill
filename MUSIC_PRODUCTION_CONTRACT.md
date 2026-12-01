@@ -127,13 +127,16 @@ records: name, program, bank, ...; the sample data is skipped). Every configured
 
 None but the hosts' audio above: instrument layers are rendered by this skill's own FluidSynth command line, not by music-production's renders.
 
-## Code copied from music-production (MIT)
+## Code copied or adapted from music-production (MIT)
 
 | Here | From music-production 0.8.0 | What |
 |---|---|---|
 | `sfxlib/wav.py` (reader part) | `scripts/musiclib/wavfile.py` | bounded RIFF/WAVE reader with `smpl` loops |
 | `sfxlib/loudness.py` (K-weighting part) | `scripts/musiclib/measure.py` | BS.1770 K-weighting at 48 kHz, momentary and integrated loudness |
 | `sfxlib/surge.py` (`at_tempo`, `board_intact`), from 0.9.2 | `scripts/musiclib/surge.py` | a patch's tempo-synced parameters set free; a package checked against its `RECORD` |
-| `sfxlib/music.py` (`Clock`), from 0.9.2 | `scripts/musiclib/model.py` | seconds along the step tempo map, each tempo held as whole microseconds a quarter note |
+| `sfxlib/surgefx.py` (adapted: `host_chain`, `check_report`, `_shown`, `_through_host`), from 0.11.0 | `scripts/musiclib/surgefx.py` | the effects as their host is given them, the host run, what it reports checked |
+| `sfxlib/ffmpeg.py` (adapted: `_on_path`), from 0.11.0 | `scripts/bootstrap.py` | a program found in the folders the PATH names |
+| `sfxlib/music.py` (`Clock`; adapted: `_swung`), from 0.9.2 | `scripts/musiclib/model.py` | seconds along the step tempo map, each tempo held as whole microseconds a quarter note; where a swing plays a written position |
+| `sfxlib/filters.py` (adapted: `response_at`) | `scripts/musiclib/measure.py` | second-order sections' response at a DFT's frequencies |
 
-Each copied block keeps music-production's MIT notice in its header.
+Each file keeps music-production's MIT notice in its header.

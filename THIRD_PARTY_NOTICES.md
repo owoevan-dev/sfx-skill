@@ -4,7 +4,7 @@ Nothing in this list is bundled in the repository, apart from what [Code](#code)
 
 ## Code
 
-A few small helpers (WAV reading and writing, loudness measurement, a Surge patch's tempo and a package check) are copied from the
+A few small helpers (WAV reading, loudness measurement, a tempo map's clock, a Surge patch's tempo, a package check, the run of Surge XT's effects and a search of the PATH) are copied or adapted from the
 [music-production](https://github.com/owoevan-dev/music-skill) skill under its MIT licence:
 [skills/sound-effects/LICENSES/music-production-MIT.txt](skills/sound-effects/LICENSES/music-production-MIT.txt). The files
 that hold them say so.

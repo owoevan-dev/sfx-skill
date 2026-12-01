@@ -13,7 +13,12 @@ and the layer's place where the source uses them. It is looked up by that key al
 as it was recorded.
 
 Nothing here loads Surge XT Effects: music-production's scripts/surgefx_host.py (GPL-3.0-or-later), a separate program, is given a job file and raw
-audio and writes raw audio and a report. The types, their controls and limits are read from its references/surge-fx.json."""
+audio and writes raw audio and a report. The types, their controls and limits are read from its references/surge-fx.json.
+
+host_chain, check_report, _shown and _through_host are adapted from music-production 0.11.0, scripts/musiclib/surgefx.py:
+
+    MIT License, Copyright (c) 2026 music-skill contributors; the full notice is in
+    LICENSES/music-production-MIT.txt beside this skill."""
 import hashlib
 import json
 import math

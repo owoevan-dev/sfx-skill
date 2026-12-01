@@ -1,4 +1,5 @@
 """The skill's documents agree with its tools: examples validate, links resolve, every command named exists."""
+import ast
 import json
 import re
 import unittest
@@ -103,6 +104,23 @@ class Docs(unittest.TestCase):
             self.assertIn(name, choices, name)
         for name in choices:
             self.assertIn(f'`{name}', table, f'{name} is not in SKILL.md')
+
+
+class CopiedCode(unittest.TestCase):
+    def test_what_is_copied_or_adapted_from_music_production_says_so_in_the_table_and_in_its_file(self):
+        table = (helpers.REPO / 'MUSIC_PRODUCTION_CONTRACT.md').read_text(encoding='utf-8').split('## Code copied or adapted from music-production (MIT)')[1]
+        rows = dict(re.findall(r'^\| `(sfxlib/\w+\.py)`([^|]*)\|', table, re.M))
+        headers = {f'sfxlib/{p.name}': ' '.join((ast.get_docstring(ast.parse(p.read_text(encoding='utf-8'))) or '').split()) for p in (helpers.SCRIPTS / 'sfxlib').glob('*.py')}
+        notice = 'Copyright (c) 2026 music-skill contributors'
+        self.assertEqual(set(rows), {name for name, text in headers.items() if notice in text})
+        for name, what in rows.items():
+            self.assertIn('LICENSES/music-production-MIT.txt', headers[name], name)
+            source = (helpers.SCRIPTS / name).read_text(encoding='utf-8')
+            for function in re.findall(r'`(\w+)`', what):
+                self.assertIn(function, headers[name], name)                     # the header names what the table names
+                self.assertRegex(source, rf'(?m)^\s*(def|class) {function}\b', name)
+        self.assertEqual(set(re.findall(r'`(\w+)`', rows['sfxlib/surgefx.py'])), {'host_chain', 'check_report', '_shown', '_through_host'})
+        self.assertEqual(re.findall(r'`(\w+)`', rows['sfxlib/ffmpeg.py']), ['_on_path'])
 
 
 if __name__ == '__main__':

@@ -2,7 +2,12 @@
 are not WAV. Synthesis, WAV masters, measurement, FSD50K's recordings (WAV) and the audition page need nothing.
 
 The order, first found wins: a path the agent passes (--ffmpeg), the SFX_SKILL_FFMPEG environment variable, the FFmpeg
-an installed music-production skill's configuration names (--config), then `ffmpeg` in the folders the PATH names."""
+an installed music-production skill's configuration names (--config), then `ffmpeg` in the folders the PATH names.
+
+_on_path is adapted from music-production 0.11.0, scripts/bootstrap.py:
+
+    MIT License, Copyright (c) 2026 music-skill contributors; the full notice is in
+    LICENSES/music-production-MIT.txt beside this skill."""
 import os
 from pathlib import Path
 
