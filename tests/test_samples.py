@@ -339,6 +339,16 @@ class Records(unittest.TestCase):
             self.assertIn(f'{pack}/LICENCE-*', text)
         self.assertEqual([p.read_text(encoding='utf-8') for p in (folder / 'library').glob(f'{pack}/LICENCE-*')], [BY_TEXT])
 
+    def test_a_notice_the_import_does_not_keep_is_not_said_to_be_in_the_library(self):
+        folder = helpers.scratch('samples_notice')
+        notice = b'Copyright 2026 Example Recordist. Supplied without warranty. Earlier changes: trimmed.\n'
+        samples.add(as_folder(folder / 'pack', pack_members(licence_text=BY_TEXT, extra={'NOTICE.txt': notice})), folder / 'library', licence='CC-BY-4.0', author='A. Recordist')
+        self.assertEqual([p.name for p in (folder / 'library').glob('pack/LICENCE-*')], ['LICENCE-1-License.txt'])
+        text = licences.note([samples.Library(folder / 'library').provenance('pack', 'woodKnock_light_000')])
+        self.assertIn('(pack/LICENCE-*); look for others in the packs as they came.', text)
+        guide = ' '.join((helpers.REPO / 'skills' / 'sound-effects' / 'SKILL.md').read_text(encoding='utf-8').split())
+        self.assertIn("the documents the import kept are in the pack's folder of the library (`LICENCE-*`), others only in the pack as it came", guide)
+
     def test_wav_recordings_need_no_ffmpeg_whatever_the_configuration_names(self):
         from sfxlib import render
         folder = helpers.scratch('samples_no_ffmpeg')

@@ -269,11 +269,11 @@ def note(recordings, sounds=()):
     parts = [f'{c}: {MEANING[c]}' for c in asks if c in MEANING]
     credits = '; '.join(credit(r) for r in bound)
     packs = sorted({f"{r['library']}/LICENCE-*" for r in bound if r.get('library')})
-    where = f" (in the sound library: {', '.join(packs)})" if packs else ''
+    kept = f" The documents the import kept are in the sound library ({', '.join(packs)}); look for others in the packs as they came." if packs else ''
     named = {f"{r.get('library')}/{r.get('file')}" for r in bound}
     using = [s['id'] for s in sounds if named & set(s.get('recordings', []))]
     only = f" Only these sounds use them: {', '.join(using)}." if using and len(using) < len(sounds) else ''
     each = _what_each_file_asks(bound, sounds)
     apart = f" The files of a sound can differ in this: {'; '.join(each)}." if each else ''
     return ('These sounds layer recordings whose licences ask for something. ' + ' '.join(p + '.' for p in parts) + only +
-            apart + f' Credits: {credits}. Any copyright or warranty notice, or word of earlier changes, that came with them goes with the sounds too{where}.')
+            apart + f' Credits: {credits}. Any copyright or warranty notice, or word of earlier changes, that came with them goes with the sounds too.{kept}')

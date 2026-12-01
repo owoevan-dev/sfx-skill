@@ -194,6 +194,6 @@ sound that quotes a melody is the exception: the melody keeps whatever rights it
 they may use.
 A sound that layers an imported recording under another licence carries that licence's conditions (credit,
 share-alike, non-commercial); the render, its audition page and each export manifest say which and give the credits. A copyright
-or warranty notice that came in the pack is not copied into them: it is in the pack's folder of the library (`LICENCE-*`), to
-go with what is shared.
+or warranty notice that came in the pack is not copied into them and goes with what is shared: the documents the import kept
+are in the pack's folder of the library (`LICENCE-*`), others only in the pack as it came.
 Each render records the recordings it used.

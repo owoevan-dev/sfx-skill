@@ -156,7 +156,7 @@ class WhatALicenceCovers(unittest.TestCase):
         self.assertNotIn('library', text)
         text = licences.note([dict(by, library='doors', file='a'), dict(by, library='doors', file='b'), dict(by, library='bells', file='a'),
                               {'recording': 'Wind', 'licence': 'CC0-1.0', 'conditions': [], 'library': 'free', 'file': 'w'}])
-        self.assertIn('(in the sound library: bells/LICENCE-*, doors/LICENCE-*)', text)          # each pack that asks for something, once
+        self.assertIn('The documents the import kept are in the sound library (bells/LICENCE-*, doors/LICENCE-*); look for others in the packs as they came.', text)       # each pack that asks for something, once
 
     def test_share_alike_licences_that_cannot_be_mixed(self):
         self.assertTrue(licences.clash(['CC-BY-SA-4.0', 'CC-BY-NC-SA-4.0']))
