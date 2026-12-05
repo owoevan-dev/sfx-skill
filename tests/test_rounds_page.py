@@ -160,9 +160,11 @@ class Page(unittest.TestCase):
           await press('both-tone'); drain(); await press('both-tone'); out.again = drain().map(e => [e.what, e.tag]);
           runTimers(20); out.after = lit();
         """)
-        self.assertEqual(out['chosen'], [['stop', 'now:tone/1'], ['start', 'before:tone/1']])
+        # both halves of the comparison are taken back (0.5: the earlier one too, so that a version chosen while the files decode does
+        # not play over it), then the chosen one plays
+        self.assertEqual(out['chosen'], [['stop', 'before:tone/1'], ['stop', 'now:tone/1'], ['start', 'before:tone/1']])
         self.assertEqual((out['then'], out['lit'], out['after']), ([True, False], [True, False], [True, False]))
-        self.assertEqual(out['again'], [['stop', 'now:tone/1'], ['start', 'now:tone/1'], ['start', 'before:tone/1']])
+        self.assertEqual(out['again'], [['stop', 'before:tone/1'], ['stop', 'now:tone/1'], ['start', 'now:tone/1'], ['start', 'before:tone/1']])
 
     def test_a_loop_goes_over_at_its_spot_with_a_crossfade(self):
         out = self.run_page("""

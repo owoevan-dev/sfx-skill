@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 from .. import instruments, midifile, mpbridge, music, project, recipes, samples, surge, surgefx
+from .common import _configuration
 
 
 def cmd_recipes(args):
@@ -43,10 +44,11 @@ def cmd_recipes(args):
 
 
 def cmd_banks(args):
-    try:
-        config = mpbridge.load_config(args.config)
-    except mpbridge.MusicSkillError as error:
-        print(error)
+    ok, path, _, config = _configuration(args, 'banks')
+    if not ok:
+        return 1
+    if path is None:
+        print(f"banks: the banks are music-production's: name its configuration with --config CONFIG, or set {mpbridge.CONFIG_ENV} to its absolute path")
         return 1
     rows = instruments.list_banks(config)
     if args.bank:

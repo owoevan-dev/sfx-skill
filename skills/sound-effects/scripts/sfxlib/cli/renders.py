@@ -3,19 +3,82 @@ readout."""
 import json
 from pathlib import Path
 
-from .. import (audition, check, export, ffmpeg, mpbridge, readout, recipes, record, render, rounds, samples, spectrogram,
-                surge, variants, wav)
-from .common import _load_project, _print_flags, _print_level, _ffmpeg, _print_traits
+from .. import (audition, check, dsp, export, ffmpeg, mpbridge, readout, recipes, record, render, rounds, samples, spectrogram,
+                surge, surgefx, variants, wav)
+from .common import _configuration, _load_project, _print_flags, _print_level, _ffmpeg, _print_traits
+
+
+def _own_takes(proj, sound, j, takes):
+    """Whether every variant of layer `j` of `sound` has its effect take kept in `takes`, by the key a render looks for; None where that key
+    takes what feeds the layer by content (a recording, an instrument, a Surge take), which validate does not read."""
+    if sound['layers'][j]['source'].get('type') in ('sample', 'instrument', 'surge'):
+        return None
+    for v in range(sound['variants']):
+        layer = variants.spec_for(sound, proj['seed'], v)[0]['layers'][j]
+        key = surgefx.key_of(layer, sound['channels'], dsp.seed_for(proj['seed'], sound['id'], v), j, {})
+        try:
+            receipt = json.loads((takes / f'{key}.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            return False
+        if not (isinstance(receipt, dict) and receipt.get('schema') == surgefx.SCHEMA and receipt.get('key') == key):
+            return False
+    return True
+
+
+def _effects_in_table(args, proj):
+    """The layers' Surge XT effects looked up in music-production's table, which a render reads only when it records a take (a layer whose own
+    takes are kept plays from them): False after listing what a recording would refuse, a line saying why they could not be looked up or what a
+    kept take's effects would meet in a new take, or None."""
+    layers = [(f'sounds[{i}].layers[{j}].surge_fx', sound, j, layer['surge_fx']['effects'], sound['channels'],
+               float(layer['surge_fx'].get('tail', surgefx.DEFAULT_TAIL_S)))
+              for i, sound in enumerate(proj['sounds']) for j, layer in enumerate(sound.get('layers') or ()) if layer.get('surge_fx')]
+    if not layers:
+        return None
+    try:
+        skill = mpbridge.find_music_skill(args.music_skill or None)
+        if skill is None:
+            raise surge.SurgeError('music-production was not found (--music-skill DIR names it)')
+        table = surgefx.load_table(skill)
+    except (mpbridge.MusicSkillError, surge.SurgeError) as error:
+        ids = list(dict.fromkeys(row[1]['id'] for row in layers))
+        return (f"note: the effects of {len(layers)} layer{'s' if len(layers) != 1 else ''} ({', '.join(ids)}) were not checked against Surge XT Effects' "
+                f'table: {error}; a render checks them when it records their take')
+    takes = Path(args.project).absolute().parent / surge.FOLDER
+    found, kept = [], []
+    for where, sound, j, effects, channels, tail in layers:
+        said = surgefx.problems(effects, table)
+        if not said:
+            continue
+        own = _own_takes(proj, sound, j, takes)
+        if own:                                         # it plays from its own takes, but a new take would meet these
+            kept.append(f"note: {where} plays from its kept takes, but the installed table would refuse its effects ({'; '.join(said)}): "
+                        'a change to its layer that needs a new take must change them too')
+        elif own is None and surgefx.recorded(effects, takes, channels, tail):
+            kept.append(f"note: {where}: a take was recorded with these effects, which the installed table would refuse ({'; '.join(said)}): "
+                        'the render plays this layer from its take while the layer is as it was recorded, and says if it is not')
+        else:
+            found.extend(f'{where}: {s}' for s in said)
+    if not found:
+        return '\n'.join(kept) or None
+    print(f'{args.project}: {len(found)} problem(s)')
+    for line in found:
+        print(f'  {line}')
+    return False
 
 
 def cmd_validate(args):
     proj = _load_project(args.project)
     if proj is None:
         return 1
+    unchecked = _effects_in_table(args, proj)
+    if unchecked is False:
+        return 1
     files = sum(s['variants'] for s in proj['sounds'])
     n = len(proj['sounds'])
     print(f"OK: {proj['title']}: {n} sound{'s' if n != 1 else ''}, {files} files to render "
           f"(seed {proj['seed']}, level {proj['level']['mode']} under {proj['level']['ceiling_dbtp']} dBTP)")
+    if unchecked:
+        print(unchecked)
     return 0
 
 
@@ -51,13 +114,11 @@ def cmd_render(args):
     ok, notes = _round(args)
     if not ok:
         return 1
-    config = None
-    if args.config:
-        try:
-            config = mpbridge.load_config(args.config)
-        except mpbridge.MusicSkillError as error:
-            print(f'render: {error}')
-            return 1
+    ok, _, where, config = _configuration(args, 'render')
+    if not ok:
+        return 1
+    if where == mpbridge.CONFIG_ENV:            # one not given serves the instruments and Surge XT; FFmpeg keeps its order (_ffmpeg)
+        config = {k: v for k, v in config.items() if k != 'ffmpeg'}
     ok, ff = _ffmpeg(args, 'render')
     if not ok:
         return 1

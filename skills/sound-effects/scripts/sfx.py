@@ -84,8 +84,11 @@ def build_parser():
     rec.set_defaults(func=cmd_recipes)
 
     val = sub.add_parser('validate', help='check a project file', description='Check a project file against '
-                         'schema sound-effects/1; every problem is listed with its place and the nearest known name.')
+                         'schema sound-effects/1; every problem is listed with its place and the nearest known name. The '
+                         "layers' Surge XT effects are looked up in music-production's table where it is found.")
     val.add_argument('project', help='the project file (JSON)')
+    val.add_argument('--music-skill', help="the music-production folder, if not beside this skill or in ~/.claude/skills (its table of "
+                     "Surge XT effects checks the layers' effects)")
     val.set_defaults(func=cmd_validate)
 
     exp = sub.add_parser('expand', help='turn recipe sounds into layers', description='Write a new project in '
@@ -101,7 +104,8 @@ def build_parser():
     ren.add_argument('project', help='the project file')
     ren.add_argument('--output', required=True, help='a new folder for the render')
     ren.add_argument('--config', help="music-production's configuration: needed by instrument layers (its FluidSynth and "
-                     'sample banks) and by sample layers on Ogg, FLAC or MP3 files (its FFmpeg)')
+                     "sample banks) and to record the takes of Surge layers and of layers' effects (its Surge XT); default: the file "
+                     'MUSIC_SKILL_CONFIG names. One given here also lends its FFmpeg to sample layers on Ogg, FLAC or MP3 files')
     ren.add_argument('--ffmpeg', help='the FFmpeg executable (decodes recordings that are not WAV)')
     ren.add_argument('--sound', action='append', metavar='ID', help='render only this sound (repeatable), for quick '
                      'changes: it is levelled among the sounds rendered')
@@ -110,8 +114,9 @@ def build_parser():
     ren.add_argument('--samples', action='append', metavar='LIB',
                      help='a sample library; repeat it for packs kept in several (default: $SFX_SKILL_LIBRARY or '
                           '~/.sfx-skill/library, when it exists)')
-    ren.add_argument('--record-takes', action='store_true', help='let Surge XT record the takes of Surge layers that have none yet (needs --config); '
-                     'without it a render plays only the takes kept in surge_takes beside the project')
+    ren.add_argument('--record-takes', action='store_true', help="let Surge XT record the takes of Surge layers and of layers' effects that have "
+                     "none yet (needs music-production's configuration); without it a render plays only the takes kept in surge_takes beside "
+                     'the project')
     ren.add_argument('--music-skill', help='the music-production folder, if not beside this skill or in ~/.claude/skills')
     _previous_options(ren)
     ren.set_defaults(func=cmd_render)
@@ -264,7 +269,7 @@ def build_parser():
     bk = sub.add_parser('banks', help='list the sample banks recorded layers may use', description="List the sample "
                         "banks of music-production's configuration with their presets (bank:program name), marking "
                         'those a recorded layer may not use (a licence that may put conditions on the sound).')
-    bk.add_argument('--config', required=True, help="music-production's configuration file")
+    bk.add_argument('--config', help="music-production's configuration file (default: the file MUSIC_SKILL_CONFIG names)")
     bk.add_argument('--bank', action='append', help='only this bank (repeatable)')
     bk.add_argument('--find', help='only presets whose name holds this text (any case)')
     bk.add_argument('--json', action='store_true', help='print the listing as JSON')
@@ -293,10 +298,10 @@ def build_parser():
     mu.add_argument('--json', action='store_true', help='print it as JSON')
     mu.set_defaults(func=cmd_music)
 
-    doc = sub.add_parser('doctor', help='check the setup', description='Check what synthesis needs (Python, NumPy); '
-                         'with --config also FFmpeg and music-production\'s own doctor.')
-    doc.add_argument('--config', help="music-production's configuration file (its own doctor; another place to find "
-                     'FFmpeg)')
+    doc = sub.add_parser('doctor', help='check the setup', description='Check what synthesis needs (Python, NumPy), FFmpeg, the '
+                         "sample library and music-production; with its configuration also Surge XT and music-production's own doctor.")
+    doc.add_argument('--config', help="music-production's configuration file (default: the file MUSIC_SKILL_CONFIG names); one given here is "
+                     'also another place to find FFmpeg')
     doc.add_argument('--ffmpeg', help='the FFmpeg executable to check')
     doc.add_argument('--music-skill', help='the music-production folder, if not beside this skill or in '
                      '~/.claude/skills')

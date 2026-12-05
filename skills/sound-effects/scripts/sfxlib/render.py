@@ -11,8 +11,8 @@ from pathlib import Path
 
 import numpy as np
 
-from . import (VERSION, RATE, audition, check, dsp, dynamics, instruments, level, licences, loudness, measure, rounds, surge,
-               surgefx, synth, variants, wav)
+from . import (VERSION, RATE, audition, babble, blips, check, dsp, dynamics, instruments, level, licences, loudness, measure, rounds,
+               surge, surgefx, synth, variants, voice, wav)
 from . import ffmpeg as finder
 from .samples import Library as SampleLibrary, SampleError
 
@@ -233,6 +233,48 @@ def _surge_takes(proj, folder, config, record, music_skill):
     return takes
 
 
+def timing(spec, frames):
+    """The timing table of a variant's babble or blips line (babble.table), in frames of its final file of `frames` frames, or None: the same
+    plan and schedule its synthesis used, moved by the layer's start and stretched as its variant is."""
+    for layer in spec['layers']:
+        src = layer.get('source', {})
+        if src.get('type') == 'blips':
+            return blips.timing_table(src, src['settings'], start_s=float(layer.get('start', 0.0)), frames=frames)
+        if src.get('type') == 'babble':
+            items, pieces, moved = babble.plan(src['text'], src['settings'], src['dialect']['name'], src['dialect']['syllables'],
+                                               src.get('emotion', 'neutral'), src.get('question', 'rise'))
+            events, _ = voice.lay_out(items, moved, float(src.get('time', 1.0)))
+            return babble.table(src['text'], pieces, items, events, start_s=float(layer.get('start', 0.0)), frames=frames)
+    return None
+
+
+def _ready(proj, players, library):
+    """What would stop the render on a layer, found before it makes its folder, so that a render stopped by it can be tried again under the same
+    name: a sample layer's library and pack and its recording, there as it was imported and read (with the FFmpeg one that is not WAV needs), an
+    instrument layer's configuration, bank and FluidSynth, and recordings whose licences cannot share one file. (Nothing in this skill deletes a
+    file, so a render that stops later keeps its folder.)"""
+    for sound in proj['sounds']:
+        for v in range(sound['variants']):
+            layers = variants.spec_for(sound, proj['seed'], v)[0]['layers']
+            try:
+                for layer in layers:
+                    source = layer.get('source', {})
+                    if source.get('type') in ('sample', 'instrument'):
+                        players.feeds(source, library)
+                    if source.get('type') == 'sample':
+                        heard = library.recording(source['library'], source['file'], source.get('denoise'))      # kept: the render reads it there
+                        why = synth.past_the_end(source, len(heard))
+                        if why:
+                            raise ValueError(why)
+                used = {library.provenance(layer['source']['library'], layer['source']['file']).get('licence')
+                        for layer in layers if layer.get('source', {}).get('type') == 'sample'}
+            except (ValueError, SampleError, instruments.InstrumentError) as error:
+                raise RenderError(f"{sound['id']}: {error}") from None
+            why = licences.clash(used)
+            if why:
+                raise RenderError(f"{sound['id']}: {why}. Layer them in separate sounds, or use other recordings")
+
+
 def render(proj, out_dir, config=None, samples=None, ffmpeg=None, page=True, takes=None, record_takes=False, music_skill=None,
            partial=False, previous=None, notes=None):
     """Render a validated project (project.validate) into out_dir; returns the report. `config` (music-production's
@@ -242,7 +284,8 @@ def render(proj, out_dir, config=None, samples=None, ffmpeg=None, page=True, tak
     `takes` is the folder of the project's Surge takes, and only `record_takes` lets a missing take be played by Surge
     (surge.py; `music_skill` names the music-production folder if it is not where it is usually found). `partial` says that
     the project holds some of its sounds only (--sound); `previous` is an earlier render for the page (rounds.py) and `notes` its
-    words on each sound."""
+    words on each sound. What would stop it on a layer is found before it makes its folder (_ready); one that stops later keeps the folder and says
+    to render into a new one."""
     started = time.time()
     out = Path(out_dir)
     if out.exists() and any(out.iterdir()):
@@ -262,118 +305,127 @@ def render(proj, out_dir, config=None, samples=None, ffmpeg=None, page=True, tak
         except SampleError as error:
             raise RenderError(str(error)) from None
     fx = _effects(proj, takes, config, record_takes, music_skill, surge.Players(provider, surge_takes), library)
+    _ready(proj, surge.Players(provider, surge_takes), library)
     try:
         (out / 'master').mkdir(parents=True, exist_ok=False)      # the render's claim on the folder: a second one at once stops here
     except FileExistsError:
         raise RenderError(f'{out} is being written by another render; a render goes into a new folder') from None
-    (out / '.gdignore').write_bytes(b'')               # inside a Godot project the editor would import every file here
-    if surge_takes is not None or fx is not None:
-        provider = surge.Players(provider, surge_takes, fx)
-        for takes_of in (surge_takes, fx):
-            if takes_of is not None:
-                takes_of.work = out / surge.WORK        # a recording's job, patch copy and raw take, emptied once read
-    items = []
-    for sound in proj['sounds']:
-        for v in range(sound['variants']):
-            spec, drawn, params = variants.spec_for(sound, proj['seed'], v)
-            spec = variants.with_style(spec, proj.get('style'), sound.get('style', True))
-            seed = dsp.seed_for(proj['seed'], sound['id'], v)
-            layers = []
-            if fx is not None:
-                fx.context = (sound['id'], v)
-            try:
-                audio, level_lufs, peak = _synthesize(sound, spec, seed, provider, library, layers)
-            except (ValueError, instruments.InstrumentError, SampleError) as error:
-                raise RenderError(f"{sound['id']}: {error}") from None
-            items.append({'sound': sound, 'variant': v, 'key': file_key(sound['id'], v), 'spec': spec,
-                          'drawn': drawn, 'params': params, 'seed': seed, 'audio': audio,
-                          'loudness': level_lufs, 'true_peak': peak, 'layers': layers})
-    if library is not None:
-        for it in items:                               # one file at a time: takes of different variants never mix
-            used = {library.provenance(layer['source']['library'], layer['source']['file']).get('licence')
-                    for layer in it['spec']['layers'] if layer.get('source', {}).get('type') == 'sample'}
-            why = licences.clash(used)
-            if why:
-                raise RenderError(f"{it['sound']['id']}: {why}. Layer them in separate sounds, or use other recordings")
-    ceiling = proj['level']['ceiling_dbtp']
-    limit_db = proj['level'].get('limit_db', 0.0)
-    for it in items:
-        it['limit_db'] = limit_db
     try:
-        plan = level.plan([{'key': it['key'], 'loudness': it['loudness'], 'true_peak': it['true_peak'],
-                            'trim_db': it['sound']['trim_db'], 'limit_db': it['limit_db']} for it in items],
-                          proj['level']['mode'], ceiling, limit_db, proj['level'].get('target_lufs'))
-    except ValueError as error:
-        raise RenderError(str(error)) from None
-    if proj['level']['mode'] == 'match' and limit_db > 0 and any(v > 0 for v in plan['over_db'].values()):
-        plan['target_lufs'], plan['gains'], plan['limited_by'] = _refine(items, plan, ceiling)
-    holds = _what_holds(items, plan, ceiling, limit_db, proj['level'].get('target_lufs'))
-    by_sound = {}
-    for it in items:
-        gain = plan['gains'][it['key']]
-        is_loop = bool(it['sound'].get('loop'))
-        audio, limited = _apply(it, gain, ceiling)
-        rel = f"master/{it['key']}.wav"
-        loop = (0, len(audio)) if is_loop else None
-        wav.write(out / rel, audio, rate=RATE, bits=24, dither=True, seed=dsp.seed_for(proj['seed'], it['key'], 'dither'),
-                  loop=loop)
-        entry = {'n': it['variant'] + 1, 'file': rel, 'seed': it['seed'], 'drawn': it['drawn'], 'gain_db': gain,
-                 'loudness_before_lufs': it['loudness'] if math.isfinite(it['loudness']) else None,
-                 'true_peak_before_dbtp': it['true_peak'],
-                 'limited_db': limited, 'frames': int(len(audio)), 'layers': it['layers'], 'spec': it['spec']}
-        if it['params'] is not None:
-            entry['params'] = it['params']
-        heard = sorted({f"{layer['source']['library']}/{layer['source']['file']}" for layer in it['spec']['layers']
-                        if layer.get('source', {}).get('type') == 'sample'})
-        if heard:
-            entry['recordings'] = heard                 # takes differ between variants, and so can what a file must credit
-        by_sound.setdefault(it['sound']['id'], []).append(entry)
-    sounds = []
-    for sound in proj['sounds']:
-        record = {k: sound[k] for k in ('id', 'category', 'use', 'channels', 'trim_db', 'notes', 'vary')}
-        if sound.get('peak_at') is not None:
-            record['peak_at'] = sound['peak_at']
-        if sound.get('crackle'):
-            record['crackle'] = True
-        record['level_measure'] = 'integrated' if sound.get('loop') else 'brief'
-        if sound.get('loop'):
-            record['loop'] = dict(sound['loop'])
-        if 'recipe' in sound:
-            record['recipe'] = sound['recipe']
-            record['params'] = sound['params']
-        record['variants'] = by_sound[sound['id']]
-        played = sorted({f"{layer['source']['library']}/{layer['source']['file']}" for it in items if it['sound'] is sound
-                         for layer in it['spec']['layers'] if layer.get('source', {}).get('type') == 'sample'})
-        if played:
-            record['recordings'] = played
-        sounds.append(record)
-    resolved = {'schema': proj['schema'], 'made_by': f'sound-effects {VERSION}', 'title': proj['title'],
-                'seed': proj['seed'], 'rate': RATE,
-                'level': {'mode': proj['level']['mode'], 'ceiling_dbtp': proj['level']['ceiling_dbtp'],
-                          'target_lufs': plan['target_lufs'], 'limited_by': plan['limited_by'],
-                          'held': proj['level'].get('target_lufs') is not None},
-                'flows': proj['flows'], 'sounds': sounds}
-    if holds:
-        resolved['level']['next'] = holds
-    if library is not None and _recordings(items, library):
-        resolved['recordings'] = _recordings(items, library)
-    if surge_takes is not None:
-        resolved['surge_takes'] = surge_takes.listing()
-    if fx is not None:
-        resolved['surge_fx_takes'] = fx.listing()
-    if partial:
-        resolved['partial'] = True
-    _write_json(out / 'resolved.json', resolved)
-    report_check = check.run(out)
-    if page:
-        audition.build(out, ffmpeg=ffmpeg, previous=previous, notes=notes)
-    report = {'status': 'RENDERED', 'title': proj['title'], 'files': len(items),
-              'target_lufs': plan['target_lufs'], 'limited_by': plan['limited_by'],
-              'flags': len(report_check['flags']), 'seconds': round(time.time() - started, 2)}
-    if surge_takes is not None:
-        report['surge_takes'] = {'recorded': surge_takes.recorded, 'played': len(surge_takes.used), 'folder_bytes': surge_takes.size()}
-    if fx is not None:
-        report['surge_fx'] = {'recorded': fx.recorded, 'played': len(fx.used), 'named': fx.named, 'folder_bytes': fx.size()}
-    _write_json(out / 'report.json', report)
-    _write_json(out / 'files.json', files_record(out))
-    return report
+        (out / '.gdignore').write_bytes(b'')           # inside a Godot project the editor would import every file here
+        if surge_takes is not None or fx is not None:
+            provider = surge.Players(provider, surge_takes, fx)
+            for takes_of in (surge_takes, fx):
+                if takes_of is not None:
+                    takes_of.work = out / surge.WORK        # a recording's job, patch copy and raw take, emptied once read
+        items = []
+        for sound in proj['sounds']:
+            for v in range(sound['variants']):
+                spec, drawn, params = variants.spec_for(sound, proj['seed'], v)
+                spec = variants.with_style(spec, proj.get('style'), sound.get('style', True))
+                seed = dsp.seed_for(proj['seed'], sound['id'], v)
+                layers = []
+                if fx is not None:
+                    fx.context = (sound['id'], v)
+                try:
+                    audio, level_lufs, peak = _synthesize(sound, spec, seed, provider, library, layers)
+                except (ValueError, instruments.InstrumentError, SampleError) as error:
+                    raise RenderError(f"{sound['id']}: {error}") from None
+                items.append({'sound': sound, 'variant': v, 'key': file_key(sound['id'], v), 'spec': spec,
+                              'drawn': drawn, 'params': params, 'seed': seed, 'audio': audio,
+                              'loudness': level_lufs, 'true_peak': peak, 'layers': layers})
+        ceiling = proj['level']['ceiling_dbtp']
+        limit_db = proj['level'].get('limit_db', 0.0)
+        for it in items:
+            it['limit_db'] = limit_db
+        try:
+            plan = level.plan([{'key': it['key'], 'loudness': it['loudness'], 'true_peak': it['true_peak'],
+                                'trim_db': it['sound']['trim_db'], 'limit_db': it['limit_db'],
+                                'group': it['sound']['id'] if it['sound'].get('bank') else None} for it in items],
+                              proj['level']['mode'], ceiling, limit_db, proj['level'].get('target_lufs'))
+        except ValueError as error:
+            raise RenderError(str(error)) from None
+        if proj['level']['mode'] == 'match' and limit_db > 0 and any(v > 0 for v in plan['over_db'].values()):
+            plan['target_lufs'], plan['gains'], plan['limited_by'] = _refine(items, plan, ceiling)
+        holds = _what_holds(items, plan, ceiling, limit_db, proj['level'].get('target_lufs'))
+        by_sound = {}
+        for it in items:
+            gain = plan['gains'][it['key']]
+            is_loop = bool(it['sound'].get('loop'))
+            audio, limited = _apply(it, gain, ceiling)
+            rel = f"master/{it['key']}.wav"
+            loop = (0, len(audio)) if is_loop else None
+            wav.write(out / rel, audio, rate=RATE, bits=24, dither=True, seed=dsp.seed_for(proj['seed'], it['key'], 'dither'),
+                      loop=loop)
+            entry = {'n': it['variant'] + 1, 'file': rel, 'seed': it['seed'], 'drawn': it['drawn'], 'gain_db': gain,
+                     'loudness_before_lufs': it['loudness'] if math.isfinite(it['loudness']) else None,
+                     'true_peak_before_dbtp': it['true_peak'],
+                     'limited_db': limited, 'frames': int(len(audio)), 'layers': it['layers'], 'spec': it['spec']}
+            if it['params'] is not None:
+                entry['params'] = it['params']
+            timed = timing(it['spec'], len(audio))
+            if timed is not None:
+                entry['timing'] = timed
+            heard = sorted({f"{layer['source']['library']}/{layer['source']['file']}" for layer in it['spec']['layers']
+                            if layer.get('source', {}).get('type') == 'sample'})
+            if heard:
+                entry['recordings'] = heard                 # takes differ between variants, and so can what a file must credit
+            by_sound.setdefault(it['sound']['id'], []).append(entry)
+        sounds = []
+        for sound in proj['sounds']:
+            record = {k: sound[k] for k in ('id', 'category', 'use', 'channels', 'trim_db', 'notes', 'vary')}
+            if sound.get('peak_at') is not None:
+                record['peak_at'] = sound['peak_at']
+            if sound.get('crackle'):
+                record['crackle'] = True
+            record['level_measure'] = 'integrated' if sound.get('loop') else 'brief'
+            if sound.get('loop'):
+                record['loop'] = dict(sound['loop'])
+            if 'recipe' in sound:
+                record['recipe'] = sound['recipe']
+                record['params'] = sound['params']
+            if sound.get('bank'):                       # what a game needs to play it one syllable a letter
+                bank = sound['bank']
+                record['bank'] = {'voice': bank['voice'], 'emotion': bank['emotion'], 'count': bank['count'], 'dialect': bank['dialect'],
+                                  'syllables': bank['syllables'], 'rate': round(float(bank['settings']['rate']), 4),
+                                  'pitch_hz': round(float(bank['settings']['pitch']), 2),
+                                  'pauses_s': {'space': round(babble.GAP / float(bank['settings']['rate']), 4),
+                                               'pause': round(babble.PAUSE * babble.EMOTIONS[bank['emotion']]['pause'] / float(bank['settings']['rate']), 4),
+                                               'end': round(babble.END * babble.EMOTIONS[bank['emotion']]['pause'] / float(bank['settings']['rate']), 4)}}
+            record['variants'] = by_sound[sound['id']]
+            played = sorted({f"{layer['source']['library']}/{layer['source']['file']}" for it in items if it['sound'] is sound
+                             for layer in it['spec']['layers'] if layer.get('source', {}).get('type') == 'sample'})
+            if played:
+                record['recordings'] = played
+            sounds.append(record)
+        resolved = {'schema': proj['schema'], 'made_by': f'sound-effects {VERSION}', 'title': proj['title'],
+                    'seed': proj['seed'], 'rate': RATE,
+                    'level': {'mode': proj['level']['mode'], 'ceiling_dbtp': proj['level']['ceiling_dbtp'],
+                              'target_lufs': plan['target_lufs'], 'limited_by': plan['limited_by'],
+                              'held': proj['level'].get('target_lufs') is not None},
+                    'flows': proj['flows'], 'sounds': sounds}
+        if holds:
+            resolved['level']['next'] = holds
+        if library is not None and _recordings(items, library):
+            resolved['recordings'] = _recordings(items, library)
+        if surge_takes is not None:
+            resolved['surge_takes'] = surge_takes.listing()
+        if fx is not None:
+            resolved['surge_fx_takes'] = fx.listing()
+        if partial:
+            resolved['partial'] = True
+        _write_json(out / 'resolved.json', resolved)
+        report_check = check.run(out)
+        if page:
+            audition.build(out, ffmpeg=ffmpeg, previous=previous, notes=notes)
+        report = {'status': 'RENDERED', 'title': proj['title'], 'files': len(items),
+                  'target_lufs': plan['target_lufs'], 'limited_by': plan['limited_by'],
+                  'flags': len(report_check['flags']), 'seconds': round(time.time() - started, 2)}
+        if surge_takes is not None:
+            report['surge_takes'] = {'recorded': surge_takes.recorded, 'played': len(surge_takes.used), 'folder_bytes': surge_takes.size()}
+        if fx is not None:
+            report['surge_fx'] = {'recorded': fx.recorded, 'played': len(fx.used), 'named': fx.named, 'folder_bytes': fx.size()}
+        _write_json(out / 'report.json', report)
+        _write_json(out / 'files.json', files_record(out))
+        return report
+    except (RenderError, OSError) as error:                 # an OSError: a disk that filled, a file another program holds
+        raise RenderError(f'{error} ({out} keeps what this render made: render into a new folder)') from None

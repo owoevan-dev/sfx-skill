@@ -1,0 +1,343 @@
+"""A bank of syllables (a sound's `bank`): a voice's dialect, one syllable a variant, each a beat long; levelled alike in both modes; listed
+by the export with its pace and pauses; and played in Godot by the guide's own script, one syllable a letter."""
+import json
+import re
+import shutil
+import subprocess
+import unittest
+
+import numpy as np
+
+import helpers
+from helpers import godot_or_none
+from sfxlib import babble, export, loudness, project, render, variants, voice, wav
+
+RATE = 48000
+VOICES = {'mira': {'kind': 'human', 'size': 0.75, 'pitch': 290, 'rate': 7}}
+
+
+def proj(sounds, voices=None, **extra):
+    return project.validate(dict({'schema': 'sound-effects/1', 'title': 'banks', 'seed': 4, 'variants': 4,
+                                  'voices': voices if voices is not None else VOICES, 'sounds': sounds}, **extra))
+
+
+def bank(sid='mira_bank', **spec):
+    return {'id': sid, 'category': 'voice', 'bank': dict({'voice': 'mira'}, **spec)}
+
+
+def problems(*a, **k):
+    try:
+        proj(*a, **k)
+    except project.ProjectError as error:
+        return '\n'.join(error.errors)
+    return ''
+
+
+class WhatABankHolds(unittest.TestCase):
+    def test_its_dialects_syllables_one_a_variant_each_a_beat_long(self):
+        p = proj([bank(count=12)])
+        sound = p['sounds'][0]
+        syllables = babble.dialect_syllables(None, 'default')
+        self.assertEqual(sound['variants'], 12)
+        moved = voice.settings(VOICES['mira'])
+        for v in range(12):
+            layer = variants.spec_for(sound, p['seed'], v)[0]['layers'][0]
+            self.assertEqual([i['syllable'] for i in layer['source']['items']], [syllables[v]])
+            self.assertAlmostEqual(layer['length'], 1 / moved['rate'] + voice.RELEASE_S, places=5)
+            self.assertLessEqual(abs(layer['source']['items'][0]['note']), moved['range'] / 4 + 1e-9)
+        self.assertEqual(proj([bank()])['sounds'][0]['variants'], len(syllables))          # all of them unless given
+        tiny = proj([bank(count=10)], dialects={'two': {'syllables': 4}}, voices={'mira': {'dialect': 'two'}})['sounds'][0]
+        said = [variants.spec_for(tiny, 4, v)[0]['layers'][0]['source']['items'][0]['syllable'] for v in range(10)]
+        self.assertEqual(said[:4] * 2 + said[:2], said)                                       # round again past the dialect's end
+
+    def test_an_emotion_moves_the_bank_and_sets_its_trim(self):
+        happy = proj([bank(emotion='happy', count=3)])['sounds'][0]
+        self.assertGreater(happy['bank']['settings']['pitch'], voice.settings(VOICES['mira'])['pitch'])
+        self.assertEqual(happy['trim_db'], babble.EMOTIONS['happy']['trim_db'])
+        self.assertEqual(proj([dict(bank(emotion='happy', count=3), trim_db=-2)])['sounds'][0]['trim_db'], -2)
+
+    def test_its_record_names_its_pace_and_its_emotions_pauses(self):
+        folder = helpers.scratch('bank_record')
+        render.render(proj([bank(count=2, emotion='sad')]), folder / 'r', page=False)
+        record = json.loads((folder / 'r' / 'resolved.json').read_text(encoding='utf-8'))['sounds'][0]['bank']
+        moved = babble.with_emotion(voice.settings(VOICES['mira']), 'sad')
+        self.assertAlmostEqual(record['rate'], moved['rate'], places=3)
+        self.assertAlmostEqual(record['pitch_hz'], moved['pitch'], places=1)
+        factor = babble.EMOTIONS['sad']['pause']
+        for name, length in (('space', babble.GAP), ('pause', babble.PAUSE * factor), ('end', babble.END * factor)):
+            self.assertAlmostEqual(record['pauses_s'][name], length / moved['rate'], places=3, msg=name)
+
+    def test_what_a_bank_may_be(self):
+        self.assertIn('at most 64', problems([bank(count=65)]).replace('1 to 64', 'at most 64'))
+        self.assertIn("'zork' is not a voice", problems([bank(voice='zork')]))
+        self.assertIn('emotion', problems([bank(emotion='bored')]))
+        self.assertIn('give bank.count', problems([dict(bank(), variants=3)]))
+        looped = problems([dict(bank(), use='loop', loop={'seconds': 4})])
+        self.assertIn('a bank is short syllables', looped)
+        self.assertNotIn('layers[0]', looped)                                       # no path the project does not hold
+        self.assertIn("give one of 'recipe'", problems([dict(bank(), layers=[])]))
+        self.assertIn('size', problems([bank(size=2)]))
+        self.assertIn('wisper', problems([bank()], voices={'mira': {'kind': 'wisper'}}))      # the voice's own check, not a crash
+        self.assertIn('size', problems([bank()], voices={'mira': {'kind': 'critter', 'size': 0}}))
+        self.assertEqual(problems([dict(bank(count=8), vary={'pitch_cents': 50})]), '')
+        listed = problems([bank()], voices={'mira': {'dialect': 'two'}}, dialects={'two': {'syllables': ['ma', 'ta']}})
+        self.assertIn('dialects.two.syllables', listed)                         # a voice layer's list where the dialect takes a count: said, no crash
+        for wrong in ({'consonants': 5}, {'vowels': 5}, {'consonants': [1, 2]}, {'consonants': []}, {'vowels': ''}):
+            self.assertIn('dialects.two', problems([bank()], voices={'mira': {'dialect': 'two'}}, dialects={'two': wrong}))
+
+
+class LevelledAlike(unittest.TestCase):
+    def test_within_one_lu_in_both_modes(self):
+        """A bank's final masters lie within 1 LU of each other (brief loudness), in match mode and in peak mode."""
+        folder = helpers.scratch('bank_levels')
+        others = [{'id': 'tick', 'category': 'ui', 'layers': [{'source': {'type': 'osc', 'wave': 'sine'}, 'length': 0.1, 'pitch': 880}]}]
+        for mode in ('match', 'peak'):
+            p = proj([bank(count=16)] + others, level={'mode': mode})
+            render.render(p, folder / mode, page=False)
+            resolved = json.loads((folder / mode / 'resolved.json').read_text(encoding='utf-8'))
+            levels = [loudness.brief(wav.read(folder / mode / v['file'])[0]) for v in resolved['sounds'][0]['variants']]
+            self.assertLess(max(levels) - min(levels), 1.0, (mode, levels))
+
+
+class InAGame(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = helpers.scratch('bank_export')
+        line = {'id': 'greeting', 'category': 'voice', 'layers': [{'source': {'type': 'babble', 'voice': 'mira', 'text': 'Hello, cafe\u0301 \u4f60\u597d!'}}]}
+        render.render(proj([bank(count=12), line]), cls.folder / 'r', page=False)
+        cls.manifest = export.export(cls.folder / 'r', cls.folder / 'godot', target='godot')
+
+    def test_the_export_names_its_pace_and_pauses(self):
+        entry = self.manifest['sounds'][0]
+        moved = voice.settings(VOICES['mira'])
+        self.assertEqual(entry['bank']['count'], 12)
+        self.assertEqual(entry['bank']['syllables'], babble.dialect_syllables(None, 'default')[:12])
+        self.assertAlmostEqual(entry['bank']['rate'], moved['rate'])
+        self.assertAlmostEqual(entry['bank']['pauses_s']['end'], babble.END / moved['rate'], places=3)
+        self.assertEqual(entry['engine'].get('tres') or 'sfx/mira_bank.tres', 'sfx/mira_bank.tres')
+        self.assertTrue((self.folder / 'godot' / 'sfx' / 'mira_bank.tres').is_file())
+
+    def test_a_bank_of_one_syllable_gets_its_randomizer_too(self):
+        folder = helpers.scratch('bank_one')
+        render.render(proj([bank('solo', count=1)]), folder / 'r', page=False)
+        manifest = export.export(folder / 'r', folder / 'godot', target='godot')
+        self.assertTrue((folder / 'godot' / 'sfx' / 'solo.tres').is_file(), manifest['sounds'][0]['engine'])
+
+    @unittest.skipUnless(godot_or_none(), 'no Godot (SFX_TEST_GODOT, or work/godot/bin)')
+    def test_godot_plays_it_one_syllable_a_letter_with_the_guides_script(self):
+        """The guide's GDScript, as written in references/voices.md: the randomizer holds every syllable, and a line of two letters starts two
+        syllables a beat of the bank's rate apart."""
+        guide = (helpers.REPO / 'skills' / 'sound-effects' / 'references' / 'voices.md').read_text(encoding='utf-8')
+        script = next(s for s in re.findall(r'```gdscript\n(.*?)```', guide, re.S) if 'syllable_played' in s)
+        proj_dir = self.folder / 'godot_project'
+        shutil.copytree(self.folder / 'godot' / 'sfx', proj_dir / 'sfx')
+        (proj_dir / 'project.godot').write_text('config_version=5\n\n[application]\n\nconfig/name="bank test"\n', encoding='utf-8')
+        (proj_dir / 'bank_speaker.gd').write_text(script, encoding='utf-8')
+        rate = self.manifest['sounds'][0]['bank']['rate']
+        (proj_dir / 'check.gd').write_text(
+            'extends SceneTree\n\nvar times := []\n\nfunc _initialize() -> void:\n'
+            '\tvar speaker = load("res://bank_speaker.gd").new()\n'
+            '\tspeaker.bank = load("res://sfx/mira_bank.tres")\n'
+            f'\tspeaker.rate = {rate}\n'
+            '\tspeaker.syllable_played.connect(func(i): times.append(Time.get_ticks_usec()))\n'
+            '\troot.add_child(speaker)\n'
+            '\tprint("BANK ", speaker.bank.streams_count)\n'
+            '\tfor k in 30:\n\t\tawait process_frame\n'               # a few frames first: the first ones are long, and a timer counts them
+            '\tawait speaker.say("ab")\n'                               # and a line first, as a game has said one before: its first timers too
+            '\ttimes.clear()\n'
+            '\tawait speaker.say("\u201cHi\u201d\\r\\nGo\uff12")\n'
+            '\tprint("PLAYED ", times.size(), " ", (times[1] - times[0]) / 1000000.0, " ", (times[2] - times[1]) / 1000000.0, " ", '
+            '(times[3] - times[2]) / 1000000.0, " ", (times[4] - times[3]) / 1000000.0)\n'
+            '\ttimes.clear()\n'
+            '\tawait speaker.say("_")\n'
+            '\tprint("UNDERSCORE ", times.size())\n'
+            '\ttimes.clear()\n'
+            '\tawait speaker.say("e\\u0301\\u0e01\\u0e48")\n'                 # an accent and a Thai tone mark combine with their letters
+            '\tprint("MARKS ", times.size())\n'
+            '\ttimes.clear()\n'
+            '\tawait speaker.say("1\\u00a0k")\n'                                 # a no-break space waits as a space
+            '\tprint("NBSP ", times.size(), " ", (times[1] - times[0]) / 1000000.0)\n'
+            '\ttimes.clear()\n'
+            '\tawait speaker.say("a\\u060cb")\n'                                 # an Arabic comma waits as a comma
+            '\tprint("ARABIC ", times.size(), " ", (times[1] - times[0]) / 1000000.0)\n'
+            '\ttimes.clear()\n'
+            '\tspeaker.say.call("HELLO")\n'                                     # a line under way, not awaited, when the next comes
+            '\tawait create_timer(0.2).timeout\n'
+            '\tvar before := times.size()\n'
+            '\tawait speaker.say("OK")\n'
+            '\tawait create_timer(1.0).timeout\n'
+            '\tprint("ADVANCE ", before, " ", times.size())\n'
+            '\tspeaker.say.call("HELLO")\n'
+            '\tawait create_timer(0.03).timeout\n'
+            '\tawait speaker.say("")\n'                                         # an empty line, the next, during a syllable
+            '\tprint("EMPTY ", speaker._player.playing)\n'
+            '\tquit()\n', encoding='utf-8')
+        godot = str(godot_or_none())
+        subprocess.run([godot, '--headless', '--path', str(proj_dir), '--import'], capture_output=True, timeout=300, env=helpers.child_env())
+        result = subprocess.run([godot, '--headless', '--path', str(proj_dir), '--script', 'res://check.gd'], capture_output=True, text=True,
+                                timeout=300, env=helpers.child_env())
+        lines = {l.split()[0]: l.split()[1:] for l in result.stdout.splitlines()
+                 if l.startswith(('BANK', 'PLAYED', 'UNDERSCORE', 'MARKS', 'NBSP', 'ARABIC', 'ADVANCE', 'EMPTY'))}
+        self.assertEqual(lines.get('BANK'), ['12'], result.stdout + result.stderr)
+        self.assertEqual(lines['PLAYED'][0], '5', result.stdout + result.stderr)              # H, i, G, o and a full-width 2; the marks silent
+        self.assertAlmostEqual(float(lines['PLAYED'][1]), 1 / rate, delta=0.02)
+        self.assertAlmostEqual(float(lines['PLAYED'][2]), 1 / rate + 0.05, delta=0.03)          # a Windows line break as one space (the script's 0.05)
+        self.assertAlmostEqual(float(lines['PLAYED'][3]), 1 / rate, delta=0.02)
+        self.assertAlmostEqual(float(lines['PLAYED'][4]), 1 / rate, delta=0.02)
+        self.assertEqual(lines['UNDERSCORE'], ['0'], result.stdout)                                # an underscore is no letter
+        self.assertEqual(lines['MARKS'], ['2'], result.stdout)
+        self.assertEqual(lines['NBSP'][0], '2', result.stdout)
+        self.assertAlmostEqual(float(lines['NBSP'][1]), 1 / rate + 0.05, delta=0.03)
+        self.assertEqual(lines['ARABIC'][0], '2', result.stdout)
+        self.assertAlmostEqual(float(lines['ARABIC'][1]), 1 / rate + 0.25, delta=0.03)          # the script's comma, 0.25
+        before, after = map(int, lines['ADVANCE'])
+        self.assertTrue(0 < before < 5, lines['ADVANCE'])
+        self.assertEqual(after, before + 2, lines['ADVANCE'])                                  # the rest of HELLO is not said over OK
+        self.assertEqual(lines['EMPTY'], ['false'], result.stdout)                             # the syllable under way stops too
+
+    @unittest.skipUnless(godot_or_none(), 'no Godot (SFX_TEST_GODOT, or work/godot/bin)')
+    def test_godot_reveals_a_timed_line_with_the_guides_script(self):
+        """The guide's node for a timed line, as written in references/voices.md: at each frame the label shows what the timing file says up to
+        the playback's position (within 50 ms), and the whole line once the file has ended."""
+        guide = (helpers.REPO / 'skills' / 'sound-effects' / 'references' / 'voices.md').read_text(encoding='utf-8')
+        script = next(s for s in re.findall(r'```gdscript\n(.*?)```', guide, re.S) if 'timing' in s and 'syllable_played' not in s)
+        proj_dir = self.folder / 'godot_line'
+        shutil.copytree(self.folder / 'godot' / 'sfx', proj_dir / 'sfx')
+        (proj_dir / 'project.godot').write_text('config_version=5\n\n[application]\n\nconfig/name="line test"\n', encoding='utf-8')
+        (proj_dir / 'timed_line.gd').write_text(script, encoding='utf-8')
+        (proj_dir / 'check.gd').write_text(
+            'extends SceneTree\n\nfunc _initialize() -> void:\n'
+            '\tvar node = load("res://timed_line.gd").new()\n'
+            '\tvar player := AudioStreamPlayer.new()\n'
+            '\tplayer.stream = load("res://sfx/greeting_01.wav")\n'
+            '\tvar label := Label.new()\n'
+            '\troot.add_child(player)\n\troot.add_child(label)\n'
+            '\tnode.player = player\n\tnode.label = label\n'
+            '\tnode.timing = "res://sfx/greeting_01.wav.timing.json"\n'
+            '\troot.add_child(node)\n'
+            '\tfor k in 30:\n\t\tawait process_frame\n'
+            '\tnode.say()\n'
+            '\tfor k in 2000:\n'
+            '\t\tawait process_frame\n'
+            '\t\tprint("AT ", player.get_playback_position() + AudioServer.get_time_since_last_mix(), " ", label.visible_characters, " ", player.playing)\n'
+            '\t\tif not player.playing and k > 5:\n\t\t\tbreak\n'
+            '\tawait process_frame\n'
+            '\tprint("END ", label.visible_characters, " ", label.get_total_character_count(), " ", label.text.length())\n'
+            '\tquit()\n', encoding='utf-8')
+        godot = str(godot_or_none())
+        subprocess.run([godot, '--headless', '--path', str(proj_dir), '--import'], capture_output=True, timeout=300, env=helpers.child_env())
+        result = subprocess.run([godot, '--headless', '--path', str(proj_dir), '--script', 'res://check.gd'], capture_output=True, text=True,
+                                timeout=300, env=helpers.child_env())
+        table = json.loads((self.folder / 'godot' / 'sfx' / 'greeting_01.wav.timing.json').read_text(encoding='utf-8'))['graphemes']
+
+        def shown(seconds):
+            count = 0
+            for g in table:
+                if g['start'] > seconds * 48000:
+                    break
+                count = g['cp'][1]
+            return count
+        samples = [l.split()[1:] for l in result.stdout.splitlines() if l.startswith('AT ')]
+        playing = [(float(at), int(n)) for at, n, on in samples if on == 'true']
+        self.assertGreater(len(playing), 20, result.stdout[-2000:] + result.stderr[-2000:])
+        # the label was set at a moment between the last frame's reading and this one's; the position (playback and time since the last mix) can
+        # step back by a mix when the audio thread is held up (a loaded machine), so a few frames may stray, never by more than 0.3 s
+        previous, strays = None, []
+        for at, n in playing:
+            low = at if previous is None else min(previous, at)
+            high = at if previous is None else max(previous, at)
+            if not shown(low - 0.05) <= n <= shown(high + 0.05):
+                strays.append((low, high, n))
+                self.assertTrue(shown(low - 0.3) <= n <= shown(high + 0.3), (low, high, n, shown(at)))
+            previous = at
+        self.assertLessEqual(len(strays), max(2, len(playing) // 20), strays)
+        self.assertTrue(any(0 < n < len(table) for _, n in playing))
+        end = next(l.split()[1:] for l in result.stdout.splitlines() if l.startswith('END '))
+        self.assertEqual(end[0], '-1')                                  # the whole line once the file has ended
+
+    @unittest.skipUnless(shutil.which('node'), 'no Node')
+    def test_the_guides_javascript_plays_letters_and_digits_only(self):
+        guide = (helpers.REPO / 'skills' / 'sound-effects' / 'references' / 'voices.md').read_text(encoding='utf-8')
+        code = re.search(r'```js\n(.*?)```', guide, re.S).group(1)
+        runner = self.folder / 'say.mjs'
+        runner.write_text(code + '''
+const started = [], delays = [];
+globalThis.setTimeout = (done, ms) => { delays.push(Math.round(ms)); done(); return 0; };       // each wait the player asks for
+const context = { destination: {}, createBufferSource: () => ({ connect() {}, start() { started.push(delays.length); } }) };
+const shown = [];
+await say(context, [{}, {}, {}], 50, { space: 0.01, pause: 0.02, end: 0.03 }, '\u201cHi\u201d\\r\\nGo \uff142. e\\u0301\u00bd\\u00a0k', s => shown.push(s));
+console.log(JSON.stringify({ played: started.length, last: shown[shown.length - 1], delays: delays }));
+''', encoding='utf-8')
+        result = subprocess.run(['node', str(runner)], capture_output=True, text=True, encoding='utf-8', timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {'played': 8, 'last': '\u201cHi\u201d\r\nGo \uff142. e\u0301\u00bd\u00a0k',
+                                                     'delays': [20, 20, 10, 20, 20, 10, 20, 20, 30, 10, 20, 10, 20]})
+        # one space for a Windows line break; an accent and a fraction say nothing; a no-break space waits as a space
+
+    def test_the_guides_csharp_walks_code_points_as_godot_counts(self):
+        """The C# is not run here (no .NET): it must keep to what the guide says of all three players, walking code points as Godot's
+        visible_characters counts them, a carriage return silent, letters and decimal digits sounding."""
+        guide = (helpers.REPO / 'skills' / 'sound-effects' / 'references' / 'voices.md').read_text(encoding='utf-8')
+        code = re.search(r'```csharp\n(.*?)```', guide, re.S).group(1)
+        for needed in ('text.EnumerateRunes()', 'Rune.IsLetterOrDigit(r)', 'Rune.IsWhiteSpace(r)', 'c == "\\r" ? 0',
+                       'int mine = ++_line;', 'if (mine != _line) return;', '_player.Stop();'):    # a new line stops the one being said
+            self.assertIn(needed, code)
+        self.assertNotIn('text[i]', code)
+
+    @unittest.skipUnless(shutil.which('node'), 'no Node')
+    def test_every_player_waits_at_the_same_marks(self):
+        """The page's player and the guide's three wait at one set of marks: the commas and the sentence ends of Latin, Chinese and Japanese,
+        Arabic and Urdu, and Devanagari writing; and the JavaScript, run, waits at the Arabic ones."""
+        guide = (helpers.REPO / 'skills' / 'sound-effects' / 'references' / 'voices.md').read_text(encoding='utf-8')
+        page = (helpers.SCRIPTS / 'sfxlib' / 'audition.py').read_text(encoding='utf-8')
+        gdscript = next(s for s in re.findall(r'```gdscript\n(.*?)```', guide, re.S) if 'syllable_played' in s)
+        csharp = re.search(r'```csharp\n(.*?)```', guide, re.S).group(1)
+        js = re.search(r'```js\n(.*?)```', guide, re.S).group(1)
+        unescape = lambda s: re.sub(r'\\u([0-9a-fA-F]{4})', lambda m: chr(int(m.group(1), 16)), s)
+        found = {'page': [re.search(r"const BANK_PAUSE = '([^']*)'", page).group(1), re.search(r"const BANK_END = '([^']*)'", page).group(1)],
+                 'gdscript': re.findall(r'elif c in "([^"]*)":', gdscript),
+                 'csharp': re.findall(r'"([^"]+)"\.Contains\(c\)', csharp),
+                 'js': re.findall(r"if \('([^']*)'\.includes\(c\)\)", js)}
+        marks = [',;:、，\u060c\u061b\uff1b\uff1a\uff64', '.!?…。！？\u061f\u06d4\u0964\u0965\uff61\uff0e']
+        for player, sets in found.items():
+            self.assertEqual([unescape(s) for s in sets], marks, player)
+        runner = self.folder / 'say_arabic.mjs'
+        runner.write_text(js + '''
+const delays = [];
+globalThis.setTimeout = (done, ms) => { delays.push(Math.round(ms)); done(); return 0; };
+const context = { destination: {}, createBufferSource: () => ({ connect() {}, start() {} }) };
+await say(context, [{}, {}], 50, { space: 0.01, pause: 0.02, end: 0.03 }, 'a\\u060cb\\u061fc', () => {});
+console.log(JSON.stringify(delays));
+''', encoding='utf-8')
+        result = subprocess.run(['node', str(runner)], capture_output=True, text=True, encoding='utf-8', timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), [20, 20, 20, 30, 20])
+        advance = self.folder / 'say_advance.mjs'                  # a new line said while the last is under way stops the last
+        advance.write_text(js + '''
+const queue = [], played = [];
+let stopped = 0;
+globalThis.setTimeout = (done) => { queue.push(done); return 0; };
+const context = { destination: {}, createBufferSource: () => ({ connect() {}, start() { played.push(1); }, stop() { stopped++; } }) };
+const turn = () => new Promise((r) => setImmediate(r));
+let shown = '';
+const first = say(context, [{}, {}], 50, { space: 0.01, pause: 0.02, end: 0.03 }, 'HELLO', (s) => { shown = s; });
+queue.shift()(); await turn();
+const second = say(context, [{}, {}], 50, { space: 0.01, pause: 0.02, end: 0.03 }, 'OK', (s) => { shown = s; });
+while (queue.length) { queue.shift()(); await turn(); }
+await first; await second;
+const third = say(context, [{}, {}], 50, { space: 0.01, pause: 0.02, end: 0.03 }, 'HI', (s) => { shown = s; });
+await turn();
+const fourth = say(context, [{}, {}], 50, { space: 0.01, pause: 0.02, end: 0.03 }, '', (s) => { shown = s; });
+while (queue.length) { queue.shift()(); await turn(); }
+await third; await fourth;
+console.log(JSON.stringify({ shown: shown, played: played.length, stopped: stopped }));
+''', encoding='utf-8')
+        result = subprocess.run(['node', str(advance)], capture_output=True, text=True, encoding='utf-8', timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out = json.loads(result.stdout)
+        self.assertEqual((out['shown'], out['played']), ('', 5))       # HELLO's H and E, OK's two, HI's H; the empty line empties the text
+        self.assertGreaterEqual(out['stopped'], 2)                       # the syllable under way, at OK and at the empty line
+
+
+if __name__ == '__main__':
+    unittest.main()

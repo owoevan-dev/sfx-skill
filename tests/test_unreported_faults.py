@@ -563,6 +563,97 @@ class WhatARenderLeavesBehind(unittest.TestCase):
         rendered(folder, [{'id': 'x', 'category': 'ui', 'layers': [{'source': {'type': 'osc'}, 'pitch': 880, 'length': 0.1}]}])
         self.assertTrue((folder / 'r' / '.gdignore').is_file())
 
+    BEEP = {'id': 'beep', 'category': 'ui', 'layers': [{'source': {'type': 'osc'}, 'pitch': 880, 'length': 0.1}]}
+
+    def test_what_would_stop_a_render_on_a_layer_stops_it_before_it_makes_its_folder(self):
+        """A render stopped by a sample layer with no library left its claim on the folder (`.gdignore` and an empty `master`), so that the same name was
+        refused next time (0.4.0). A library, pack or recording missing, an instrument with no configuration and licences that cannot share a file are
+        now found before the folder is made, and a folder that was there is left as it was."""
+        folder = helpers.scratch('unreported_failed_claim')
+        library = pack(folder, knock=noise_recording(0.5))
+        knock = {'id': 'knock', 'category': 'impact', 'layers': [rec('knock')]}
+        (folder / 'was_there').mkdir()
+        cases = ((knock, None, '--samples'), ({'id': 'knock', 'category': 'impact', 'layers': [rec('knock', library='other-pack')]}, library, "no pack 'other-pack'"),
+                 ({'id': 'knock', 'category': 'impact', 'layers': [rec('nothing')]}, library, "no recording 'nothing'"),
+                 ({'id': 'bell', 'category': 'ui', 'layers': [{'source': {'type': 'instrument', 'notes': [[0, 72, 0.2, 100]]}, 'length': 0.5}]}, None, '--config'))
+        for name in ('new', 'was_there'):
+            for sound, given, said in cases:
+                with self.assertRaisesRegex(render.RenderError, said):
+                    render.render(checked([self.BEEP, sound]), folder / name, samples=given, page=False)
+            self.assertEqual((folder / name).exists(), name == 'was_there')
+            if name == 'was_there':
+                self.assertEqual(list((folder / name).iterdir()), [])
+            rendered(folder, [self.BEEP, knock], library=library, name=name)
+            self.assertTrue((folder / name / 'master' / 'knock_01.wav').is_file())
+
+    def test_a_recording_that_needs_an_ffmpeg_there_is_not_stops_the_render_before_its_folder(self):
+        folder = helpers.scratch('unreported_failed_claim_ffmpeg')
+        library = pack(folder, knock=noise_recording(0.5))
+        index = json.loads((library / samples.INDEX).read_text(encoding='utf-8'))
+        for row in index['files']:
+            row['path'] = row['path'][:-len('.wav')] + '.ogg'               # as an Ogg pack imported with an FFmpeg this render does not have
+        (library / 'pack' / 'knock.wav').rename(library / 'pack' / 'knock.ogg')
+        (library / samples.INDEX).write_text(json.dumps(index), encoding='utf-8')
+        with self.assertRaisesRegex(render.RenderError, 'knock.ogg: decoding it needs FFmpeg'):
+            render.render(checked([self.BEEP, {'id': 'knock', 'category': 'impact', 'layers': [rec('knock')]}]), folder / 'r', samples=library, page=False)
+        self.assertFalse((folder / 'r').exists())
+
+    def test_a_recording_moved_or_changed_after_its_import_stops_the_render_before_its_folder(self):
+        folder = helpers.scratch('unreported_failed_claim_moved')
+        library = pack(folder, knock=noise_recording(0.5))
+        knock = {'id': 'knock', 'category': 'impact', 'layers': [rec('knock')]}
+        recording = library / 'pack' / 'knock.wav'
+        recording.rename(folder / 'aside.wav')
+        with self.assertRaisesRegex(render.RenderError, 'pack/knock.wav is missing or has changed'):
+            render.render(checked([self.BEEP, knock]), folder / 'r', samples=library, page=False)
+        self.assertFalse((folder / 'r').exists())
+        (folder / 'aside.wav').rename(recording)
+        recording.write_bytes(recording.read_bytes()[:-2] + b'\x01\x01')
+        with self.assertRaisesRegex(render.RenderError, 'pack/knock.wav is missing or has changed'):
+            render.render(checked([self.BEEP, knock]), folder / 'r', samples=library, page=False)
+        self.assertFalse((folder / 'r').exists())
+
+    def test_a_take_that_starts_past_the_end_of_its_recording_stops_the_render_before_its_folder(self):
+        folder = helpers.scratch('unreported_failed_claim_offset')
+        library = pack(folder, long=noise_recording(0.5), short=noise_recording(0.2, seed=2))
+        takes = {'id': 'knock', 'category': 'impact', 'variants': 2, 'layers': [
+            {'source': {'type': 'sample', 'library': 'pack', 'file': [{'file': 'long', 'offset': 0.3}, {'file': 'short', 'offset': 0.3}]}, 'length': 0.2}]}
+        with self.assertRaisesRegex(render.RenderError, 'offset 0.3 s is past the end of short'):
+            render.render(checked([self.BEEP, takes]), folder / 'r', samples=library, page=False)
+        self.assertFalse((folder / 'r').exists())
+
+    def test_a_disk_that_fills_while_masters_are_written_says_to_render_into_a_new_folder(self):
+        folder = helpers.scratch('unreported_disk_full')
+        with mock.patch.object(render.wav, 'write', side_effect=OSError(28, 'No space left on device')),                 self.assertRaisesRegex(render.RenderError, 'No space left on device.*render into a new folder'):
+            render.render(checked([self.BEEP]), folder / 'r', page=False)
+
+    def test_a_gdignore_that_cannot_be_written_says_to_render_into_a_new_folder(self):
+        import pathlib
+        folder = helpers.scratch('unreported_gdignore_full')
+        real = pathlib.Path.write_bytes
+
+        def write_bytes(self, data):
+            if self.name == '.gdignore':
+                raise OSError(28, 'No space left on device')
+            return real(self, data)
+        with mock.patch.object(pathlib.Path, 'write_bytes', write_bytes), \
+                self.assertRaisesRegex(render.RenderError, 'No space left on device.*render into a new folder'):
+            render.render(checked([self.BEEP]), folder / 'r', page=False)
+
+    def test_a_render_that_fails_after_writing_keeps_it_and_says_so(self):
+        """An instrument layer writes its MIDI file before FluidSynth runs: what is there stays, and the message says to render into a new folder."""
+        folder = helpers.scratch('unreported_failed_keeps')
+        bank = folder / 'bank.sf2'
+        bank.write_bytes(b'not read before FluidSynth')
+        config = {'soundfont': {'path': str(bank), 'license': 'CC0-1.0'}, 'fluidsynth': {'path': sys.executable}}       # a program that refuses its options
+        bell = {'id': 'bell', 'category': 'ui', 'layers': [{'source': {'type': 'instrument', 'notes': [[0, 72, 0.2, 100]]}, 'length': 0.5}]}
+        with self.assertRaises(render.RenderError) as caught:
+            render.render(checked([self.BEEP, bell]), folder / 'r', config=config, page=False)
+        self.assertIn('FluidSynth failed', str(caught.exception))
+        self.assertIn('render into a new folder', str(caught.exception))
+        self.assertEqual(sorted(p.name for p in (folder / 'r').iterdir()), ['.gdignore', 'instruments', 'master'])
+        self.assertTrue(list((folder / 'r' / 'instruments').glob('*.mid')))
+
     def test_the_level_advice_says_it_is_optional(self):
         folder = helpers.scratch('unreported_holding_optional')
         path = folder / 'project.json'

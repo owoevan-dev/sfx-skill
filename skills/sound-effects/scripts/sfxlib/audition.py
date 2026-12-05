@@ -10,6 +10,12 @@ repetition; the project's flows play a short sequence of sounds; a gain slider p
 and a note make up the feedback, which the page shows as JSON to copy back to the agent. Choices are kept in the
 browser's local storage where the browser allows it.
 
+A line of text (babble or blips) shows in a dialogue box on its card, revealed as the clip plays: each clip that has a timing table reveals
+it from the moment the audio clock starts it, so that "previous, then this" reveals each version by its own table, and a clip with none (an
+earlier render's) shows the line whole. A bank's card has a box for any line: it is played one syllable a letter at the voice's pace, a space,
+a pause and a sentence's end silent for their own time (as references/voices.md's code plays a bank in a game), and the line typed stays in
+the page: it is not kept or put in the feedback.
+
 A loop's variants play looping (the Web Audio buffer source's own loop, which joins the end to the start with no gap)
 until "stop"; "hear the join" starts two seconds before the end, so the join comes at once.
 
@@ -27,6 +33,7 @@ import base64
 import html
 import json
 import os
+import re
 from pathlib import Path
 
 import numpy as np
@@ -83,6 +90,11 @@ input[type=range] { width: 140px; }
 .seg button { border: 0; border-radius: 0; }
 .seg button + button { border-left: 1px solid var(--line); }
 .nums { display: contents; }
+.dialogue { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); min-height: 2.6em;
+            white-space: pre-wrap; overflow-wrap: anywhere; }
+.dialogue .unsaid { color: transparent; }
+input.line { flex: 1 1 200px; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink);
+             padding: 4px 8px; }
 .hide { display: none !important; }
 </style>
 </head>
@@ -275,8 +287,78 @@ async function ensureAudio() {
   decoding = all.catch(() => {});                  // a press while the files decode waits for them
   await all;
 }
+// A line's text, revealed as it is heard. A table is [[grapheme, start, end], ...] in frames at 48 kHz, in the text's order.
+function revealCount(table, frame) {
+  let k = 0;
+  while (k < table.length && table[k][1] <= frame) k++;
+  return k;
+}
+const shownLines = Object.create(null);          // for each sound, what its box shows now, so that a card built again shows it too
+const typedLines = Object.create(null);          // for each bank, the line typed (in this page only: never kept or put in the feedback)
+const readings = Object.create(null);            // for each bank, the last reading: its syllables' sources, its reveal and when it is all shown
+function stopReading(id) {
+  const r = readings[id];
+  if (!r) return;
+  for (const src of r.sources) { try { src.stop(); } catch (e) { /* already over */ } }
+  if (r.reveal) takeBackReveal(id, r.reveal);
+  if (ctx.currentTime < r.end) drawReveal(id, [], 0);     // a line cut short: no voice says the rest, so the box does not keep half of it
+  delete readings[id];
+}
+function drawReveal(id, table, count) {
+  shownLines[id] = [table, count];
+  const box = document.getElementById('d-' + id);
+  if (!box) return;
+  box.children[0].textContent = table.slice(0, count).map(g => g[0]).join('');
+  box.children[1].textContent = table.slice(count).map(g => g[0]).join('');
+}
+const reveals = Object.create(null);             // for each sound, the clips scheduled to reveal a line: the one playing now is shown
+let lastReveal = null;
+function revealClip(id, table, at) {
+  lastReveal = { id: id, table: table, at: at };
+  const list = reveals[id] = reveals[id] || [];
+  const entry = { table: table, at: at };
+  list.push(entry);
+  if (list.length === 1 && typeof requestAnimationFrame === 'function') requestAnimationFrame(() => stepReveal(id));
+  return entry;
+}
+function takeBackReveal(id, entry) {
+  const list = reveals[id];
+  const k = list ? list.indexOf(entry) : -1;
+  if (k >= 0) list.splice(k, 1);
+}
+function stepReveal(id) {
+  const list = reveals[id];
+  if (!list || !list.length) return;
+  const now = ctx.currentTime;
+  let current = null;
+  for (const r of list) if (r.at <= now && (!current || r.at >= current.at)) current = r;
+  if (current) drawReveal(id, current.table, revealCount(current.table, (now - current.at) * 48000));
+  const over = list.every(r => now > r.at + (r.table.length ? r.table[r.table.length - 1][2] / 48000 : 0) + 0.1);
+  if (over) { delete reveals[id]; return; }
+  requestAnimationFrame(() => stepReveal(id));
+}
+// a line typed into a bank's card, as the guide's code plays a bank: a syllable a letter at the voice's pace, the rest silent for its time;
+// the commas and sentence ends of Latin, Chinese and Japanese (their halfwidth and full-width forms too), Arabic and Urdu, and Devanagari
+// writing wait
+const BANK_PAUSE = ',;:、，\u060c\u061b\uff1b\uff1a\uff64';
+const BANK_END = '.!?…。！？\u061f\u06d4\u0964\u0965\uff61\uff0e';
+function typedPlan(text, bank) {
+  const steps = [];
+  let at = 0;
+  for (const c of text) {
+    const kind = /\s/.test(c) ? 'space' : BANK_PAUSE.includes(c) ? 'pause' : BANK_END.includes(c) ? 'end' : /[\p{L}\p{Nd}]/u.test(c) ? 'say' : 'show';
+    steps.push({ text: c, at: at, say: kind === 'say' });
+    at += kind === 'say' ? 1 / bank.rate : kind === 'show' ? 0 : bank.pauses_s[kind];          // a mark or a symbol shows at once
+  }
+  return steps;
+}
+// a line in this version or the one before it: its card has a dialogue box, so that either version is seen saying what it says
+function speaks(sound) {
+  return Boolean(sound.line || (sound.before && sound.before.variants.some(v => v.reveal && v.reveal.length)));
+}
 let lastSource = null;
-function play(sound, n, when, which) {
+let lastRevealEntry = null;
+function play(sound, n, when, which, reading) {
   const buf = bufferOf(sound, n, which);
   if (!buf) return 0;
   const src = ctx.createBufferSource();
@@ -285,9 +367,15 @@ function play(sound, n, when, which) {
   g.gain.value = dbToGain(entry(sound.id).gain_db || 0);
   src.connect(g);
   g.connect(master);
-  src.start(when || 0);
+  const at = Math.max(when || 0, ctx.currentTime);   // the clip and its reveal start at this one moment
+  src.start(at);
   lastSource = src;
   lastPlayed[sound.id] = n;
+  lastRevealEntry = null;
+  const clip = clips(sound, which).find(v => v.n === n);
+  if (clip && clip.reveal) lastRevealEntry = revealClip(sound.id, clip.reveal, at);
+  else if (sound.line) lastRevealEntry = revealClip(sound.id, sound.line, at);      // a clip with no table (an earlier render's): the line whole
+  else if (speaks(sound) && !reading) lastRevealEntry = revealClip(sound.id, [], at);      // a version that says no line empties the box
   drawWave(sound.id, buf);
   flash(sound.id, n, which);
   return buf.duration;
@@ -338,8 +426,8 @@ function switchLoop(sound) {
   delete loops[sound.id];
   startLoop(sound, wanted, played % bufferOf(sound, wanted).duration, CROSSFADE_S);
 }
-function pickRandom(sound) {
-  const count = clips(sound).length;
+function pickRandom(sound, which) {
+  const count = clips(sound, which).length;
   if (count === 1) return 1;
   let n;
   do { n = 1 + Math.floor(Math.random() * count); } while (n === last[sound.id]);
@@ -410,6 +498,7 @@ function versionRow(s, card, sets) {
   const choose = async which => {
     await ensureAudio();
     if (queued[s.id]) queued[s.id]();
+    stopReading(s.id);                                 // a typed line under way stops with the version it was said in
     version[s.id] = which;
     drawVersion[s.id]();
     const wanted = clips(s).some(v => v.n === lastPlayed[s.id]) ? lastPlayed[s.id] : 1;
@@ -434,17 +523,24 @@ function versionRow(s, card, sets) {
       const t0 = ctx.currentTime + 0.05;
       const first = bufferOf(s, n, 'before').duration;
       play(s, n, t0 + first + gap, 'now');                 // the later one is put in first, so that the picture shows the one now playing
-      const later = lastSource;
+      const later = lastSource, laterReveal = lastRevealEntry;
       play(s, n, t0, 'before');
+      const earlier = lastSource, earlierReveal = lastRevealEntry;
       drawVersion[s.id]('before');
       const timers = [
         setTimeout(() => { drawVersion[s.id]('now'); drawWave(s.id, bufferOf(s, n, 'now')); }, 1000 * (0.05 + first + gap)),
-        setTimeout(() => { delete queued[s.id]; drawVersion[s.id](); }, 1000 * (0.05 + first + gap + bufferOf(s, n, 'now').duration)),
+        setTimeout(() => { drawVersion[s.id](); }, 1000 * (0.05 + first + gap + bufferOf(s, n, 'now').duration)),
       ];
-      queued[s.id] = () => {
+      const cancel = () => {                             // both clips and their words, whichever has not played yet
         timers.forEach(clearTimeout);
-        try { later.stop(); } catch (e) { /* already over */ }
+        for (const src of [earlier, later]) { try { src.stop(); } catch (e) { /* already over */ } }
+        takeBackReveal(s.id, earlierReveal);
+        takeBackReveal(s.id, laterReveal);
         delete queued[s.id];
+      };
+      queued[s.id] = cancel;
+      later.onended = () => {                            // by the audio clock: the comparison is over, and so are its timers
+        if (queued[s.id] === cancel) { timers.forEach(clearTimeout); delete queued[s.id]; drawVersion[s.id](); }
       };
     });
     box.appendChild(both);
@@ -509,6 +605,45 @@ function buildCard(s) {
     row.appendChild(f);
   }
   card.appendChild(row);
+  if (speaks(s) || s.bank) {
+    const box = el('div', { class: 'dialogue', id: 'd-' + s.id });
+    const [table, count] = shownLines[s.id] || [s.line || [], (s.line || []).length];
+    box.appendChild(el('span', {}, table.slice(0, count).map(g => g[0]).join('')));
+    box.appendChild(el('span', { class: 'unsaid' }, table.slice(count).map(g => g[0]).join('')));
+    card.appendChild(box);
+  }
+  if (s.bank) {
+    const typed = el('div', { class: 'row' });
+    const input = el('input', { type: 'text', class: 'line', id: 'type-' + s.id, placeholder: t('type_line') });
+    input.value = typedLines[s.id] || '';
+    input.addEventListener('input', () => { typedLines[s.id] = input.value; });
+    const say = el('button', { id: 'say-' + s.id }, t('say_line'));
+    say.addEventListener('click', async () => {
+      const text = input.value;                       // the line as it was when the button was pressed
+      typedLines[s.id] = text;
+      await ensureAudio();
+      // the version chosen, at its own pace; a previous version that was no bank (a line, say) has no syllables, so this one says it
+      const which = version[s.id] === 'before' && s.before && s.before.bank ? 'before' : 'now';
+      const bank = which === 'before' ? s.before.bank : s.bank;
+      const steps = typedPlan(text, bank);
+      stopReading(s.id);                              // what is left of the last reading does not play over this one
+      const t0 = ctx.currentTime + 0.05;
+      const sources = [];
+      for (const step of steps) {
+        if (!step.say) continue;
+        play(s, pickRandom(s, which), t0 + step.at, which, true);      // revealed by the line's own table
+        sources.push(lastSource);
+      }
+      const table = steps.map((step, k) => [step.text, Math.round(step.at * 48000), Math.round((k + 1 < steps.length ? steps[k + 1].at : step.at) * 48000)]);
+      drawReveal(s.id, table, 0);                     // the box shows this line from its start (an empty one leaves it empty)
+      readings[s.id] = { sources: sources, reveal: table.length ? revealClip(s.id, table, t0) : null,
+                         end: t0 + (steps.length ? steps[steps.length - 1].at : 0) };
+    });
+    typed.appendChild(input);
+    typed.appendChild(say);
+    card.appendChild(typed);
+    card.appendChild(el('div', { class: 'muted small' }, t('typed_note')));
+  }
   card.appendChild(el('canvas', { id: 'w-' + s.id }));
   const st = entry(s.id);                   // as the card opens: its handlers read entry(s.id), which another window's save can replace
   const gainRow = el('div', { class: 'row small' });
@@ -770,6 +905,17 @@ def _page_audio(folder, rel, seed, ffmpeg):
     return blob, len(x)
 
 
+def _reveal(timing):
+    """A clip's timing table as the page reveals it: [[grapheme, start, end], ...] in frames at 48 kHz."""
+    return [[g['text'], g['start'], g['end']] for g in timing['graphemes']]
+
+
+def _times_lines(resolved):
+    """Whether the render that made `resolved` times every line it renders (0.5.0 and later), so that a clip of its with no table said none."""
+    made = re.search(r'(\d+)\.(\d+)\.(\d+)', str(resolved.get('made_by', '')))
+    return bool(made) and tuple(int(x) for x in made.groups()) >= (0, 5, 0)
+
+
 def _named(folder):
     """A render folder's name, also where it is given as `.`."""
     return Path(os.path.abspath(folder)).name
@@ -780,6 +926,7 @@ def _add_previous(data, folder, resolved, previous, notes, ffmpeg):
     earlier = rounds.load(previous, folder, [s['id'] for s in resolved['sounds']], bool(resolved.get('partial')))
     states, gone = rounds.states(folder, resolved, earlier)
     then = {s['id']: s for s in earlier['resolved']['sounds']}
+    tables = _times_lines(earlier['resolved'])
     for s in data['sounds']:
         s.update(states[s['id']])
         if s['state'] == 'changed':
@@ -787,6 +934,12 @@ def _add_previous(data, folder, resolved, previous, notes, ffmpeg):
             for v in then[s['id']]['variants']:
                 blob, frames = _page_audio(earlier['folder'], v['file'], dsp.seed_for(earlier['resolved']['seed'], v['file'], 'page'), ffmpeg)
                 s['before']['variants'].append({'n': v['n'], 'file': v['file'], 'audio': base64.b64encode(blob).decode('ascii'), 'frames': frames})
+                if v.get('timing'):                     # an earlier render's own table; one from before 0.5 has none and shows the line whole
+                    s['before']['variants'][-1]['reveal'] = _reveal(v['timing'])
+                elif tables and s.get('line'):          # a render that times every line it makes: this clip said none, and shows none
+                    s['before']['variants'][-1]['reveal'] = []
+            if then[s['id']].get('bank'):               # an earlier bank at its own pace
+                s['before']['bank'] = {'rate': then[s['id']]['bank']['rate'], 'pauses_s': then[s['id']]['bank']['pauses_s']}
         for key, name in (('said', 'said'), ('changed', 'changed')):
             if (notes or {}).get(s['id'], {}).get(key):
                 s[name] = notes[s['id']][key]
@@ -821,9 +974,17 @@ def build(render_dir, ffmpeg=None, previous=None, notes=None):
                              'brief_lufs': m.get('brief_lufs'), 'onset_ms': m.get('onset_ms'),
                              'integrated_lufs': m.get('integrated_lufs'),
                              'loudness_range_lu': m.get('loudness_range_lu'), 'halves_db': m.get('halves_db')})
-        sounds.append({'id': s['id'], 'category': s['category'], 'use': s.get('use', 'one_shot'),
-                       'recipe': s.get('recipe', ''), 'notes': s['notes'], 'trim_db': s['trim_db'],
-                       'flags': flags.get(s['id'], []), 'variants': variants})
+            if v.get('timing'):
+                variants[-1]['reveal'] = _reveal(v['timing'])
+        sound = {'id': s['id'], 'category': s['category'], 'use': s.get('use', 'one_shot'),
+                 'recipe': s.get('recipe', ''), 'notes': s['notes'], 'trim_db': s['trim_db'],
+                 'flags': flags.get(s['id'], []), 'variants': variants}
+        timed = next((v['timing'] for v in s['variants'] if v.get('timing')), None)
+        if timed:
+            sound['line'] = [[g['text'], 0, 0] for g in timed['graphemes']]       # the line as written, shown whole until a clip reveals it
+        if s.get('bank'):
+            sound['bank'] = {'rate': s['bank']['rate'], 'pauses_s': s['bank']['pauses_s']}
+        sounds.append(sound)
     data = {'title': resolved['title'], 'render': _named(folder), 'id': rounds.identity(folder), 'made_by': resolved['made_by'],
             'level': resolved['level'], 'flows': resolved['flows'], 'sounds': sounds,
             'recordings': resolved.get('recordings', []),

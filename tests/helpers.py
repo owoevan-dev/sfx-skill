@@ -69,8 +69,9 @@ def scratch(name):
 
 
 def child_env():
-    """Environment for child processes: TMP and TEMP from local.json, UTF-8 output, no bytecode files."""
+    """Environment for child processes: TMP and TEMP from local.json, UTF-8 output, no bytecode files, no MUSIC_SKILL_CONFIG."""
     env = dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONDONTWRITEBYTECODE='1')
+    env.pop('MUSIC_SKILL_CONFIG', None)              # a test that wants one sets it: the runner's own changes nothing
     tmp = local().get('tmp')
     if tmp:
         env['TMP'] = env['TEMP'] = tmp

@@ -14,7 +14,7 @@ import numpy as np
 
 import helpers
 import test_samples
-from sfxlib import instruments, project, render, samples, surge, surgefx, synth, variants, wav
+from sfxlib import instruments, project, render, samples, surge, surgefx, synth, variants, voice, wav
 from test_surge import FakeSurge, copied, sha
 
 RATE = 48000
@@ -227,7 +227,9 @@ class Key(unittest.TestCase):
         cases = {'osc': ({'type': 'osc', 'wave': 'sine'}, 440.0), 'triangle': ({'type': 'osc', 'wave': 'triangle'}, 440.0), 'fm': ({'type': 'fm', 'ratio': 2.0}, 440.0),
                  'noise': ({'type': 'noise', 'color': 'white'}, None), 'pulse': ({'type': 'chip', 'wave': 'pulse'}, 440.0), 'chip noise': ({'type': 'chip', 'wave': 'noise'}, 2000.0),
                  'chip triangle': ({'type': 'chip', 'wave': 'triangle'}, 440.0), 'modal': ({'type': 'modal', 'material': 'wood'}, 440.0),
-                 'modal detuned': ({'type': 'modal', 'material': 'wood', 'detune_cents': 20.0}, 440.0), 'drops': ({'type': 'drops'}, None), 'wind': ({'type': 'wind'}, None)}
+                 'modal detuned': ({'type': 'modal', 'material': 'wood', 'detune_cents': 20.0}, 440.0), 'drops': ({'type': 'drops'}, None), 'wind': ({'type': 'wind'}, None),
+                 'blips': ({'type': 'blips', 'voice': 'mira', 'text': 'hi', 'settings': voice.settings({})}, None),
+                 'call': ({'type': 'call', 'voice': 'zib', 'call': 'hurt', 'settings': voice.settings({'kind': 'critter'})}, None)}
         library = test_samples_library()
         for name, (src, pitch) in cases.items():
             layer = {'source': src, 'length': 0.2, **({'pitch': pitch} if pitch else {})}
@@ -280,6 +282,14 @@ class Takes(unittest.TestCase):
         with self.assertRaisesRegex(render.RenderError, 'ring_modulator.*--record-takes'):
             self.render(proj(tone()), 'one', record=False)
         self.assertFalse((self.game / 'one').exists())
+
+    def test_a_missing_take_says_its_effects_were_not_checked(self):
+        """A render that only plays takes never reads the table, so an effect misnamed looks like a take not yet recorded: the message says so."""
+        with self.assertRaises(render.RenderError) as caught:
+            self.render(proj(tone(surge_fx=effects(carrier=180))), 'one', record=False)
+        said = str(caught.exception)
+        for words in ('no recorded take', 'names and values were not checked', 'sfx.py validate', '--record-takes'):
+            self.assertIn(words, said)
 
     def test_nothing_is_recorded_unasked_whatever_was_checked_before(self):
         fx = surgefx.Effects(self.takes, self.fake.config, self.fake.skill, record=False, work=self.game / 'w')
@@ -411,10 +421,27 @@ class Takes(unittest.TestCase):
 
     def test_a_variant_whose_length_and_tail_pass_thirty_seconds_is_refused_before_anything_is_recorded(self):
         layer = tone(length=19.9, surge_fx=effects(tail=9.9))
+        with self.assertRaisesRegex(project.ProjectError, 'up to 39.75 s with its variants: at most 30 s go through effects'):
+            proj(layer, variants_count=8, vary={'time_pct': 50})
+        checked = proj(layer, variants_count=8, vary={'time_pct': 1})
+        checked['sounds'][0]['vary']['time_pct'] = 50.0          # the render's own check, for a project changed after validation
         with self.assertRaisesRegex(render.RenderError, 'at most 30 s'):
-            self.render(proj(layer, variants_count=8, vary={'time_pct': 50}), 'one')
+            self.render(checked, 'one')
         self.assertEqual(self.fake.fx_jobs(), [])
         self.assertFalse((self.game / 'one').exists())
+
+    def test_the_recording_counts_a_job_in_frames_as_validation_does(self):
+        """29.3333 s and a tail of 0.6667 s are 1,440,000 frames, 30 s to the frame: validation lets them through, and so does the recording's
+        own check; a frame more is refused by both."""
+        fits, over = tone(length=29.3333, surge_fx=effects(tail=0.6667)), tone(length=29.3334, surge_fx=effects(tail=0.6667))
+        proj(fits)
+        with self.assertRaisesRegex(project.ProjectError, 'go through effects'):
+            proj(over)
+        with self.fake.fx_env():
+            fx = surgefx.Effects(self.takes, self.fake.config, self.fake.skill, record=True)
+            fx.check(fits, None)
+            with self.assertRaisesRegex(surgefx.SurgeError, 'at most 30 s'):
+                fx.check(over, None)
 
     def test_a_short_tail_that_is_silent_is_not_faded(self):
         report = self.render(proj(tone(length=0.02, env=1.0, surge_fx=effects(tail=0.001))), 'one')
@@ -693,6 +720,95 @@ class TheCommand(unittest.TestCase):
         done = self.cli('surge', '--effects')
         self.assertEqual(done.returncode, 1)
         self.assertIn('music-skill 0.11 or later', done.stdout)
+
+    def written(self, fx, name='project.json'):
+        path = self.base / name
+        path.write_text(json.dumps({'schema': 'sound-effects/1', 'title': 'fx test', 'seed': 7, 'level': {'mode': 'peak'}, 'sounds': [
+            {'id': 'beep', 'category': 'ui', 'layers': [{'source': {'type': 'osc', 'wave': 'sine'}, 'length': 0.2, 'pitch': 440.0}]},
+            {'id': 'zap', 'category': 'scifi', 'layers': [{'source': {'type': 'osc', 'wave': 'sine'}, 'length': 0.2, 'pitch': 440.0},
+                                                          dict(tone(), surge_fx=fx)]}]}), encoding='utf-8')
+        return path
+
+    def test_validate_checks_the_effects_against_the_table(self):
+        """What a recording would refuse is found before a render: an effect there is not, a control it has not, a value out of its limits (0.4.0 said OK
+        to each, and the render then said only that the take was missing)."""
+        second = {'effects': [{'type': 'ring_modulator'}, {'type': 'reverb_2', 'params': {'reverb_decay_time': 100}}]}
+        for fx, said in ((effects('ring_mod'), "sounds[1].layers[1].surge_fx: effect 1: there is no effect 'ring_mod'"),
+                         (effects(carrier=180), "effect 1 (ring_modulator) has no control 'carrier' (it has carrier_frequency, output_mix, shape)"),
+                         (effects(carrier_frequency=20000), 'effect 1 (ring_modulator): carrier_frequency is 8.18 to 12543.86 Hz, not 20000'),
+                         (effects(shape='Wave 3'), 'shape is one of Wave 1, Wave 2'),
+                         (second, 'effect 2 (reverb_2): reverb_decay_time is 0 to 64 s, not 100')):
+            done = self.cli('validate', str(self.written(fx)))
+            self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+            self.assertIn(said, done.stdout)
+            self.assertNotIn('OK', done.stdout)
+        both = {'effects': [{'type': 'ring_mod'}, {'type': 'reverb_2', 'params': {'reverb_decay_time': 100}}]}
+        done = self.cli('validate', str(self.written(both)))
+        self.assertIn('2 problem(s)', done.stdout)
+        done = self.cli('validate', str(self.written(effects(carrier_frequency=180, shape='Wave 2'))))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertTrue(done.stdout.startswith('OK: fx test'), done.stdout)
+        self.assertNotIn('not checked', done.stdout)
+
+    def test_validate_says_when_it_could_not_check_them(self):
+        home = self.base / 'home'
+        home.mkdir()
+        path = self.written(effects('ring_mod'))
+        done = subprocess.run([sys.executable, str(helpers.SCRIPTS / 'sfx.py'), 'validate', str(path)], capture_output=True, text=True, encoding='utf-8',
+                              errors='replace', env=dict(helpers.child_env(), HOME=str(home), USERPROFILE=str(home)), timeout=120)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("the effects of 1 layer (zap) were not checked against Surge XT Effects' table: music-production was not found", done.stdout)
+        (self.fake.skill / 'references' / 'surge-fx.json').rename(self.base / 'aside.json')
+        done = self.cli('validate', str(path))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn('were not checked', done.stdout)
+        self.assertIn('music-skill 0.11 or later', done.stdout)
+        plain = self.base / 'plain.json'
+        plain.write_text(json.dumps({'schema': 'sound-effects/1', 'title': 'plain', 'seed': 1, 'sounds': [
+            {'id': 'beep', 'category': 'ui', 'layers': [{'source': {'type': 'osc', 'wave': 'sine'}, 'length': 0.2, 'pitch': 440.0}]}]}), encoding='utf-8')
+        self.assertNotIn('not checked', self.cli('validate', str(plain)).stdout)
+
+    def test_a_tail_written_to_another_precision_is_the_same_take(self):
+        """A tail of 1/3 s and of 0.33333 s are the same 16,000 frames and the same take, so a receipt of the one counts for the other."""
+        takes = self.base / 'takes'
+        takes.mkdir()
+        fx = [{'type': 'ring_modulator', 'params': {'carrier_frequency': 180}}]
+        receipt = {'schema': surgefx.SCHEMA, 'channels': 1, 'tail': 1 / 3, 'effects': [{'type': 'ring_modulator', 'params': {'carrier_frequency': 180.0}}]}
+        (takes / f"{'c' * 64}.json").write_text(json.dumps(receipt), encoding='utf-8')
+        self.assertTrue(surgefx.recorded(fx, takes, 1, 0.33333))
+        self.assertFalse(surgefx.recorded(fx, takes, 1, 0.34))
+
+    def test_validate_lets_through_effects_a_kept_take_was_recorded_with(self):
+        """A project and its takes moved to a machine whose table names a control otherwise: a layer whose own takes are kept (each variant's, by
+        the key a render looks for) renders from them, so validate lets it through and says a new take would be refused; a layer changed since
+        (its pitch, its effects, its channels, its tail) has no take of its own, and validate names what its recording would refuse."""
+        from sfxlib import dsp
+        path = self.written(effects(carrier_frequency=180))
+        takes = self.base / surge.FOLDER
+        takes.mkdir()
+        data = project.load(path)
+        zap = data['sounds'][1]
+        for v in range(zap['variants']):
+            layer = variants.spec_for(zap, data['seed'], v)[0]['layers'][1]
+            key = surgefx.key_of(layer, zap['channels'], dsp.seed_for(data['seed'], zap['id'], v), 1, {})
+            (takes / f'{key}.json').write_text(json.dumps({'schema': surgefx.SCHEMA, 'key': key}), encoding='utf-8')
+        table = json.loads((self.fake.skill / 'references' / 'surge-fx.json').read_text(encoding='utf-8'))
+        spec = table['types']['ring_modulator']['params']
+        spec['carrier_hz'] = spec.pop('carrier_frequency')                      # another music-production's table
+        (self.fake.skill / 'references' / 'surge-fx.json').write_text(json.dumps(table), encoding='utf-8')
+        done = self.cli('validate', str(path))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn('sounds[1].layers[1].surge_fx plays from its kept takes', done.stdout)        # and says what a new take would meet
+        self.assertIn("has no control 'carrier_frequency'", done.stdout)
+        raw = json.loads(path.read_text(encoding='utf-8'))
+        for layer_change, sound_change in (({'pitch': 500.0}, {}), ({'surge_fx': effects(carrier_frequency=200)}, {}),
+                                           ({'surge_fx': effects(carrier_frequency=180, tail=0.5)}, {}), ({}, {'channels': 2})):
+            zap_raw = dict(raw['sounds'][1], layers=[raw['sounds'][1]['layers'][0], dict(raw['sounds'][1]['layers'][1], **layer_change)], **sound_change)
+            other = self.base / 'changed.json'
+            other.write_text(json.dumps(dict(raw, sounds=[raw['sounds'][0], zap_raw])), encoding='utf-8')
+            done = self.cli('validate', str(other))                     # its takes are not these: a new one is recorded, and refused
+            self.assertEqual(done.returncode, 1, (layer_change, sound_change, done.stdout + done.stderr))
+            self.assertIn("has no control 'carrier_frequency'", done.stdout)
 
     def test_doctor_says_whether_effects_can_be_recorded(self):
         from sfxlib import surgefx

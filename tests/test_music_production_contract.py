@@ -143,6 +143,17 @@ class Contract(unittest.TestCase):
             wet = self._sine(players, effect, seconds=0.1, tail=0.5)
             self.assertTrue(len(wet) >= 4800, effect)
 
+    def test_its_table_finds_what_a_recording_would_refuse(self):
+        """sfx.py validate looks a layer's effects up in this table before any render."""
+        from sfxlib import surgefx
+        table = surgefx.load_table(LOCAL['music_skill'])
+        self.assertEqual(surgefx.problems([{'type': 'ring_modulator', 'params': {'carrier_frequency': 180}}, {'type': 'reverb_2'}], table), [])
+        found = surgefx.problems([{'type': 'ring_modulator', 'params': {'carrier': 180}}, {'type': 'ring_mod'},
+                                  {'type': 'reverb_2', 'params': {'reverb_decay_time': 1000}}], table)
+        self.assertEqual(len(found), 3, found)
+        for said, words in zip(found, ("has no control 'carrier'", "no effect 'ring_mod'", 'reverb_decay_time is')):
+            self.assertIn(words, said)
+
     def _piece(self):
         notes = [{'id': f'lead_{i}', 'on': on, 'duration': 0.5, 'pitch': 60 + i} for i, on in enumerate((0, 1.5, 12.0, 14.5))]
         song = {'schema': 'music-production/v1', 'title': 'Contract piece', 'clock': {'bars': 8, 'meter': [6, 8], 'tempo': [[0, 120], [1, 60], [13.5, 97]], 'tail_seconds': 2},

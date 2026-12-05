@@ -574,7 +574,7 @@ def add(folder, library, which='eval', check_md5=True, log=print):
     from . import samples                     # samples imports this module's names lazily too
     if which not in SETS:
         raise FSD50KError(f"no set '{which}' (sets: {', '.join(SETS)})")
-    with samples.locked(library):
+    with samples.locked(samples.made(library)):
         return _add_locked(folder, Path(library), which, check_md5, log)
 
 
@@ -737,7 +737,7 @@ def add_packs(folder, library, log=print):
     missing = sorted(wanted - held)
     if missing:
         raise FSD50KError(f'no part holds {missing[0]}; the index and the parts do not belong together')
-    with samples.locked(library):
+    with samples.locked(samples.made(library)):
         return _add_packs_locked(folder, library, index, log)
 
 
