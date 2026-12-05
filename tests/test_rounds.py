@@ -94,6 +94,24 @@ class WhatChanged(unittest.TestCase):
         found, _ = states(pair('counts', proj(sound('a', TONE, variants=2)), proj(sound('a', TONE, variants=1))))
         self.assertEqual(found['a']['state'], 'changed')
 
+    def test_a_line_whose_text_alone_changed_is_changed(self):
+        """A line's case changed: babble says the same syllables, so the files are the same bytes, but its text and timing file are not: the
+        line is changed, not the same (the same with its level moved, it is changed too)."""
+        voices = {'mira': {'kind': 'human', 'size': 0.75, 'pitch': 260, 'rate': 6}}
+        said = lambda text, **extra: {'id': 'greeting', 'category': 'voice', 'layers': [{'source': {'type': 'babble', 'voice': 'mira', 'text': text}}], **extra}
+        folder = pair('line_text', proj(said('Hello!'), voices=voices), proj(said('HELLO!'), voices=voices))
+        first = record.load(folder / 'render_1')['sounds'][0]['variants'][0]['file']
+        self.assertEqual((folder / 'render_1' / first).read_bytes(), (folder / 'render_2' / first).read_bytes())     # the premise
+        found, _ = states(folder)
+        self.assertEqual(found['greeting']['state'], 'changed')
+        level = {'mode': 'match'}                    # the click sets the set's level: 3 dB off it moves the line by a gain
+        found, _ = states(pair('line_text_level', proj(said('Hello!'), sound('click', CLICK), voices=voices, level=level),
+                               proj(said('HELLO!'), sound('click', CLICK, trim_db=-3.0), voices=voices, level=level)))
+        self.assertEqual(found['greeting']['state'], 'changed')
+        found, _ = states(pair('line_level', proj(said('Hello!'), sound('click', CLICK), voices=voices, level=level),
+                               proj(said('Hello!'), sound('click', CLICK, trim_db=-3.0), voices=voices, level=level)))
+        self.assertEqual(found['greeting']['state'], 'level')                       # the same text moved by a gain is only its level
+
     def test_a_design_is_the_same_only_where_this_version_of_the_skill_says_so(self):
         folder = pair('version', proj(sound('a', TONE)), proj(sound('a', TONE)))
         master = folder / 'render_1' / 'master' / 'a_01.wav'

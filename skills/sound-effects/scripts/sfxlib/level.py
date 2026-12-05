@@ -14,7 +14,9 @@ offset is limited less (render.py). The file that sets the level is reported as
 narrow range of loudness follows Brewster, Wright and Edwards' earcon guidelines; the default ceiling of -1 dBTP is the
 maximum true peak PlayStation recommends (Audiokinetic 2024).
 
-peak: each file's true peak goes to the ceiling less any negative trim_db; nothing is limited."""
+peak: each file's true peak goes to the ceiling less any negative trim_db; nothing is limited. The files of a group (a voice's bank of
+syllables) are first matched in loudness among themselves, then take one gain together, set by the highest true peak among them, so that a
+game playing one after another hears them alike."""
 import math
 
 DEFAULT_LIMIT_DB = 6.0
@@ -22,14 +24,28 @@ DEFAULT_LIMIT_DB = 6.0
 
 def plan(files, mode, ceiling, limit_db=0.0, target=None):
     """files: [{'key', 'loudness' (LUFS: its loudest 200 ms, or integrated for a loop), 'true_peak' (dBTP), 'trim_db',
-    and optionally 'limit_db', the file's own limit, which can only lower the set's}]; `target`, a level to hold the set
+    and optionally 'limit_db', the file's own limit, which can only lower the set's, and 'group', the files levelled together in peak
+    mode}]; `target`, a level to hold the set
     at; returns {'gains': {key: dB}, 'over_db': {key: dB the gained true peak passes the ceiling by, for the limiter},
     'target_lufs' (match only), 'limited_by' (match only; None when the set sits at the level asked for)}."""
     for f in files:
         if not math.isfinite(f['true_peak']) or (mode == 'match' and not math.isfinite(f['loudness'])):
             raise ValueError(f"{f['key']} is silent and cannot be levelled")
     if mode == 'peak':
-        gains = {f['key']: ceiling + min(float(f['trim_db']), 0.0) - f['true_peak'] for f in files}
+        gains, groups = {}, {}
+        for f in files:
+            if f.get('group') is None:
+                gains[f['key']] = ceiling + min(float(f['trim_db']), 0.0) - f['true_peak']
+                continue
+            if not math.isfinite(f['loudness']):
+                raise ValueError(f"{f['key']} is silent and cannot be levelled")
+            groups.setdefault(f['group'], []).append(f)
+        for members in groups.values():
+            loudest = max(f['loudness'] for f in members)
+            matched = {f['key']: loudest - f['loudness'] for f in members}
+            common = min(ceiling + min(float(f['trim_db']), 0.0) - f['true_peak'] - matched[f['key']] for f in members)
+            for f in members:
+                gains[f['key']] = matched[f['key']] + common
         return {'gains': gains, 'over_db': {k: 0.0 for k in gains}, 'target_lufs': None, 'limited_by': None}
     if mode != 'match':
         raise ValueError(f'unknown level mode {mode!r}')

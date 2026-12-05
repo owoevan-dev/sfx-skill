@@ -24,7 +24,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sfxlib import project as _project  # noqa: E402
 
 __all__ = ['hp', 'lp', 'bp', 'clip', 'decay', 'swell', 'equal_power', 'speed', 'lands', 'take', 'rec', 'looped', 'tone', 'noise',
-           'chip', 'fm', 'wind', 'modal', 'thump', 'rumble', 'crack', 'whoosh', 'effects', 'sound', 'save']
+           'chip', 'fm', 'wind', 'modal', 'thump', 'rumble', 'crack', 'whoosh', 'effects', 'voice', 'babble', 'blips', 'call', 'bank', 'sound',
+           'save']
 
 
 def hp(hz, q=0.7071):
@@ -218,6 +219,65 @@ def whoosh(start, length, low, high, gain=0.0, q=1.5, color='pink', peak=0.6):
                  filt={'type': 'bandpass', 'cutoff': [[0, low, 'exp'], [top, high, 'exp'], [length, low]], 'q': q}, gain=gain)
 
 
+def voice(name, syllables, start=0.0, notes=None, gain=0.0, pan=None):
+    """A voice of the project (`save(..., voices={name: {...}})`) saying these syllables (each a consonant or none, then a, e, i, o or u; ','
+    and '.' pause), from `start`; `notes` are semitones from its pitch, one a syllable. Its length is its syllables'."""
+    source = {'type': 'voice', 'voice': name, 'syllables': list(syllables)}
+    if notes is not None:
+        source['notes'] = list(notes)
+    out = {'source': source, 'start': start, 'gain_db': gain}
+    if pan is not None:
+        out['pan'] = pan
+    return out
+
+
+def babble(name, text, emotion='neutral', question='rise', start=0.0, gain=0.0, pan=None):
+    """A voice of the project speaking a line of text in any language in its dialect (`emotion`: neutral, happy, angry, sad, afraid,
+    tender; `question`: rise, fall or level), with a timing table for each character. Give it a sound of the `voice` category."""
+    source = {'type': 'babble', 'voice': name, 'text': text}
+    if emotion != 'neutral':
+        source['emotion'] = emotion
+    if question != 'rise':
+        source['question'] = question
+    out = {'source': source, 'start': start, 'gain_db': gain}
+    if pan is not None:
+        out['pan'] = pan
+    return out
+
+
+def blips(name, text, emotion='neutral', wave='square', start=0.0, gain=0.0, pan=None):
+    """A voice of the project sounding a line of text as one short tone a character (`wave`: square, pulse, triangle, saw or sine), with the
+    same timing table as babble. Give it a sound of the `voice` category."""
+    source = {'type': 'blips', 'voice': name, 'text': text}
+    if emotion != 'neutral':
+        source['emotion'] = emotion
+    if wave != 'square':
+        source['wave'] = wave
+    out = {'source': source, 'start': start, 'gain_db': gain}
+    if pan is not None:
+        out['pan'] = pan
+    return out
+
+
+def call(name, kind, start=0.0, gain=0.0, pan=None):
+    """A creature's call in a voice of the project: `kind` idle, alert, attack, hurt or death."""
+    out = {'source': {'type': 'call', 'voice': name, 'call': kind}, 'start': start, 'gain_db': gain}
+    if pan is not None:
+        out['pan'] = pan
+    return out
+
+
+def bank(sid, name, notes='', count=None, emotion='neutral', **extra):
+    """A sound that is a voice's bank of syllables, one a variant, for a game to play while text appears (`count`: every syllable of the
+    voice's dialect, at most 64, unless given). `extra` takes the sound's other fields: trim_db, vary, chain, channels."""
+    spec = {'voice': name}
+    if count is not None:
+        spec['count'] = count
+    if emotion != 'neutral':
+        spec['emotion'] = emotion
+    return dict({'id': sid, 'category': 'voice', 'notes': notes, 'bank': spec}, **extra)
+
+
 def effects(layer, *chain, tail=None):
     """A layer played through Surge XT's effects in this order: each a type, or (type, {control: value}) (`sfx.py surge --effects` lists them).
     `tail`: the seconds they may ring on past the layer (1 unless given)."""
@@ -231,7 +291,7 @@ def sound(sid, category, notes, layers, chain=None, **extra):
     seconds = (extra.get('loop') or {}).get('seconds', _project.DEFAULT_LOOP_S) if extra.get('use') == 'loop' else None
     if seconds:                     # a layer lasting the whole loop is a bed: a builder's default envelope would fade it at the join
         layers = [{k: v for k, v in layer.items() if k != 'env'}
-                  if layer.get('start', 0) == 0 and layer['length'] == seconds and isinstance(layer.get('env'), _Default)
+                  if layer.get('start', 0) == 0 and layer.get('length') == seconds and isinstance(layer.get('env'), _Default)
                   else layer for layer in layers]
     out = {'id': sid, 'category': category, 'notes': notes, 'layers': layers}
     if chain:
@@ -242,7 +302,7 @@ def sound(sid, category, notes, layers, chain=None, **extra):
 
 def save(path, title, sounds, **extra):
     """Check the project and write it to `path` (returned). A mistake raises ValueError listing what is wrong and where, and
-    nothing is written. `extra` takes the project's other fields: variants, seed, style, flows, level, notes."""
+    nothing is written. `extra` takes the project's other fields: variants, seed, style, flows, level, notes, voices, dialects."""
     data = {'schema': 'sound-effects/1', 'title': title, 'sounds': sounds, **extra}
     try:
         _project.validate(json.loads(json.dumps(data)))

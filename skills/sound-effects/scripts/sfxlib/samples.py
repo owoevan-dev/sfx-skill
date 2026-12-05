@@ -174,6 +174,19 @@ def _write_index(library, index):
     os.replace(tmp, Path(library) / INDEX)
 
 
+def made(library):
+    """The library folder for an import: one the import makes gets a .gdignore, so that a library kept inside a Godot project is not imported by the
+    editor; a folder that was there is left as it was."""
+    library = Path(library)
+    if not os.path.lexists(library):
+        library.mkdir(parents=True, exist_ok=True)
+        try:
+            _write_new(library / '.gdignore', b'')
+        except FileExistsError:
+            pass                                         # another import made it at the same moment
+    return library
+
+
 @contextlib.contextmanager
 def locked(library):
     """One import at a time per library: an operating-system lock on the file .lock (kept, never removed), which ends
@@ -488,7 +501,7 @@ def add(source, library, licence=None, pack=None, title=None, author=None, page=
         raise SampleError(f'{source.name}: {why}')
     library = Path(library)
     named = _credit_lines(members) if 'attribution' in licences.conditions(licence) and not author else []
-    with locked(library):
+    with locked(made(library)):
         return _add_locked(source, library, members, audio, licence, status, pack, title, author, page, ffmpeg, named)
 
 
@@ -738,9 +751,11 @@ def decode(path, ffmpeg=None):
 
 class Library:
     """The recordings of a library folder, or of several read as one, for sample layers; `ffmpeg` decodes files other
-    than WAV. A pack id may be in only one of the folders."""
+    than WAV. A pack id may be in only one of the folders. `option` is how the command that reads it names a library: render's
+    --samples, as many as it needs, or the samples command's one --library."""
 
-    def __init__(self, folders, ffmpeg=None):
+    def __init__(self, folders, ffmpeg=None, option='--samples'):
+        self.option = option
         given = [folders] if isinstance(folders, (str, os.PathLike)) else list(folders)
         self.folders = list({Path(f).resolve(): Path(f) for f in given}.values())
         self.index = {'packs': {}, 'files': []}
@@ -772,9 +787,9 @@ class Library:
         if pack is None:
             names = ', '.join(sorted(self.index['packs'])) or 'none'
             where = ', '.join(str(f) for f in self.folders)
+            other = 'name that one too with another --samples' if self.option == '--samples' else f'name that one with {self.option}'
             raise SampleError(f"no pack '{library}' in the sample library at {where} (it has: {names}); if it is in "
-                              'another library, name that one too with another --samples; sfx.py samples tells how '
-                              'to fill one')
+                              f'another library, {other}; sfx.py samples tells how to fill one')
         entry = self.files.get((library, file))
         if entry is None:
             names = [f for lib, f in self.files if lib == library and not fsd50k.withdrawn(lib, f)]

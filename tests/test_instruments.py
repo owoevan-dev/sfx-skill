@@ -220,6 +220,10 @@ class TickedBanks:
     def __init__(self, config=None, folder=None):
         pass
 
+    def identity(self, source):
+        """What a rendering is a function of: render asks before it makes its folder, where instruments.Provider finds its bank and FluidSynth."""
+        return {'program': source.get('program', 0), 'notes': source['notes']}
+
     def render(self, source):
         t = np.arange(int(3.2 * RATE)) / RATE
         x = sum(np.sin(2 * np.pi * f * t) for f in (3400, 5200, 7900)) / 3 * np.exp(-5 * t)
@@ -253,6 +257,11 @@ class StrayAttackFlag(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertIn('1.350', found[0]['message'])
         self.assertIn('layer 1', found[0]['message'])
+
+    def test_an_instrument_in_a_voice_sound_is_read_too(self):
+        """Only an instrument's notes are read for stray attacks, so a voice raises none: one under a voice is read as anywhere."""
+        found = self.stray([self.note(start=0.1)], category='voice')
+        self.assertEqual(len(found), 1, found)
 
     def test_a_clean_note_raises_nothing_and_records_nothing(self):
         self.assertEqual(self.stray([self.note(program=12)]), [])

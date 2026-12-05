@@ -11,7 +11,7 @@ import copy
 
 import numpy as np
 
-from . import curves, dsp, recipes, surge, synth
+from . import curves, dsp, recipes, surge, synth, voice
 
 
 def _u(project_seed, sound_id, variant, name):
@@ -73,6 +73,12 @@ def layer_spec(sound, project_seed, variant):
         g = _u(project_seed, sound['id'], variant, f'gain_db:{i}') * gain_amount if gain_amount > 0 else 0.0
         drawn['gain_db'].append(g)
         src = layer.get('source', {})
+        if sound.get('bank') and i == 0:                # a bank's variant says its own syllable, a beat of the voice long
+            bank = sound['bank']
+            items = [{'syllable': bank['syllables'][variant], 'length': 1.0, 'note': bank['notes'][variant]}]
+            src.clear()
+            src.update({'type': 'voice', 'voice': bank['voice'], 'items': items, 'settings': dict(bank['settings'])})
+            layer['length'] = round(voice.lay_out(items, bank['settings'])[1] + voice.RELEASE_S, 6)
         if src.get('type') == 'surge':                  # which performance this is: a named take, or this variant's own
             if 'take' in src:
                 src['slot'] = f"take:{int(src['take'])}"
@@ -119,6 +125,9 @@ def layer_spec(sound, project_seed, variant):
             src['notes'] = [[float(n[0]) * time, n[1], float(n[2]) * time, n[3]] for n in src.get('notes', [])]
         if src.get('type') == 'sample':                   # a recording moves in pitch by resampling
             src['cents'] = float(src.get('cents', 0.0)) + drawn['pitch_cents']
+        if src.get('type') in ('voice', 'babble', 'blips', 'call'):        # a voice moves its pitch and its pace
+            src['cents'] = float(src.get('cents', 0.0)) + drawn['pitch_cents']
+            src['time'] = float(src.get('time', 1.0)) * time
         if src.get('type') == 'surge':                    # a take moves in pitch by resampling; a named take keeps its notes
             src['cents'] = float(src.get('cents', 0.0)) + drawn['pitch_cents']
             if 'take' not in src:

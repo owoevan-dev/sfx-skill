@@ -1,5 +1,6 @@
 """Helpers the commands share: loading a project, printing flags and levels, finding FFmpeg and the sample library."""
 import json
+import sys
 from pathlib import Path
 
 from .. import ffmpeg, mpbridge, project, samples
@@ -65,6 +66,20 @@ def _print_level(folder):
         print('limited: ' + ', '.join(f'{name} {db:.1f} dB' for db, name in rows[:LIMITED_SHOWN]) + more)
         print("  (normal: the set's level rises until its peakiest file reaches the limiter's allowance, level.limit_db, "
               '6 dB by default; a lower allowance keeps more of the peaks and leaves the set a little quieter)')
+
+
+def _configuration(args, label):
+    """(ok, path, where, config): music-production's configuration, given with --config or named by MUSIC_SKILL_CONFIG, which is said on stderr as
+    music-production says it; (True, None, None, None) with neither."""
+    try:
+        path, where = mpbridge.configuration(getattr(args, 'config', None))
+        config = mpbridge.load_config(path) if path is not None else None
+    except mpbridge.MusicSkillError as error:
+        print(f'{label}: {error}')
+        return False, None, None, None
+    if where == mpbridge.CONFIG_ENV:
+        print(f'NOTE: --config {path} (from {mpbridge.CONFIG_ENV})', file=sys.stderr, flush=True)
+    return True, path, where, config
 
 
 def _ffmpeg(args, label):

@@ -968,6 +968,25 @@ class Rendering(unittest.TestCase):
         self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
         self.assertEqual(self.masters('r1'), self.masters('r2'))
 
+    def test_the_command_line_takes_the_configuration_music_skill_config_names(self):
+        """Where --config is left out, render takes the file MUSIC_SKILL_CONFIG names, as music-production's commands do, and says so on stderr."""
+        path = self.game / 'project.json'
+        path.write_text(json.dumps({'schema': 'sound-effects/1', 'title': 'surge test', 'seed': 7, 'sounds': [
+            {'id': 'spell', 'category': 'magic', 'variants': 1, 'layers': [copied()]}]}), encoding='utf-8')
+        config = self.base / 'config.json'
+        config.write_text(json.dumps(self.fake.config), encoding='utf-8')
+        env = dict(helpers.child_env(), SFX_FAKE_SURGE_LOG=str(self.fake.log), MUSIC_SKILL_CONFIG=str(config))
+        command = [sys.executable, str(helpers.SCRIPTS / 'sfx.py'), 'render', str(path), '--no-page', '--music-skill', str(self.fake.skill), '--record-takes']
+        done = subprocess.run([*command, '--output', str(self.game / 'r1')], capture_output=True, text=True, encoding='utf-8', env=env, cwd=self.game)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn('1 recorded', done.stdout)
+        self.assertIn(f'NOTE: --config {config} (from MUSIC_SKILL_CONFIG)', done.stderr)
+        refused = subprocess.run([*command, '--output', str(self.game / 'r2')], capture_output=True, text=True, encoding='utf-8', cwd=self.game,
+                                 env=dict(env, MUSIC_SKILL_CONFIG='config.json'))
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn('absolute path', refused.stdout)
+        self.assertFalse((self.game / 'r2').exists())
+
 
 if __name__ == '__main__':
     unittest.main()

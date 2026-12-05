@@ -82,6 +82,44 @@ class Writing(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout)
         self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['variants'], 2)
 
+    def test_a_voice_of_the_project_says_its_syllables(self):
+        from sfxkit import voice
+        folder = helpers.scratch('sfxkit_voice')
+        layer = voice('mira', ['ma', 'ri', 'o'], start=0.1, notes=[0, 3, -2], gain=-3.0)
+        self.assertEqual(layer, {'source': {'type': 'voice', 'voice': 'mira', 'syllables': ['ma', 'ri', 'o'], 'notes': [0, 3, -2]}, 'start': 0.1,
+                                 'gain_db': -3.0})
+        path = save(folder / 'project.json', 'A game', [sound('hello', 'ui', 'a greeting', [layer])], voices={'mira': {'size': 0.75}})
+        p = project.validate(json.loads(path.read_text(encoding='utf-8')))
+        self.assertIn('settings', p['sounds'][0]['layers'][0]['source'])
+        with self.assertRaises(ValueError) as caught:
+            save(folder / 'other.json', 'A game', [sound('hello', 'ui', 'a greeting', [voice('lena', ['ma'])])], voices={'mira': {}})
+        self.assertIn("'lena' is not a voice of this project", str(caught.exception))
+
+    def test_a_line_of_text_in_a_dialect(self):
+        from sfxkit import babble
+        folder = helpers.scratch('sfxkit_babble')
+        layer = babble('mira', '你好！', emotion='happy', question='fall')
+        self.assertEqual(layer['source'], {'type': 'babble', 'voice': 'mira', 'text': '你好！', 'emotion': 'happy', 'question': 'fall'})
+        self.assertEqual(babble('mira', 'hi')['source'], {'type': 'babble', 'voice': 'mira', 'text': 'hi'})
+        path = save(folder / 'project.json', 'A game', [sound('hello', 'voice', 'a greeting', [layer])], voices={'mira': {'dialect': 'han'}},
+                    dialects={'han': {'consonants': 'soft'}})
+        p = project.validate(json.loads(path.read_text(encoding='utf-8')))
+        self.assertEqual(p['sounds'][0]['layers'][0]['source']['dialect']['name'], 'han')
+
+    def test_blips_a_call_and_a_bank(self):
+        from sfxkit import bank, blips, call
+        folder = helpers.scratch('sfxkit_voice_forms')
+        self.assertEqual(blips('mira', 'Hi!', wave='triangle')['source'], {'type': 'blips', 'voice': 'mira', 'text': 'Hi!', 'wave': 'triangle'})
+        self.assertEqual(blips('mira', 'Hi!', emotion='sad')['source'], {'type': 'blips', 'voice': 'mira', 'text': 'Hi!', 'emotion': 'sad'})
+        self.assertEqual(call('zib', 'hurt')['source'], {'type': 'call', 'voice': 'zib', 'call': 'hurt'})
+        self.assertEqual(bank('mira_bank', 'mira', count=8, emotion='happy')['bank'], {'voice': 'mira', 'count': 8, 'emotion': 'happy'})
+        path = save(folder / 'project.json', 'A game', [sound('line', 'voice', 'blips', [blips('mira', 'Hi!')]),
+                                                       sound('ouch', 'voice', 'a cry', [call('zib', 'hurt')]),
+                                                       bank('mira_bank', 'mira', 'her syllables', count=8)],
+                    voices={'mira': {}, 'zib': {'kind': 'critter'}})
+        p = project.validate(json.loads(path.read_text(encoding='utf-8')))
+        self.assertEqual([s['variants'] for s in p['sounds']], [1, 1, 8])
+
     def test_save_refuses_a_project_with_a_mistake_and_says_where(self):
         folder = helpers.scratch('sfxkit_bad')
         with self.assertRaises(ValueError) as caught:
@@ -131,6 +169,16 @@ class Documented(unittest.TestCase):
         text = (helpers.REPO / 'skills' / 'sound-effects' / 'references' / 'building-blocks.md').read_text(encoding='utf-8')
         for name in sfxkit.__all__:
             self.assertIn(f'`{name}(', text, name)
+
+    def test_the_star_import_the_guide_uses_brings_every_builder(self):
+        """`from sfxkit import *`, as building-blocks.md writes it, brings every builder the module defines, the voices' too."""
+        public = sorted(name for name, value in vars(sfxkit).items()
+                        if callable(value) and not name.startswith('_') and getattr(value, '__module__', '') == 'sfxkit')
+        self.assertEqual(sorted(sfxkit.__all__), public)
+        scope = {}
+        exec('from sfxkit import *', scope)
+        for name in ('voice', 'babble', 'blips', 'call', 'bank'):
+            self.assertIn(name, scope)
 
 
 if __name__ == '__main__':

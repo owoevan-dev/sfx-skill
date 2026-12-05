@@ -1,6 +1,6 @@
 # Third-party notices
 
-Nothing in this list is bundled in the repository, apart from what [Code](#code) and [Brand](#brand) name.
+Nothing in this list is bundled in the repository, apart from what [Code](#code), [Data](#data) and [Brand](#brand) name.
 
 ## Code
 
@@ -8,6 +8,13 @@ A few small helpers (WAV reading, loudness measurement, a tempo map's clock, a S
 [music-production](https://github.com/owoevan-dev/music-skill) skill under its MIT licence:
 [skills/sound-effects/LICENSES/music-production-MIT.txt](skills/sound-effects/LICENSES/music-production-MIT.txt). The files
 that hold them say so.
+
+## Data
+
+`skills/sound-effects/scripts/sfxlib/babble.py` holds, as data, the code points to which the Unicode Character Database (Unicode 15.1,
+`PropList.txt`) gives the Sentence_Terminal property, the marks that end a sentence, and those to which it gives the Indic_Conjunct_Break
+values Linker and Consonant (`DerivedCoreProperties.txt`), which keep a conjunct one character. Copyright © 1991-2026 Unicode, Inc., under the Unicode
+License v3: [skills/sound-effects/LICENSES/Unicode-3.0.txt](skills/sound-effects/LICENSES/Unicode-3.0.txt).
 
 ## Software
 

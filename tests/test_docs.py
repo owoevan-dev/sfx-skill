@@ -95,6 +95,20 @@ class Docs(unittest.TestCase):
             for target in re.findall(r'\]\(([^)#]+\.md)\)', doc.read_text(encoding='utf-8')):
                 self.assertTrue((doc.parent / target).is_file(), f'{doc.name} -> {target}')
 
+    def test_the_setup_looks_for_a_configuration_only_once_a_sound_needs_one(self):
+        """Voices, synthesis, recordings and Surge XT takes already kept beside the project render with no music-production configuration, so
+        a first request for them neither looks in ~/.music-skill/ nor asks; and the privacy notice names where a configuration is looked for."""
+        step = (SKILL / 'SKILL.md').read_text(encoding='utf-8').split('1. **Setup.**', 1)[1].split('2. **Brief', 1)[0]
+        flat = ' '.join(step.split())
+        need = flat.index('needed only once a sound has')
+        self.assertLess(need, flat.index('look in `~/.music-skill/`'))
+        for kind in ('`surge`', '`instrument`', '`surge_fx`', 'a kept take plays without one'):
+            self.assertIn(kind, flat[need:need + 240])
+        privacy = ' '.join((helpers.REPO / 'PRIVACY.md').read_text(encoding='utf-8').split())
+        self.assertIn('MUSIC_SKILL_CONFIG', privacy)
+        self.assertIn('~/.music-skill/', privacy)
+        self.assertIn('no kept take', privacy)
+
     def test_every_command_in_skill_md_exists(self):
         import sfx
         parser = sfx.build_parser()

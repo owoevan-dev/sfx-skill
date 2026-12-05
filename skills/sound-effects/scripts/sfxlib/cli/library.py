@@ -15,7 +15,7 @@ def _samples_map(args):
         return 1
     try:
         pack, _, name = args.map.partition('/')
-        library = samples.Library(_library(args, must_exist=False), ff)
+        library = samples.Library(_library(args, must_exist=False), ff, option='--library')
         _, entry = library.entry(pack, name)
         x, rate = samples.decode(library.path(pack, entry), ff)
     except (samples.SampleError, OSError) as error:
@@ -51,7 +51,7 @@ def _samples_spectrograms(args):
         return 1
     out = Path(args.output or '.')
     try:
-        library = samples.Library(_library(args, must_exist=False), ff)
+        library = samples.Library(_library(args, must_exist=False), ff, option='--library')
         for name in args.spectrogram:
             pack, _, file = name.partition('/')
             _, entry = library.entry(pack, file)
@@ -75,7 +75,7 @@ def _samples_events(args):
         return 1
     try:
         pack, _, name = args.events.partition('/')
-        library = samples.Library(_library(args, must_exist=False), ff)
+        library = samples.Library(_library(args, must_exist=False), ff, option='--library')
         _, entry = library.entry(pack, name)
         x, rate = samples.decode(library.path(pack, entry), ff)
     except (samples.SampleError, OSError) as error:
@@ -113,9 +113,17 @@ def _samples_events(args):
     return 0
 
 
+def _inside(path, folder):
+    """Whether `path` lies inside `folder` (neither need exist yet)."""
+    path, folder = Path(path).resolve(), Path(folder).resolve()
+    return folder in path.parents
+
+
 def cmd_samples(args):
     lib = _library(args, must_exist=False)
     if args.download_fsd50k:
+        if not args.download_only or _inside(args.download_fsd50k, lib):
+            samples.made(lib)              # before the download, which would make it as its own folder's parent and leave out the .gdignore
         from_release = args.source == 'release' or (args.source is None and bool(fsd50k.RELEASE_URL))
         try:
             if from_release:
