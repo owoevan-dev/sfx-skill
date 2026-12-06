@@ -200,7 +200,7 @@ layers, not on a bank; its chain's `room` and `delay` are there.
 The export lists the bank with what a game needs: `"bank": {"voice", "emotion", "count", "dialect", "syllables", "rate", "pitch_hz",
 "pauses_s": {"space", "pause", "end"}}`, `rate` its syllables a second and `pauses_s` the seconds a space, a comma and a sentence's end
 hold. For Godot the export makes the bank's `AudioStreamRandomizer` (`<id>.tres`), which plays a random syllable each time, never the same
-one twice in a row. A node that plays a bank while a `Label` draws its text, one syllable a letter (Godot 4):
+one twice in a row. A node that plays a bank while a `Label` draws its text, one syllable a letter (Godot 4.0 and later):
 
 ```gdscript
 extends Node
@@ -215,6 +215,7 @@ signal syllable_played(index: int)
 
 var _player := AudioStreamPlayer.new()
 var _line := 0                               # the line being said: a new one stops the last
+var _sounding := RegEx.create_from_string("^[\\p{L}\\p{Nd}]$")    # a letter of any script or a decimal digit, by Unicode's categories
 
 func _ready() -> void:
 	_player.stream = bank
@@ -240,19 +241,11 @@ func say(text: String) -> void:
 			await get_tree().create_timer(pauses["pause"]).timeout
 		elif c in ".!?…。！？\u061f\u06d4\u0964\u0965\uff61\uff0e":
 			await get_tree().create_timer(pauses["end"]).timeout
-		elif _sounds(c):
+		elif _sounding.search(c):
 			_player.play()
 			syllable_played.emit(i)
 			await get_tree().create_timer(1.0 / rate).timeout
 		# anything else (a carriage return, an accent or tone mark that combines, quotation marks, brackets, symbols) shows at once, silent
-
-func _sounds(c: String) -> bool:
-	# a letter of any script, or a decimal digit (ASCII, full-width, Arabic-Indic, Devanagari)
-	if c.is_valid_unicode_identifier() and c != "_":
-		return true
-	var u := c.unicode_at(0)
-	return c.is_valid_int() or (u >= 0xFF10 and u <= 0xFF19) or (u >= 0x0660 and u <= 0x0669) or (u >= 0x06F0 and u <= 0x06F9) \
-		or (u >= 0x0966 and u <= 0x096F)
 ```
 
 The same method in C# (Godot 4 .NET, `using System.Text;` for `Rune`), on a node whose `_player` plays the bank's randomizer and whose
@@ -316,14 +309,14 @@ On the audition page a bank's card has a box for any line: it is played as the c
 pace with a space, a pause and a sentence's end silent for their time, and the line is revealed as it goes. What is typed stays in the page:
 it is not kept or put in the feedback.
 
-In all three, a letter of any script or a decimal digit (full-width ones too) plays a syllable; a space, a no-break or ideographic space
-or a new line waits as a space (a Windows line break once), a pause mark and a sentence's end wait their own time, and an accent or tone mark
-that combines with its letter, fractions, quotation marks, brackets, underscores and other symbols show at once and say nothing. Each counts
-a character as Godot's `visible_characters` does, a code point. (The GDScript knows the digits of the scripts it lists; a digit of another
-script shows silent there.) The marks that wait are the commas, semicolons and colons, and the sentence ends, of Latin, Chinese and
-Japanese (their halfwidth and full-width forms too), Arabic and Urdu, and Devanagari writing; babble pauses at every punctuation mark of any
-script, so for a game in another script add its marks to the two strings. A line said while another is under way (the player moves the
-dialogue on) stops the other where it is, its syllable too, and an empty line leaves the text empty.
+In all three, a letter of any script or a decimal digit of any script (full-width ones too), by Unicode's categories, plays a syllable; a
+space, a no-break or ideographic space or a new line waits as a space (a Windows line break once), a pause mark and a sentence's end wait
+their own time, and an accent or tone mark that combines with its letter, fractions, quotation marks, brackets, underscores and other
+symbols show at once and say nothing. Each counts a character as Godot's `visible_characters` does, a code point. The marks that wait are
+the commas, semicolons and colons, and the sentence ends, of Latin, Chinese and Japanese (their halfwidth and full-width forms too), Arabic
+and Urdu, and Devanagari writing; babble pauses at every punctuation mark of any script, so for a game in another script add its marks to
+the two strings. A line said while another is under way (the player moves the dialogue on) stops the other where it is, its syllable too,
+and an empty line leaves the text empty.
 
 What games do about a sound for every letter (practice, not a rule): skip spaces and punctuation, play a syllable every second letter when
 the text runs fast, and vary the pitch a little.
@@ -352,7 +345,7 @@ effects (`surge_fx`), which suit a monster.
 ## How it is made
 
 A pulse of glottal flow each period (opening as half a cosine over 40 % of the period and closing as a quarter of one over 16 %, a
-trigonometric pulse of the kind Rosenberg described, two times and an amplitude as Kreiman et al. 2015 put it; the fractions are this
+trigonometric pulse after Rosenberg's model as Kreiman et al. 2015 describe it, two times and an amplitude; the fractions are this
 skill's choice), its length and height a little uneven
 (jitter and shimmer), with aspiration noise riding on its open phase; through a cascade of resonators, each
 y(n) = A x(n) + B y(n-1) + C y(n-2) with C = -exp(-2 pi BW T), B = 2 exp(-pi BW T) cos(2 pi F T) and A = 1 - B - C (Klatt 1980), whose
@@ -381,7 +374,7 @@ of another category the check may name it (`click`); that is the consonant, not 
 
 - Coupé, C., Oh, Y. M., Dediu, D. and Pellegrino, F. (2019). Different languages, similar encoding efficiency: Comparable information rates across the human communicative niche. *Science Advances* 5(9), eaaw2594.
 - Grawunder, S. and Winter, B. The Frequency Code: (re-)evaluating its use. Conference on phonetic universals, Max Planck Institute for Evolutionary Anthropology, Leipzig (abstract).
-- Hillenbrand, J., Getty, L. A., Clark, M. J. and Wheeler, K. (1995). Acoustic characteristics of American English vowels. *Journal of the Acoustical Society of America* 97(5), 3099-3111.
+- Hillenbrand, J., Getty, L. A., Clark, M. J. and Wheeler, K. (1995). Acoustic characteristics of American English vowels. *Journal of the Acoustical Society of America* 97(5), 3099-3111. The vowel means here are from their data's descriptive statistics (`vowdata.ds`), read from the copy at https://github.com/santiagobarreda/hillenbrand_et_al_1995 (hosted with Jim Hillenbrand's permission).
 - Juslin, P. N., Laukka, P. and Bänziger, T. (2018). The mirror to our soul? Comparisons of spontaneous and posed vocal expression of emotion. *Journal of Nonverbal Behavior* 42(1), 1-40.
 - Kamiloğlu, R. G., Fischer, A. H. and Sauter, D. A. (2020). Good vibrations: A review of vocal expressions of positive emotions. *Psychonomic Bulletin & Review* 27, 237-265.
 - Klatt, D. H. (1980). Software for a cascade/parallel formant synthesizer. *Journal of the Acoustical Society of America* 67(3), 971-995.

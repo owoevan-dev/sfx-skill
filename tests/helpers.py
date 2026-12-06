@@ -4,6 +4,7 @@ Tests write only into work/tests/<run>/..., a new folder per test run; nothing h
 rule: files are deleted only through a clean command, so scratch output is left for the user to clear)."""
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -59,6 +60,20 @@ def godot_or_none():
         return Path(named) if Path(named).is_file() else None
     found = sorted((REPO / 'work' / 'godot' / 'bin').glob('Godot_v4*_console.exe'))
     return found[-1] if found else None
+
+
+def godot_import(godot, folder):
+    """Imports a Godot project's files before a script runs in it: `--import` where the Godot's help lists it, else (an older Godot, such as
+    4.0, has none, and given it runs the project) the editor's first scan, run until the imported files are there."""
+    folder = Path(folder)
+    shown = subprocess.run([str(godot), '--help'], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60, env=child_env())
+    if '--import' in shown.stdout + shown.stderr:
+        subprocess.run([str(godot), '--headless', '--path', str(folder), '--import'], capture_output=True, timeout=300, env=child_env())
+    imported = folder / '.godot' / 'imported'
+    for _ in range(2):
+        if imported.is_dir() and any(imported.iterdir()):
+            return
+        subprocess.run([str(godot), '--headless', '--editor', '--quit', '--path', str(folder)], capture_output=True, timeout=300, env=child_env())
 
 
 def scratch(name):

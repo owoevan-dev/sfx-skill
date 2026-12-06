@@ -16,6 +16,11 @@ that hold them say so.
 values Linker and Consonant (`DerivedCoreProperties.txt`), which keep a conjunct one character. Copyright © 1991-2026 Unicode, Inc., under the Unicode
 License v3: [skills/sound-effects/LICENSES/Unicode-3.0.txt](skills/sound-effects/LICENSES/Unicode-3.0.txt).
 
+`skills/sound-effects/scripts/sfxlib/voice.py` holds, as its vowel targets, mean formants of 45 adult men from the measurements of
+Hillenbrand, Getty, Clark and Wheeler (1995), as the descriptive statistics of their data (`vowdata.ds`) give them. The data were read from
+the copy at https://github.com/santiagobarreda/hillenbrand_et_al_1995, hosted there with Jim Hillenbrand's permission under the MIT licence
+(Copyright (c) 2024 Santiago Barreda); the values and their source are named in `references/voices.md`.
+
 ## Software
 
 | Software | Licence | How it is used |

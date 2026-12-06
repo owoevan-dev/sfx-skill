@@ -107,8 +107,7 @@ class Godot(Base):
             '\tprint("LOOP ", w.loop_mode, " ", w.loop_begin, " ", w.loop_end, " ", w.stereo)\n'
             '\tquit()\n', encoding='utf-8')
         godot = str(godot_or_none())
-        subprocess.run([godot, '--headless', '--path', str(proj), '--import'], capture_output=True, timeout=300,
-                       env=helpers.child_env())
+        helpers.godot_import(godot, proj)
         result = subprocess.run([godot, '--headless', '--path', str(proj), '--script', 'res://check.gd'],
                                 capture_output=True, text=True, timeout=300, env=helpers.child_env())
         lines = [l for l in result.stdout.splitlines() if l.startswith(('TRES', 'LOOP'))]

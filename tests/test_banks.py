@@ -173,7 +173,7 @@ class InAGame(unittest.TestCase):
             '\tprint("EMPTY ", speaker._player.playing)\n'
             '\tquit()\n', encoding='utf-8')
         godot = str(godot_or_none())
-        subprocess.run([godot, '--headless', '--path', str(proj_dir), '--import'], capture_output=True, timeout=300, env=helpers.child_env())
+        helpers.godot_import(godot, proj_dir)
         result = subprocess.run([godot, '--headless', '--path', str(proj_dir), '--script', 'res://check.gd'], capture_output=True, text=True,
                                 timeout=300, env=helpers.child_env())
         lines = {l.split()[0]: l.split()[1:] for l in result.stdout.splitlines()
@@ -225,7 +225,7 @@ class InAGame(unittest.TestCase):
             '\tprint("END ", label.visible_characters, " ", label.get_total_character_count(), " ", label.text.length())\n'
             '\tquit()\n', encoding='utf-8')
         godot = str(godot_or_none())
-        subprocess.run([godot, '--headless', '--path', str(proj_dir), '--import'], capture_output=True, timeout=300, env=helpers.child_env())
+        helpers.godot_import(godot, proj_dir)
         result = subprocess.run([godot, '--headless', '--path', str(proj_dir), '--script', 'res://check.gd'], capture_output=True, text=True,
                                 timeout=300, env=helpers.child_env())
         table = json.loads((self.folder / 'godot' / 'sfx' / 'greeting_01.wav.timing.json').read_text(encoding='utf-8'))['graphemes']
@@ -283,6 +283,18 @@ console.log(JSON.stringify({ played: started.length, last: shown[shown.length - 
                        'int mine = ++_line;', 'if (mine != _line) return;', '_player.Stop();'):    # a new line stops the one being said
             self.assertIn(needed, code)
         self.assertNotIn('text[i]', code)
+
+    def test_the_guides_gdscript_keeps_to_godot_4_0(self):
+        """The guide's GDScript says Godot 4.0 and later: it calls nothing Godot added since, such as String's is_valid_unicode_identifier and
+        is_valid_ascii_identifier (4.4), which a Godot 4.3 refuses to parse, so that the node is never made. (The Godot tests run the code on
+        the Godot SFX_TEST_GODOT names: here 4.0, 4.3 and 4.7.)"""
+        guide = (helpers.REPO / 'skills' / 'sound-effects' / 'references' / 'voices.md').read_text(encoding='utf-8')
+        scripts = re.findall(r'```gdscript\n(.*?)```', guide, re.S)
+        self.assertEqual(len(scripts), 2)
+        for script in scripts:
+            for later in ('is_valid_unicode_identifier', 'is_valid_ascii_identifier'):
+                self.assertNotIn(later, script)
+        self.assertIn('Godot 4.0 and later', guide)
 
     @unittest.skipUnless(shutil.which('node'), 'no Node')
     def test_every_player_waits_at_the_same_marks(self):
