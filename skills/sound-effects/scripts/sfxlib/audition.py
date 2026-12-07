@@ -290,7 +290,7 @@ async function ensureAudio() {
 // A line's text, revealed as it is heard. A table is [[grapheme, start, end], ...] in frames at 48 kHz, in the text's order.
 function revealCount(table, frame) {
   let k = 0;
-  while (k < table.length && table[k][1] <= frame) k++;
+  while (k < table.length && table[k][1] <= frame + 1e-6) k++;          // due on its frame, though seconds x 48000 come a hair under
   return k;
 }
 const shownLines = Object.create(null);          // for each sound, what its box shows now, so that a card built again shows it too

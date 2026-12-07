@@ -1,6 +1,7 @@
 """The voice source (voice.py): the tract's resonances against their targets, a voiced vowel's formants, the pitch line, no clicks where vowels
 join, the speed, the same bytes from the same seed, the project format, the variants and the key of an effect take."""
 import json
+import re
 import time
 import unittest
 from unittest import mock
@@ -8,7 +9,7 @@ from unittest import mock
 import numpy as np
 
 import helpers
-from sfxlib import artifacts, project, render, surgefx, synth, variants, voice
+from sfxlib import artifacts, babble, export, project, render, surgefx, synth, variants, voice
 
 RATE = 48000
 SIZES = (0.4, 0.7, 1.0, 1.5, 2.0)
@@ -243,7 +244,7 @@ class TheSourceAndTheNoise(unittest.TestCase):
             return 20 * np.log10(at(60) / at(120))
         self.assertGreater(subharmonic_db(0.95), subharmonic_db(0.0) + 10)
         def periodicity(kind):
-            x = voice.render({'syllables': ['sa', 'ka', 'mi', 'no']}, voice.settings({'kind': kind}), 1)
+            x = voice.render({'syllables': ['sa', 'ka', 'mi', 'no']}, voice.settings({'kind': kind, 'range': 0}), 1)     # a level line
             seg = x[len(x) // 3:len(x) // 3 + 4800]
             r = np.correlate(seg, seg, 'full')[len(seg) - 1:]
             return float(np.sqrt(np.mean(x ** 2))), float(np.max(r[int(RATE / 500):int(RATE / 60)]) / r[0])
@@ -381,7 +382,7 @@ class NoClicksWhereVowelsJoin(unittest.TestCase):
 
 class Speed(unittest.TestCase):
     def test_a_minute_of_voice_renders_in_under_ten_seconds(self):
-        v = voice.settings({'kind': 'human'})
+        v = voice.settings({'kind': 'human', 'rate': 6})              # the line below lasts a minute at this pace
         line = ['ma', 'ri', 'o', 'ta', 'ki', ',', 'su', 'na', 'pe', 'lo', 'shi', 'de', 'ga', 'bu', 'fa', 'ze', 'wo', 'ya', 'he', 'vi', '.'] * 20
         started = time.time()
         x = voice.render({'syllables': line}, v, 2)
@@ -444,7 +445,204 @@ def problems(*a, **k):
     return ''
 
 
+class TheDefaults(unittest.TestCase):
+    def test_each_kind_left_to_its_defaults_is_a_stylized_character(self):
+        """A voice given only its kind is a game character, not an adult man reading aloud: quicker than reading aloud, a livelier pitch
+        line, a lighter default person, less breath (references/voices.md); the pitch formula is unchanged."""
+        want = {'human': (0.8, 9.0, 7.0, 0.05, 0.0), 'critter': (0.5, 10.0, 8.0, 0.1, 0.0), 'robot': (1.0, 8.0, 0.0, 0.0, 0.0),
+                'whisper': (1.0, 7.0, 3.0, 1.0, 0.0)}
+        for kind, values in want.items():
+            s = voice.settings({'kind': kind})
+            self.assertEqual((s['size'], s['rate'], s['range'], s['breath'], s['rough']), values, kind)
+        self.assertAlmostEqual(voice.settings({})['pitch'], 130 / 0.8 ** 2)
+        self.assertEqual(voice.settings({})['kind'], 'human')
+        self.assertEqual(voice.settings({'kind': 'robot', 'size': 0.5})['pitch'], 120)
+        explicit = {'kind': 'human', 'size': 1.0, 'pitch': 130, 'range': 4, 'rate': 6, 'breath': 0.1, 'rough': 0}
+        self.assertEqual({k: voice.settings(explicit)[k] for k in explicit if k != 'kind'},
+                         {k: float(v) for k, v in explicit.items() if k != 'kind'})            # fields written keep their values
+
+
+GUIDE = helpers.REPO / 'skills' / 'sound-effects' / 'references' / 'voices.md'
+EXAMPLE = helpers.EXAMPLES / 'wayside-inn-voices.json'
+BILABIAL = {'m', 'p', 'b', 'w'}                 # the consonants of the lips in the engine's set ([w] among them, as Kumagai 2020 counts it)
+VOICED_OBSTRUENTS = {'b', 'd', 'g', 'v', 'z'}   # the voiced stops and fricatives of the engine's set
+
+
+def guide_roles():
+    """The guide's starting points for roles: the one JSON block of references/voices.md whose voices name a sprite and a machine."""
+    blocks = [b for b in re.findall(r'```json\n(.*?)```', GUIDE.read_text(encoding='utf-8'), re.S) if '"sprite"' in b and '"machine"' in b]
+    assert len(blocks) == 1, f'{len(blocks)} blocks of roles in the guide'
+    return json.loads(blocks[0])
+
+
+class TheRolesOfTheGuide(unittest.TestCase):
+    """The guide's six starting points (references/voices.md): a check of its own rows, not of any cast an agent makes."""
+
+    def test_six_roles_each_of_its_kind(self):
+        roles = guide_roles()
+        self.assertEqual(sorted(roles['voices']), ['brute', 'elder', 'ghost', 'hero', 'machine', 'sprite'])
+        kinds = {name: voice.settings(v)['kind'] for name, v in roles['voices'].items()}
+        self.assertEqual(kinds, {'sprite': 'critter', 'hero': 'human', 'elder': 'human', 'brute': 'human', 'ghost': 'whisper',
+                                 'machine': 'robot'})
+
+    def test_the_hero_is_the_defaults_written_out(self):
+        hero, plain = voice.settings(guide_roles()['voices']['hero']), voice.settings({})
+        self.assertEqual(hero, plain)
+        self.assertNotIn('dialect', guide_roles()['voices']['hero'])                             # it speaks the default dialect
+
+    def test_the_brute_is_bigger_and_lower_than_the_hero_and_the_hero_than_the_sprite(self):
+        s = {name: voice.settings(v) for name, v in guide_roles()['voices'].items()}
+        self.assertGreater(s['brute']['size'], s['hero']['size'])
+        self.assertGreater(s['hero']['size'], s['sprite']['size'])
+        self.assertLess(s['brute']['pitch'], s['hero']['pitch'])
+        self.assertLess(s['hero']['pitch'], s['sprite']['pitch'])
+
+    def test_the_sprite_speaks_with_its_lips_and_the_brute_with_voiced_obstruents(self):
+        roles = guide_roles()
+        said = lambda name: babble.dialect_syllables(roles['dialects'][roles['voices'][name]['dialect']], roles['voices'][name]['dialect'])
+        self.assertTrue(said('sprite') and all(voice.parse(s)[0] in BILABIAL for s in said('sprite')), said('sprite'))
+        self.assertTrue(said('brute') and all(voice.parse(s)[0] in VOICED_OBSTRUENTS for s in said('brute')), said('brute'))
+
+    def test_every_role_validates_and_renders_with_no_flags(self):
+        roles = guide_roles()
+        sounds = []
+        for name in roles['voices']:
+            sounds.append({'id': f'{name}_line', 'category': 'voice', 'layers': [{'source': {
+                'type': 'babble', 'voice': name, 'text': 'Hello there! Where are you going? \u4f60\u597d\u3002'}}]})
+            sounds.append({'id': f'{name}_bank', 'category': 'voice', 'bank': {'voice': name}})
+        p = project.validate({'schema': 'sound-effects/1', 'title': 'roles', 'seed': 3, 'variants': 2, **roles, 'sounds': sounds})
+        folder = helpers.scratch('guide_roles')
+        render.render(p, folder / 'r', page=False)
+        flags = json.loads((folder / 'r' / 'check.json').read_text(encoding='utf-8'))['flags']
+        self.assertEqual(flags, [], json.dumps(flags, indent=1))
+
+
+class TheExample(unittest.TestCase):
+    """examples/wayside-inn-voices.json: an innkeeper and a guard from the guide's roles, a sprite and a wolf."""
+
+    def test_the_guide_names_it(self):
+        self.assertIn(f'examples/{EXAMPLE.name}', GUIDE.read_text(encoding='utf-8'))
+
+    def test_its_innkeeper_and_guard_come_from_the_guides_roles(self):
+        """The innkeeper starts from the hero (a person of the hero's size and pace, in the default dialect) and the guard from the brute (the
+        brute's size, range, pace and roughness, its consonants and vowels), bigger and lower than the innkeeper."""
+        example, roles = json.loads(EXAMPLE.read_text(encoding='utf-8')), guide_roles()
+        hero, brute = roles['voices']['hero'], roles['voices']['brute']
+        hanna, brann = example['voices']['hanna'], example['voices']['brann']
+        self.assertEqual((hanna['kind'], hanna['size'], hanna['rate']), (hero['kind'], hero['size'], hero['rate']))
+        self.assertNotIn('dialect', hanna)
+        same = ('kind', 'size', 'range', 'rate', 'rough')
+        self.assertEqual([brann.get(k) for k in same], [brute.get(k) for k in same])
+        gruff, brutish = example['dialects'][brann['dialect']], roles['dialects'][brute['dialect']]
+        self.assertEqual((gruff['consonants'], gruff['vowels']), (brutish['consonants'], brutish['vowels']))
+        s = {name: voice.settings(v) for name, v in example['voices'].items()}
+        self.assertGreater(s['brann']['size'], s['hanna']['size'])
+        self.assertLess(s['brann']['pitch'], s['hanna']['pitch'])
+
+    def test_each_characters_sounds_are_in_its_own_voice(self):
+        """A sound named for a character speaks in that character's voice (a line copied from one character to another keeps its name)."""
+        for sound in json.loads(EXAMPLE.read_text(encoding='utf-8'))['sounds']:
+            spoken = [sound['bank']['voice']] if 'bank' in sound else [layer['source']['voice'] for layer in sound['layers']]
+            self.assertEqual(spoken, [sound['id'].split('_')[0]] * len(spoken), sound['id'])
+
+    def test_the_sprite_and_the_wolf_write_every_field_their_sound_takes(self):
+        """Pip and the wolf are synthesized as they were made whatever the defaults: each writes every field a kind has a default for (but
+        `rough`, 0 for every kind). The set's level step still moves them with the rest."""
+        voices = json.loads(EXAMPLE.read_text(encoding='utf-8'))['voices']
+        for name in ('pip', 'wolf'):
+            self.assertLessEqual({'kind', 'size', 'pitch', 'range', 'rate', 'breath'}, set(voices[name]), name)
+
+    def test_it_renders_with_no_flags_and_exports_for_godot(self):
+        folder = helpers.scratch('wayside_example')
+        render.render(project.load(EXAMPLE), folder / 'r', page=False)
+        flags = json.loads((folder / 'r' / 'check.json').read_text(encoding='utf-8'))['flags']
+        self.assertEqual(flags, [], json.dumps(flags, indent=1))
+        export.export(folder / 'r', folder / 'godot', target='godot')
+        self.assertTrue((folder / 'godot' / 'sfx' / 'hanna_bank.tres').is_file())
+        for line in ('hanna_welcome', 'brann_halt', 'pip_note'):
+            self.assertTrue((folder / 'godot' / 'sfx' / f'{line}_01.wav.timing.json').is_file(), line)
+
+
+def problems_of(data):
+    try:
+        project.validate(data)
+    except project.ProjectError as error:
+        return error.errors
+    return []
+
+
 class TheProjectFormat(unittest.TestCase):
+    def test_a_line_that_ends_at_thirty_seconds_exactly_is_allowed(self):
+        """A line is held to 30 s in the frames synthesis counts, its start and its length each rounded to a frame in its longest variant:
+        blips that render exactly 30 s are allowed, though their seconds summed in floating point, or rounded to the microsecond, come to a
+        hair over, and one letter more is refused; blips a frame over are refused, though their seconds summed come to 30 s. A robot's 599
+        letters from 0.03 s; a voice given only its name; a variant stretched by a tenth; and the first renders."""
+        def line(letters, kind, start, stretch=0):
+            sound = {'id': 'beeps', 'category': 'voice', 'layers': [{'source': {'type': 'blips', 'voice': 'unit', 'text': 'a' * letters},
+                                                                    'start': start}]}
+            if stretch:
+                sound.update(variants=2, vary={'time_pct': stretch})
+            return {'schema': 'sound-effects/1', 'title': 'thirty', 'seed': 1, 'variants': 1, 'voices': {'unit': kind}, 'sounds': [sound]}
+        for kind, letters, start, stretch in (({'kind': 'robot'}, 599, 0.03, 0), ({}, 672, 5440 / 48000, 0), ({}, 670, 0.202237, 0),
+                                              ({}, 600, 0.58607, 10)):
+            p = project.validate(line(letters, kind, start, stretch))
+            layer, most = p['sounds'][0]['layers'][0], 1 + stretch / 100
+            self.assertEqual(round(layer['start'] * most * 48000) + round(layer['length'] * most * 48000), 1440000, (letters, start))
+            with self.assertRaises(project.ProjectError):
+                project.validate(line(letters + 1, kind, start, stretch))
+        for letters, start, stretch in ((671, 0.157783, 0), (601, 0.54162, 10)):                    # a frame over: 1,440,001
+            with self.assertRaises(project.ProjectError):
+                project.validate(line(letters, {}, start, stretch))
+        def said(start):                                     # a found length, rounded to the microsecond, counted as it renders
+            return {'schema': 'sound-effects/1', 'title': 'thirty', 'seed': 1, 'voices': {'unit': {}},
+                    'sounds': [{'id': 'keep', 'category': 'voice', 'layers': [{'source': {
+                        'type': 'babble', 'voice': 'unit', 'text': 'Keep going.', 'emotion': 'happy'}, 'start': start}]}]}
+        layer = project.validate(said(29.1731))['sounds'][0]['layers'][0]
+        self.assertEqual(round(layer['start'] * 48000) + round(layer['length'] * 48000), 1440000)
+        with self.assertRaises(project.ProjectError):
+            project.validate(said(29.1732))
+        folder = helpers.scratch('thirty_seconds')
+        render.render(project.validate(line(672, {}, 5440 / 48000)), folder / 'r', page=False)
+        resolved = json.loads((folder / 'r' / 'resolved.json').read_text(encoding='utf-8'))
+        self.assertTrue(resolved['sounds'][0]['variants'])
+
+    def test_a_given_length_is_held_against_the_line_in_frames(self):
+        """A length given is too short only when it renders fewer frames than the length found for the line would: one blip of a voice given
+        only its name lasts 3093 frames, so 3093 / 48000 s is enough and 3092 / 48000 s is not, and a found length written back (rounded to
+        the microsecond, it may render a frame under the line) is enough. One of the line's frames but a hair short is taken as the found
+        length, since a variant stretched by half could otherwise cut a frame or two of what a ringing filter still sounds there. A length
+        too large to count in frames is reported, not raised."""
+        def blip(length):
+            return {'schema': 'sound-effects/1', 'title': 'given', 'seed': 1, 'voices': {'unit': {}},
+                    'sounds': [{'id': 'b', 'category': 'voice', 'layers': [{'source': {'type': 'blips', 'voice': 'unit', 'text': 'a'}, 'length': length}]}]}
+        self.assertEqual(project.validate(blip(3093 / 48000))['sounds'][0]['layers'][0]['length'], 0.064444)   # taken as the line's own
+        for wrong in (3092 / 48000, 1e308):
+            with self.assertRaises(project.ProjectError):
+                project.validate(blip(wrong))
+        found = {'schema': 'sound-effects/1', 'title': 'found', 'seed': 1, 'voices': {'unit': {}}, 'sounds': [{'id': 'keep', 'category': 'voice',
+                 'layers': [{'source': {'type': 'babble', 'voice': 'unit', 'text': 'Keep going.', 'emotion': 'happy'}}]}]}
+        length = project.validate(found)['sounds'][0]['layers'][0]['length']
+        found['sounds'][0]['layers'][0]['length'] = length
+        project.validate(found)                                                                   # 0.826906 s: 39,691 frames of 39,692
+        over = {'schema': 'sound-effects/1', 'title': 'over', 'seed': 1, 'voices': {'unit': {'rate': 3.355025}}, 'sounds': [{'id': 'x',
+                'category': 'voice', 'layers': [{'source': {'type': 'voice', 'voice': 'unit', 'syllables': ['ma'] * 100}}]}]}
+        length = project.validate(over)['sounds'][0]['layers'][0]['length']                      # 30.0000017 s: 1,440,000 frames
+        self.assertEqual(length, 30.0)                                                            # found within 30 s, so it can be written
+        over['sounds'][0]['layers'][0]['length'] = length
+        project.validate(over)
+        over['sounds'][0]['layers'][0].update(surge_fx={'effects': [{'type': 'ring_modulator'}]})
+        del over['sounds'][0]['layers'][0]['length']
+        self.assertIn('go through effects', '\n'.join(problems_of(over)))                         # and its effects' tail counted
+        held = {'schema': 'sound-effects/1', 'title': 'held', 'seed': 46, 'voices': {'unit': {'rate': 8.5}}, 'sounds': [{'id': 'line',
+                'category': 'voice', 'variants': 3, 'vary': {'time_pct': 50}, 'layers': [{'source': {'type': 'blips', 'voice': 'unit', 'text': 'hey'},
+                'length': 0.16116, 'filter': {'type': 'lowpass', 'cutoff': 60, 'q': 8}, 'env': [[0, 1, 'hold'], [0.16117, 0]]}]}]}
+        self.assertEqual(project.validate(held)['sounds'][0]['layers'][0]['length'], 0.161176)       # so no stretched variant cuts it
+        rung = blip(1e308)                                                                        # with effects, whose check counts frames
+        rung['sounds'][0]['layers'][0].update(source={'type': 'voice', 'voice': 'unit', 'syllables': ['ma']},
+                                              surge_fx={'effects': [{'type': 'ring_modulator'}]})
+        with self.assertRaises(project.ProjectError):
+            project.validate(rung)
+
     def test_a_voice_layer_gets_its_settings_and_its_length(self):
         p = proj([line()])
         src = p['sounds'][0]['layers'][0]['source']

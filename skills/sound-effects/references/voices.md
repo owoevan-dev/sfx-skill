@@ -2,19 +2,25 @@
 
 A project's voices speak made-up syllables, the "talking" of characters in games that show their words as text: a `voice` layer says
 syllables you write, a `babble` layer a line of text in any language, a `blips` layer the same line as a tone a character, a `bank` gives a
-game syllables to play while any text appears, and a `call` is a creature's grunt or cry. Read this before writing one. Nothing here makes intelligible speech, sings, or imitates a person or a game's own voice.
+game syllables to play while any text appears, and a `call` is a creature's grunt or cry. Read this before writing one.
+
+**The first rule: every voice is a character's, stylized on purpose.** Small or big, cute, gruff, eerie or mechanical, a voice here is made
+for a game's character and never imitates a real person or a game's own voice; nothing here makes intelligible speech or sings. A voice
+left to its defaults is already such a character, and the [roles](#starting-points-for-roles) are starting points for others: copy the
+nearest and change it for the character.
 
 ## Contents
 
 1. [A voice](#a-voice)
-2. [A voice layer](#a-voice-layer)
-3. [A line of text (`babble`)](#a-line-of-text-babble)
-4. [Blips (`blips`)](#blips-blips)
-5. [A bank of syllables (`bank`)](#a-bank-of-syllables-bank)
-6. [Creature calls (`call`)](#creature-calls-call)
-7. [How it is made](#how-it-is-made)
-8. [Reading what you made](#reading-what-you-made)
-9. [Sources](#sources)
+2. [Starting points for roles](#starting-points-for-roles)
+3. [A voice layer](#a-voice-layer)
+4. [A line of text (`babble`)](#a-line-of-text-babble)
+5. [Blips (`blips`)](#blips-blips)
+6. [A bank of syllables (`bank`)](#a-bank-of-syllables-bank)
+7. [Creature calls (`call`)](#creature-calls-call)
+8. [How it is made](#how-it-is-made)
+9. [Reading what you made](#reading-what-you-made)
+10. [Sources](#sources)
 
 ## A voice
 
@@ -22,9 +28,9 @@ Name voices once, under the project's `voices`, and give each to the layers that
 
 ```json
 "voices": {
-  "mira":  {"kind": "human", "size": 0.75, "pitch": 290, "range": 5, "rate": 7, "breath": 0.2},
-  "brute": {"kind": "human", "size": 1.35, "pitch": 85, "range": 3, "rate": 4.5, "rough": 0.6},
-  "zib":   {"kind": "critter", "size": 0.4, "pitch": 620, "rate": 9},
+  "mira":  {"kind": "human", "size": 0.75, "pitch": 290, "range": 8, "rate": 9.5, "breath": 0.2},
+  "ogre":  {"kind": "human", "size": 1.5, "pitch": 80, "range": 4, "rate": 6.5, "rough": 0.6},
+  "zib":   {"kind": "critter", "size": 0.4, "pitch": 620, "rate": 11},
   "unit7": {"kind": "robot", "pitch": 140, "range": 0}
 }
 ```
@@ -32,18 +38,57 @@ Name voices once, under the project's `voices`, and give each to the layers that
 | Field | Default (`human`, `critter`, `robot`, `whisper`) | What it does |
 |---|---|---|
 | `kind` | `human` | `human`: voiced vowels and consonants. `critter`: the same, smaller and quicker by default. `robot`: a buzz instead of the glottal pulse, the pitch stepping from syllable to syllable and the resonances changing in short steps. `whisper`: breath alone through the tract, no pitch |
-| `size` | 1, 0.5, 1, 1 | the vocal tract's length against an adult man's (about 17 cm). Every resonance and its width is divided by it, as when a voice is scaled to another speaker's size (Smith and Patterson 2005): 0.75 is about a child's, 0.85 a woman's, 0.3 to 0.6 a small creature's, 1.3 to 2 a giant's. A tract longer than an adult's gets more resonances below the same top frequency |
-| `pitch` | by kind and size | the middle of the voice in Hz (40 to 1500). Without it: 130 Hz divided by size squared, within 50 to 1200 (a robot 120). Adult men speak near 130 Hz, women near 220 and children near 240 (Hillenbrand et al. 1995) |
-| `range` | 4, 7, 0, 3 | semitones (0 to 24) the pitch moves within a line |
-| `rate` | 6, 8, 6, 5 | syllables a second (1 to 15). People reading aloud average about 6.6, from about 4.3 to 9.1 across speakers; languages whose syllables carry more are spoken slower (Coupé et al. 2019) |
-| `breath` | 0.1, 0.15, 0, 1 | aspiration noise beside the voicing (0 to 1): a breathy voice above 0.3 |
+| `size` | 0.8, 0.5, 1, 1 | the vocal tract's length against an adult man's (about 17 cm), chosen for the character. Every resonance and its width is divided by it, as when a voice is scaled to another speaker's size (Smith and Patterson 2005). What the numbers mean: 1 is that man's, about 0.85 a woman's and 0.75 a child's, 0.3 to 0.6 a small creature's, 1.3 to 2 a giant's. A tract longer than an adult's gets more resonances below the same top frequency |
+| `pitch` | by kind and size | the middle of the voice in Hz (40 to 1500). Without it: 130 Hz divided by size squared, within 50 to 1200 (about 203 Hz at a person's default size; a robot 120). For reference, adult men speak near 130 Hz, women near 220 and children near 240 (Hillenbrand et al. 1995) |
+| `range` | 7, 8, 0, 3 | semitones (0 to 24) the pitch moves within a line |
+| `rate` | 9, 10, 8, 7 | syllables a second (1 to 15). For reference only: people reading aloud average about 6.6 syllables a second, from about 4.3 to 9.1 across speakers (Coupé et al. 2019), and adults read text shown whole at about 18 letters a second (Brysbaert 2019; text shown piece by piece, as a dialogue box shows it, was not in that review). At 9, babble shows about 12 letters a second of short words, with their spaces and marks, and about 20 of long ones |
+| `breath` | 0.05, 0.1, 0, 1 | aspiration noise beside the voicing (0 to 1): a breathy voice above 0.3 |
 | `rough` | 0 | 0 to 1: more jitter of each period's length and shimmer of its height; above 0.5 every other period lower, a subharmonic an octave down (a growl) |
+
+A field a voice leaves out takes its kind's default. The defaults are this skill's choice for a game's characters, not measures of real
+speakers: a light person-like voice, quicker than people speak (games' voices run with their text), with a lively pitch line.
 
 What reads as size: the tract's length first, then the pitch, which adds to it most for a large voice. In Smith and Patterson's tests a long
 tract with a low pitch was heard as a tall speaker and a short one with a high pitch as a small one, and an unusual pairing (a low pitch
 with a short tract) was still heard consistently, as a small man. Across many species a low, rough call goes with a large animal and a
 threat, a high, tonal one with a small one and appeasement (Morton 1977; Ohala's "frequency code", 1984 and 1996); how far that reaches
 into human speech is debated (Grawunder and Winter), so take it as a starting point for a character, not a rule.
+
+## Starting points for roles
+
+Six starting points, each a voice and, where it has its own, a dialect: copy the nearest, rename it and change it for the character.
+
+```json
+{
+  "dialects": {
+    "sprite_talk": {"consonants": ["m", "p", "b", "w"], "vowels": "aei", "syllables": 12},
+    "brute_talk": {"consonants": ["b", "d", "g", "z", "v"], "vowels": "aou", "syllables": 12},
+    "machine_talk": {"consonants": ["p", "t", "k", "b", "d", "g"], "vowels": "aeiou", "syllables": 12}
+  },
+  "voices": {
+    "sprite": {"kind": "critter", "size": 0.45, "pitch": 560, "range": 8, "rate": 10, "dialect": "sprite_talk"},
+    "hero": {"kind": "human", "size": 0.8, "range": 7, "rate": 9, "breath": 0.05},
+    "elder": {"kind": "human", "size": 0.9, "pitch": 150, "range": 5, "rate": 6.5, "breath": 0.3, "rough": 0.2},
+    "brute": {"kind": "human", "size": 1.4, "pitch": 95, "range": 4, "rate": 7, "rough": 0.4, "dialect": "brute_talk"},
+    "ghost": {"kind": "whisper", "size": 1.1, "rate": 5.5},
+    "machine": {"kind": "robot", "size": 0.9, "pitch": 150, "rate": 8, "dialect": "machine_talk"}
+  }
+}
+```
+
+| Role | What makes it | Why |
+|---|---|---|
+| `sprite` | small, high and quick; only the consonants of the lips, `m p b w`, with `a e i` | small and high for a small, friendly creature (the frequency code above); made-up names with consonants of the lips, read, were chosen as softer, and by Japanese speakers as cuter (Kumagai 2020) |
+| `hero` | the defaults written out: a light person-like voice in the default dialect | this skill's choice |
+| `elder` | slower and breathier, a little rough | this skill's choice |
+| `brute` | big, low, rough and slower; the voiced stops and fricatives, `b d g z v`, with `a o u` | big and low for a large, threatening character (the frequency code); voiced stops and fricatives go with larger, heavier, stronger characters in the names of a game's creatures (Kawahara, Noto and Kumagai 2018) |
+| `ghost` | a whisper, slow | this skill's choice |
+| `machine` | a robot's level buzz, stops only | this skill's choice |
+
+The vowels, the paces and every amount are this skill's choice. The sources studied names, not speech: made-up names shown in writing
+and judged by speakers of Japanese and English (Kumagai), and a game's existing creature names set beside the creatures' sizes (Kawahara,
+Noto and Kumagai). Their sounds in made-up speech are this skill's analogy, and they tie sounds to size and softness, not a cast to an order.
+`examples/wayside-inn-voices.json` makes an innkeeper and a guard from the hero and the brute, beside a sprite and a wolf.
 
 ## A voice layer
 
@@ -87,7 +132,11 @@ Each syllable unit is said as one of its dialect's syllables, drawn by a hash of
 same in one dialect (in any case: `Hello` and `hello` alike), a doubled character (`哈哈`, `666`) repeats its syllable, and a changed character
 changes only its own. A dialect is a set of consonant-vowel syllables (`soft` consonants `m n l r w y` sound gentle, `hard` ones, the stops
 and fricatives, harsh); voices of one people can share one, so that they seem to speak the same language. Without one, a voice speaks the
-default dialect.
+project's dialect named `default`, if it has one, or else the default dialect, `{"consonants": "soft", "vowels": "aeiou", "syllables": 12}`,
+soft and small by this skill's design: its consonants are sonorants, a feature Kumagai (2022) found in made-up names that Japanese speakers,
+reading them, judged cute (the `soft` set itself is this skill's grouping), and a small set keeps a voice's lines alike. A dialect's `syllables` is the most it holds: it holds what its consonants and vowels make, if that is
+fewer (the six soft consonants with five vowels make 30). A field a named dialect leaves out takes the default's (`{"syllables": 24}` is
+24 soft syllables): write `"consonants": "all"` for every consonant, or `"hard"` for the stops and fricatives alone.
 
 The line's prosody, this skill's choice: each syllable lasts 1 / `rate`, a little longer or shorter by a draw from its text, longer before a
 phrase's end; the pitch falls slowly over each phrase and steps within the voice's `range`; a statement's last syllable falls and a
@@ -186,11 +235,11 @@ a character, spaces and punctuation silent, a small variation in pitch.
 ## A bank of syllables (`bank`)
 
 ```json
-{"id": "mira_bank", "category": "voice", "bank": {"voice": "mira", "emotion": "happy", "count": 24}}
+{"id": "mira_bank", "category": "voice", "bank": {"voice": "mira", "emotion": "happy", "count": 12}}
 ```
 
-A sound that is a bank instead of layers: `count` (at most 64; every syllable of the voice's dialect unless given) syllables of the
-voice's dialect, one a variant, each a beat of the voice's `rate` and a short release after it (so syllables a beat apart overlap by the
+A sound that is a bank instead of layers: `count` (at most 64; every syllable of the voice's dialect unless given, and a larger count
+goes round the dialect again) syllables of the voice's dialect, one a variant, each a beat of the voice's `rate` and a short release after it (so syllables a beat apart overlap by the
 release; the players below let a few sound at once), at its pitch moved by `emotion` and a step drawn from the syllable. A game plays one while each letter of any text appears, so a bank serves lines nobody rendered. Its variants are its syllables
 (give `count`, not `variants`); `vary`, `chain` and `trim_db` work as for any sound (its emotion's trim is the default), and it is never
 looped. In `match` mode the level step brings every syllable to the set's level; in `peak` mode a bank's syllables are first matched in
@@ -198,19 +247,21 @@ loudness among themselves and then take one gain together, so that one after ano
 layers, not on a bank; its chain's `room` and `delay` are there.
 
 The export lists the bank with what a game needs: `"bank": {"voice", "emotion", "count", "dialect", "syllables", "rate", "pitch_hz",
-"pauses_s": {"space", "pause", "end"}}`, `rate` its syllables a second and `pauses_s` the seconds a space, a comma and a sentence's end
-hold. For Godot the export makes the bank's `AudioStreamRandomizer` (`<id>.tres`), which plays a random syllable each time, never the same
-one twice in a row. A node that plays a bank while a `Label` draws its text, one syllable a letter (Godot 4.0 and later):
+"pauses_s": {"space", "pause", "end"}}`, `syllables` the bank's own, one a variant in order (a count larger than its dialect repeats them), `rate` its syllables a
+second and `pauses_s` the seconds a space, a comma and a sentence's end hold. For Godot the export makes the bank's `AudioStreamRandomizer` (`<id>.tres`), which plays a random variant each time, never the same
+one twice in a row when it has two or more (a bank that goes round its dialect again holds a syllable in two variants, so a syllable may
+follow itself). A node that plays a bank while a `Label` draws its text, one syllable a letter (Godot 4.0 and later):
 
 ```gdscript
 extends Node
-# Plays a voice bank one syllable a letter while a Label draws its text.
+# Plays a voice bank one syllable a letter while a Label draws its text. Set rate and pauses from the export's manifest; the defaults
+# are a neutral bank's of a voice given only its name.
 
 signal syllable_played(index: int)
 
 @export var bank: AudioStream                # the bank's randomizer, such as res://sfx/mira_bank.tres
-@export var rate := 6.0                      # its syllables a second: the manifest's bank.rate
-@export var pauses := {"space": 0.05, "pause": 0.25, "end": 0.5}    # the manifest's bank.pauses_s
+@export var rate := 9.0                      # its syllables a second: the manifest's bank.rate
+@export var pauses := {"space": 0.0333, "pause": 0.1667, "end": 0.3333}    # the manifest's bank.pauses_s
 @export var label: Label
 
 var _player := AudioStreamPlayer.new()
@@ -339,7 +390,8 @@ shapes and amounts are this skill's choice:
 | `hurt` | `a-a-a` from 9 semitones above its pitch down to it | 5 semitones up, rough | 0 |
 | `death` | `o-o-u-u` falling 11 semitones and fading | slower, rough, breathy | -1 |
 
-A call's length is its own; variants move its pitch and pace as for any voice layer. A call is not a timed line: it may take Surge XT
+A call's shape is its own and it goes at the voice's `rate`, so a quicker voice calls shorter; variants move its pitch and pace as for any
+voice layer. A call is not a timed line: it may take Surge XT
 effects (`surge_fx`), which suit a monster.
 
 ## How it is made
@@ -368,17 +420,23 @@ The line's level is set by the render's level step like any sound's. A minute of
 You cannot hear the voice. `sfx.py readout` reads it like any sound: its bands over time, its strongest harmonics as tonal lines and its
 sudden rises (a stop's burst, a syllable after a pause) as events. The voice's own tests check that each vowel's resonances lie where they
 are set, that the pitch follows its notes and that no click falls where vowels join. A stop's burst is a short click by nature: in a sound
-of another category the check may name it (`click`); that is the consonant, not a fault of the join.
+of another category the check may name it (`click`); that is the consonant, not a fault of the join. A whisper has no pitch you hear: the
+tonal lines readout lists for it are the tract's resonances, rung by its breath (its pitch sounds only in its blips, though a change of it
+draws the breath of its lines anew).
 
 ## Sources
 
+- Brysbaert, M. (2019). How many words do we read per minute? A review and meta-analysis of reading rate. *Journal of Memory and Language* 109, 104047.
 - Coupé, C., Oh, Y. M., Dediu, D. and Pellegrino, F. (2019). Different languages, similar encoding efficiency: Comparable information rates across the human communicative niche. *Science Advances* 5(9), eaaw2594.
 - Grawunder, S. and Winter, B. The Frequency Code: (re-)evaluating its use. Conference on phonetic universals, Max Planck Institute for Evolutionary Anthropology, Leipzig (abstract).
 - Hillenbrand, J., Getty, L. A., Clark, M. J. and Wheeler, K. (1995). Acoustic characteristics of American English vowels. *Journal of the Acoustical Society of America* 97(5), 3099-3111. The vowel means here are from their data's descriptive statistics (`vowdata.ds`), read from the copy at https://github.com/santiagobarreda/hillenbrand_et_al_1995 (hosted with Jim Hillenbrand's permission).
 - Juslin, P. N., Laukka, P. and Bänziger, T. (2018). The mirror to our soul? Comparisons of spontaneous and posed vocal expression of emotion. *Journal of Nonverbal Behavior* 42(1), 1-40.
 - Kamiloğlu, R. G., Fischer, A. H. and Sauter, D. A. (2020). Good vibrations: A review of vocal expressions of positive emotions. *Psychonomic Bulletin & Review* 27, 237-265.
+- Kawahara, S., Noto, A. and Kumagai, G. (2018). Sound symbolic patterns in Pokémon names. *Phonetica* 75(3), 219-244.
 - Klatt, D. H. (1980). Software for a cascade/parallel formant synthesizer. *Journal of the Acoustical Society of America* 67(3), 971-995.
 - Kreiman, J., Garellek, M., Chen, G., Alwan, A. and Gerratt, B. R. (2015). Perceptual evaluation of voice source models. *Journal of the Acoustical Society of America* 138(1), 1-10.
+- Kumagai, G. (2020). The pluripotentiality of bilabial consonants: The images of softness and cuteness in Japanese and English. *Open Linguistics* 6(1).
+- Kumagai, G. (2022). What's in a Japanese kawaii 'cute' name? A linguistic perspective. *Frontiers in Psychology* 13, 1040415.
 - Morton, E. S. (1977). On the occurrence and significance of motivation-structural rules in some bird and mammal sounds. *The American Naturalist* 111, 855-869.
 - Ohala, J. J. (1984). An ethological perspective on common cross-language utilization of F0 of voice. *Phonetica* 41, 1-16.
 - Ohala, J. J. (1996). Ethological theory and the expression of emotion in the voice. *Proceedings of ICSLP 96*, Philadelphia.

@@ -2,7 +2,7 @@
   "name": "sfx-skill",
   "displayName": "SFX Skill",
   "version": "0.5.0",
-  "description": "Design original sound effects for games and apps as editable layers: the agent builds each sound from synthesis and CC0 field recordings, and the skill renders variants, matches their loudness, makes seamless loops, measures every file and writes an audition page and exports for Godot, Unity, Unreal, Roblox and the web. Characters can talk without words: babble from a line of text in any language, timed for the dialogue box, blips, banks of syllables and creature calls. No audio-generation model is involved.",
+  "description": "Design original sound effects for games and apps as editable layers: the agent builds each sound from synthesis and CC0 field recordings, and the skill renders variants, matches their loudness, makes seamless loops, measures every file and writes an audition page and exports for Godot, Unity, Unreal, Roblox and the web. Characters can talk without words, in stylized voices: babble from a line of text in any language, timed for the dialogue box, blips, banks of syllables and creature calls. No audio-generation model is involved.",
   "author": {
     "name": "owoevan-dev",
     "url": "https://github.com/owoevan-dev"

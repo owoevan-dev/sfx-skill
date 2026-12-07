@@ -439,12 +439,26 @@ def _resolve_voices(c, sound, path, voices, dialects=None):
         given = layer.get('length')
         if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in ([given] if 'length' in layer else []) + [layer.get('start', 0.0)]):
             continue                                    # a length or start that is not a number: reported where the layer is checked
-        if isinstance(given, (int, float)) and not isinstance(given, bool) and given + 1e-6 < seconds:
+        start = float(layer.get('start', 0.0))
+        if not 0 <= start <= MAX_LENGTH_S or ('length' in layer and not 1e-3 <= given <= MAX_LENGTH_S):
+            continue                                    # a start or a length out of its range: reported where the layer is checked
+        # lengths are held in the frames synthesis counts: the start and the length each rounded to a frame, in the longest variant (seconds
+        # summed in floating point, or rounded to the microsecond, may come to a hair over or under what renders)
+        found = round(seconds, 6)
+        if found > MAX_LENGTH_S and curves.samples(found) <= curves.samples(MAX_LENGTH_S):
+            found = MAX_LENGTH_S                        # the same frames, and a length that can be written back
+        cut = 'length' in layer and curves.samples(given) < curves.samples(found)      # fewer frames than its found length
+        if cut:
             c.err(f'{path}.layers[{i}].length', f'{given:g} s is shorter than its line, which lasts {seconds:.3f} s: leave length out, or give at '
                                                 'least that')
-        layer.setdefault('length', round(seconds, 6))
-        longest = (float(layer.get('start', 0.0)) + max(float(layer['length']), seconds)) * stretch      # a variant stretches the start too
-        if longest > MAX_LENGTH_S:
+        elif 'length' in layer and given < found:
+            layer['length'] = found                     # the line's frames written a hair short: taken as its found length, so that a
+                                                        # stretched variant does not cut what a ringing filter still sounds at its end
+        layer.setdefault('length', found)
+        # a line cut short is held to the limit as the whole line, a found length as it renders; a variant stretches the start too
+        length = seconds if cut else float(layer['length'])
+        longest = (start + length) * stretch
+        if curves.samples(start * stretch) + max(1, curves.samples(length * stretch)) > curves.samples(MAX_LENGTH_S):
             c.err(f'{path}.layers[{i}]', f'the line lasts up to {longest:.1f} s with its variants: at most {MAX_LENGTH_S:g} s; split it into sounds')
 
 
@@ -459,6 +473,8 @@ def _check_effect_jobs(c, sound, path):
         tail = fx.get('tail', surgefx.DEFAULT_TAIL_S) if isinstance(fx, dict) else None
         if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (length, tail)):
             continue
+        if not 0 < length <= MAX_LENGTH_S:
+            continue                                    # a length out of its range: reported where the layer is checked, before any frame
         frames = surgefx.job_frames(float(length) * stretch, fx)      # in frames, as the recording counts it
         if frames > surgefx.MAX_JOB_FRAMES:
             longest = ' with its variants' if stretch > 1 else ''

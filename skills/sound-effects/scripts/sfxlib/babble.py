@@ -61,7 +61,7 @@ EMOTIONS = {
     'afraid': {'rate': 1.12, 'pitch': 3.0, 'range': 0.8, 'trim_db': -1.0, 'breath': 0.1, 'rough': 0.0, 'pause': 1.0},
     'tender': {'rate': 0.85, 'pitch': -1.0, 'range': 0.8, 'trim_db': -3.0, 'breath': 0.15, 'rough': 0.0, 'pause': 1.2},
 }
-DEFAULT_DIALECT = {'consonants': 'all', 'vowels': 'aeiou', 'syllables': 24}
+DEFAULT_DIALECT = {'consonants': 'soft', 'vowels': 'aeiou', 'syllables': 12}       # soft and small: references/voices.md says why
 
 
 class BabbleError(ValueError):
@@ -382,7 +382,7 @@ def table(text, plan_pieces, items, events, start_s=0.0, rate=voice.RATE, frames
             times[i] = (times[i + 1][0], times[i + 1][0])
 
     def frame(t, start=False):                           # a start lies on a frame the file has, so that it is reached
-        f = int(round((start_s + t) * rate))
+        f = int(round(start_s * rate)) + int(round(t * rate))    # the layer's start and a time in it each rounded, as synthesis places them
         return f if frames is None else min(f, frames - 1) if start else min(f, frames)
     def span(a, b):                                       # a span of no length stays so, also where it is held inside the file
         first = frame(a, True)

@@ -120,14 +120,17 @@ def decode(ffmpeg, path, channels):
 
 def time_shift_ms(master, decoded):
     """How far the decoded sound sits after the master's (ms; negative: earlier), by the peak of their
-    cross-correlation within SHIFT_SEARCH_S each way, over the first two seconds."""
+    cross-correlation within SHIFT_SEARCH_S each way, over two seconds from just before the master's first sound (a sound that
+    starts after a silence is measured where it is, not over the silence)."""
     a = np.asarray(master, dtype=np.float64).mean(axis=1)
     b = np.asarray(decoded, dtype=np.float64).mean(axis=1)
-    n = min(len(a), len(b), 2 * RATE)
+    search = int(SHIFT_SEARCH_S * RATE)
+    heard = np.flatnonzero(np.abs(a) > 1e-3 * float(np.max(np.abs(a)))) if len(a) and np.any(a) else np.zeros(0, dtype=int)
+    first = max(0, int(heard[0]) - search) if len(heard) else 0
+    n = min(len(a), len(b), first + 2 * RATE) - first
     if n < 2:
         return 0.0
-    a, b = a[:n], b[:n]
-    search = int(SHIFT_SEARCH_S * RATE)
+    a, b = a[first:first + n], b[first:first + n]
     size = 1 << int(math.ceil(math.log2(2 * n + 2 * search)))
     corr = np.fft.irfft(np.conj(np.fft.rfft(a, size)) * np.fft.rfft(b, size), size)
     lags = np.concatenate([np.arange(0, search + 1), np.arange(-search, 0)])

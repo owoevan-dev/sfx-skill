@@ -2,12 +2,14 @@
 
 ## 0.5.0
 
-- **Voices.** A project names voices (human, critter, robot or whisper, with a size, pitch, range, pace, breath and roughness), and a `voice`
-  layer says made-up syllables in one: a glottal pulse through a model of the vocal tract, its vowels and consonants from measured speech,
-  every resonance scaled by the voice's size. `sfxkit` has `voice(...)`, and references/voices.md tells what each setting does.
+- **Voices.** A project names voices for its characters, stylized by design and never an imitation of a person (human, critter, robot or
+  whisper, with a size, pitch, range, pace, breath and roughness; left to its defaults, a voice is a light character quicker than speech,
+  and references/voices.md gives starting points for six roles, from a sprite to a brute), and a `voice` layer says made-up syllables in
+  one: a glottal pulse through a model of the vocal tract, its vowels and consonants from measured speech, every resonance scaled by the
+  voice's size. `sfxkit` has `voice(...)`, and references/voices.md tells what each setting does.
 - **A line of text in any language, spoken in a made-up one.** A `babble` layer turns text into syllables by what kind each character is (a
   Han character, a kana or a Hangul block one syllable, a word of letters about one for every two and a half letters, punctuation a pause),
-  so no language is listed; a dialect gives a people its own syllables, and a word always sounds the same in it. An emotion moves the
+  so no language is listed; a dialect gives a people its own syllables (by default a small, soft set), and a word always sounds the same in it. An emotion moves the
   pace, pitch and range, a question rises. Each render times every character of the text, in `resolved.json` and in a `<file>.timing.json`
   beside each exported file, for a game to show the text with the voice; the new `voice` category renders a line once and the check leaves its
   syllables' bursts alone.

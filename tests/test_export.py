@@ -163,6 +163,8 @@ class Targets(Base):
         x = np.random.default_rng(1).standard_normal((48000, 1)) * 0.1
         y = np.concatenate([np.zeros((120, 1)), x])[:48000]
         self.assertAlmostEqual(export.time_shift_ms(x, y), 2.5)
+        late = np.concatenate([np.zeros((2 * 48000 + 500, 1)), x])                  # a sound that starts after two seconds of silence
+        self.assertAlmostEqual(export.time_shift_ms(late, np.concatenate([np.zeros((120, 1)), late])[:len(late)]), 2.5)
 
     def test_ffmpeg_is_told_what_it_reads_and_opens_nothing_else(self):
         calls = []

@@ -2,6 +2,7 @@
 "previous, then this" revealing each version by its own table, an earlier clip with no table showing the line whole, and a bank's card
 playing a typed line one syllable a letter. The page's own script runs against a stand-in DOM and audio clock (Node), stepped frame by frame."""
 import json
+import re
 import shutil
 import subprocess
 import unittest
@@ -217,9 +218,18 @@ class ThePageWithVoices(unittest.TestCase):
     @staticmethod
     def expected(table, frame):
         k = 0
-        while k < len(table) and table[k][1] <= frame:
+        while k < len(table) and table[k][1] <= frame + 1e-6:                  # a character is due on its frame, in floating point too
             k += 1
         return ''.join(g[0] for g in table[:k]), ''.join(g[0] for g in table[k:])
+
+    def test_a_character_is_due_on_its_frame_in_floating_point_too(self):
+        """The clock's seconds times 48,000 can come to a hair under a whole frame (0.04 s is 1919.999... frames): the character due there
+        shows then, not a display refresh later."""
+        page = (helpers.SCRIPTS / 'sfxlib' / 'audition.py').read_text(encoding='utf-8')
+        count = re.search(r'function revealCount\(table, frame\) \{.*?\n\}', page, re.S).group(0)
+        result = subprocess.run(['node', '-e', count + '\nconsole.log(revealCount([["a", 0, 960], ["b", 1920, 2880]], (0.36 - 0.32) * 48000));'],
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.stdout.strip(), '2', result.stderr)
 
     def test_a_line_shows_whole_and_a_clip_reveals_it_by_its_table(self):
         page = self.run_page(self.page, {'press': {'id': 'line', 'button': 'v-line-2', 'until': 3.0}})

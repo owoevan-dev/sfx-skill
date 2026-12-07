@@ -138,6 +138,26 @@ class TheTextRule(unittest.TestCase):
 
 
 class TheDialect(unittest.TestCase):
+    def test_the_default_dialect_is_soft_and_small(self):
+        """The default made-up language: the soft consonants (sonorants), five vowels, 12 syllables (references/voices.md says why).
+        A dialect's `syllables` stays an upper bound: one asking for more than its consonants and vowels make holds what they make."""
+        self.assertEqual(babble.DEFAULT_DIALECT, {'consonants': 'soft', 'vowels': 'aeiou', 'syllables': 12})
+        said = babble.dialect_syllables(None, 'default')
+        self.assertEqual(len(said), 12)
+        self.assertTrue(all(voice.parse(s)[0] in voice.SOFT for s in said), said)
+        two = {'consonants': ['m'], 'vowels': 'ae', 'syllables': 24}
+        self.assertEqual(sorted(babble.dialect_syllables(two, 'two')), ['ma', 'me'])
+        self.assertEqual(problems([line('Hi there.')], dialects={'two': two}, voices={'mira': {'dialect': 'two'}}), '')
+        self.assertEqual(len(babble.dialect_syllables({'syllables': 64}, 'many')), 30)            # the soft five-vowel pairs, all of them
+        own = {'consonants': ['z'], 'vowels': 'u'}                                               # a project's own dialect named default
+        p = project.validate({'schema': 'sound-effects/1', 'title': 'own default', 'seed': 1, 'dialects': {'default': own}, 'voices': {'mira': {}},
+                              'sounds': [line('Hi there.'), {'id': 'bank', 'category': 'voice', 'bank': {'voice': 'mira'}}]})
+        self.assertEqual(p['sounds'][0]['layers'][0]['source']['dialect'], {'name': 'default', 'syllables': ['zu']})
+        self.assertEqual(p['sounds'][1]['bank']['syllables'], ['zu'])                            # what a voice that names none speaks
+        old = {'consonants': 'all', 'vowels': 'aeiou', 'syllables': 24}                          # every consonant, written out: what it drew
+        self.assertEqual(babble.dialect_syllables(old, 'default'), ['pi', 'va', 'hi', 'sho', 'se', 'te', 'ye', 've', 'fe', 'vi', 'ta', 'fo',
+                                                                     'sha', 'wa', 'mo', 'yo', 'sa', 'bu', 'ru', 'ka', 'me', 'vu', 'ba', 'yi'])
+
     def test_a_dialect_draws_its_syllables_and_a_unit_always_says_the_same(self):
         soft = babble.dialect_syllables({'consonants': 'soft', 'vowels': 'ae', 'syllables': 5}, 'elvish')
         self.assertEqual(len(soft), 5)

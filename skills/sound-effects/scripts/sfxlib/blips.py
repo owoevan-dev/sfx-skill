@@ -122,5 +122,6 @@ def timing_table(source, voice, start_s=0.0, frames=None):
     span the tone, not its beat."""
     items, pieces, moved = plan(source['text'], voice, source.get('emotion', 'neutral'))
     events, _ = lay_out(items, moved, float(source.get('time', 1.0)))
-    events = [dict(e, end=e['start'] + tone_seconds(e)) if 'syllable' in e else e for e in events]
+    events = [dict(e, end=(int(round(e['start'] * RATE)) + max(int(round(tone_seconds(e) * RATE)), 8)) / RATE) if 'syllable' in e else e
+              for e in events]                          # a tone ends where synthesis ends it: its start and its length each in whole frames
     return babble.table(source['text'], pieces, items, events, start_s=start_s, frames=frames)

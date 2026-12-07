@@ -116,7 +116,57 @@ class TheTones(unittest.TestCase):
             self.assertLess(float(np.max(np.abs(tone[-24:]))), 0.05 * float(np.max(np.abs(tone))))
 
 
+class AtTheFastestPace(unittest.TestCase):
+    def test_each_tone_and_its_silence_in_its_own_beat(self):
+        """At each kind's default pace under its quickest emotion, and in a variant squeezed to half its time, each tone starts with its beat,
+        sounds through its share and the rest of the beat is silent: the tones stay apart (measured in the signal, not by an onset count).
+        The beat is worked out here, not taken from the scheduler: the voice's rate moved by the emotion, 2.5 letters a syllable, the
+        variant's time; a tone 60 % of it, at most 120 ms."""
+        quickest = max(babble.EMOTIONS, key=lambda e: babble.EMOTIONS[e]['rate'])
+        for kind in voice.KINDS:
+            v = voice.settings({'kind': kind})
+            for time in (1.0, 0.5):
+                beat = time / (v['rate'] * babble.EMOTIONS[quickest]['rate'] * 2.5)
+                on_s = min(0.6 * beat, 0.12)
+                source = {'text': 'abcdef', 'emotion': quickest, 'time': time}
+                x = blips.render(source, v)
+                items, _, moved = blips.plan('abcdef', v, quickest)
+                events, _ = blips.lay_out(items, moved, time)
+                tones = [e for e in events if 'syllable' in e]
+                self.assertEqual(len(tones), 6, (kind, time))
+                for k, e in enumerate(tones):
+                    self.assertAlmostEqual(e['start'], k * beat, places=9, msg=(kind, time, k))
+                    self.assertAlmostEqual(e['end'] - e['start'], beat, places=9, msg=(kind, time, k))
+                    self.assertAlmostEqual(blips.tone_seconds(e), on_s, places=9, msg=(kind, time, k))
+                    a, b, on = int(round(e['start'] * RATE)), int(round(e['end'] * RATE)), int(round(on_s * RATE))
+                    loud = np.flatnonzero(np.abs(x[a:b]) > 0.05)
+                    self.assertTrue(loud.size and loud[0] <= int(0.001 * RATE), (kind, time, k))          # it starts with its beat
+                    faded = np.flatnonzero(np.abs(x[a:b]) > 0.01)
+                    self.assertTrue(int(0.85 * on) <= faded[-1] <= on, (kind, time, k, faded[-1], on))   # and fades where the table ends it
+                    self.assertLess(float(np.max(np.abs(x[a + int(0.92 * on):a + on]))), 0.5, (kind, time, k))  # falling, not cut off
+                    for part in np.array_split(x[a + int(0.002 * RATE):a + int(0.6 * on)], 3):       # risen, and before its fall
+                        self.assertGreater(float(np.max(np.abs(part))), 0.3, (kind, time, k))
+                    self.assertTrue(b - (a + on) > 0 and np.all(x[a + on:b] == 0), (kind, time, k))          # from the frame after it
+
+
 class TheTimingTable(unittest.TestCase):
+    def test_each_tone_starts_where_synthesis_places_it(self):
+        """Synthesis places the layer at its start rounded to a frame and each tone at its own time rounded to a frame within it, for as many
+        frames as its own length rounds to: the table says the same frames for each tone's start and end, also from a start between frames
+        (0.01234 s, where the two times summed and then rounded fall a frame later) and for a whisper's tones."""
+        for kind in ({}, {'kind': 'whisper'}):
+            v = voice.settings(kind)
+            for start in (0.0, 0.01234, 0.5):
+                source = {'text': 'abcdef'}
+                table = blips.timing_table(source, v, start_s=start)
+                items, _, moved = blips.plan('abcdef', v)
+                events, _ = blips.lay_out(items, moved)
+                tones = [e for e in events if 'syllable' in e]
+                placed = [int(round(start * RATE)) + int(round(e['start'] * RATE)) for e in tones]
+                ends = [p + max(int(round(blips.tone_seconds(e) * RATE)), 8) for p, e in zip(placed, tones)]
+                self.assertEqual([(s['start'], s['end']) for s in table['syllables']], list(zip(placed, ends)), (kind, start))
+                self.assertEqual([(g['start'], g['end']) for g in table['graphemes']], list(zip(placed, ends)), (kind, start))
+
     @classmethod
     def setUpClass(cls):
         cls.folder = helpers.scratch('blips_timing')

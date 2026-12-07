@@ -26,11 +26,13 @@ from . import dsp
 RATE = 48000
 CONTROL = 48                       # samples between the targets that are laid out and smoothed (1 ms)
 KINDS = ('human', 'critter', 'robot', 'whisper')
-DEFAULTS = {                       # the skill's choices: a critter small and quick, a robot level, a whisper all breath
-    'human': {'size': 1.0, 'range': 4.0, 'rate': 6.0, 'breath': 0.1, 'rough': 0.0},
-    'critter': {'size': 0.5, 'range': 7.0, 'rate': 8.0, 'breath': 0.15, 'rough': 0.0},
-    'robot': {'size': 1.0, 'range': 0.0, 'rate': 6.0, 'breath': 0.0, 'rough': 0.0},
-    'whisper': {'size': 1.0, 'range': 3.0, 'rate': 5.0, 'breath': 1.0, 'rough': 0.0},
+# The skill's choices, for stylized game characters rather than people: quicker than reading aloud, a lively pitch line, a light default
+# person; a critter smaller and quicker, a robot level, a whisper all breath (references/voices.md says why)
+DEFAULTS = {
+    'human': {'size': 0.8, 'range': 7.0, 'rate': 9.0, 'breath': 0.05, 'rough': 0.0},
+    'critter': {'size': 0.5, 'range': 8.0, 'rate': 10.0, 'breath': 0.1, 'rough': 0.0},
+    'robot': {'size': 1.0, 'range': 0.0, 'rate': 8.0, 'breath': 0.0, 'rough': 0.0},
+    'whisper': {'size': 1.0, 'range': 3.0, 'rate': 7.0, 'breath': 1.0, 'rough': 0.0},
 }
 LIMITS = {'size': (0.25, 2.5), 'pitch': (40.0, 1500.0), 'range': (0.0, 24.0), 'rate': (1.0, 15.0), 'breath': (0.0, 1.0), 'rough': (0.0, 1.0)}
 ADULT_F0 = 130.0                   # Hz, about the men's mean F0 (Hillenbrand et al. 1995: 125 to 144 across vowels)

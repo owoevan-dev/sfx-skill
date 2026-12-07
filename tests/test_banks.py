@@ -50,6 +50,28 @@ class WhatABankHolds(unittest.TestCase):
         said = [variants.spec_for(tiny, 4, v)[0]['layers'][0]['source']['items'][0]['syllable'] for v in range(10)]
         self.assertEqual(said[:4] * 2 + said[:2], said)                                       # round again past the dialect's end
 
+    def test_a_bank_in_the_default_dialect_holds_twelve_and_a_larger_one_repeats_them(self):
+        """The default dialect holds 12 syllables, so a bank with no count has 12 variants; one asking for 24 goes round them twice, each
+        syllable two variants apart by 12 (so Godot's randomizer, avoiding the variant just played, may still repeat a syllable)."""
+        plain = proj([bank()], voices={'mira': {}})['sounds'][0]
+        self.assertEqual(plain['variants'], 12)
+        big = proj([bank(count=24)], voices={'mira': {}})['sounds'][0]
+        self.assertEqual(big['variants'], 24)
+        said = [variants.spec_for(big, 4, v)[0]['layers'][0]['source']['items'][0]['syllable'] for v in range(24)]
+        self.assertEqual(said[:12] * 2, said)
+        self.assertEqual(said[:12], babble.dialect_syllables(None, 'default'))
+        folder = helpers.scratch('bank_twenty_four')
+        render.render(proj([bank(count=24)], voices={'mira': {}}), folder / 'r', page=False)
+        manifest = export.export(folder / 'r', folder / 'godot', target='godot')
+        self.assertEqual(manifest['sounds'][0]['bank']['syllables'], said)
+        tres = (folder / 'godot' / 'sfx' / 'mira_bank.tres').read_text(encoding='utf-8')
+        self.assertIn('streams_count = 24', tres)
+        paths = {rid: path for path, rid in re.findall(r'\[ext_resource type="AudioStreamWAV" path="([^"]+)" id="([^"]+)"\]', tres)}
+        slots = {int(k): paths.get(rid) for k, rid in re.findall(r'^stream_(\d+)/stream = ExtResource\("([^"]+)"\)$', tres, re.M)}
+        self.assertEqual(slots, {k: f'res://sfx/mira_bank_{k + 1:02d}.wav' for k in range(24)})     # every slot holds its own file
+        for k in range(24):
+            self.assertTrue((folder / 'godot' / 'sfx' / f'mira_bank_{k + 1:02d}.wav').is_file(), k)
+
     def test_an_emotion_moves_the_bank_and_sets_its_trim(self):
         happy = proj([bank(emotion='happy', count=3)])['sounds'][0]
         self.assertGreater(happy['bank']['settings']['pitch'], voice.settings(VOICES['mira'])['pitch'])
@@ -106,6 +128,9 @@ class InAGame(unittest.TestCase):
         line = {'id': 'greeting', 'category': 'voice', 'layers': [{'source': {'type': 'babble', 'voice': 'mira', 'text': 'Hello, cafe\u0301 \u4f60\u597d!'}}]}
         render.render(proj([bank(count=12), line]), cls.folder / 'r', page=False)
         cls.manifest = export.export(cls.folder / 'r', cls.folder / 'godot', target='godot')
+        plain = proj([bank('plain_bank', voice='plain')], voices={'plain': {}})              # a neutral bank of a voice given only its name
+        render.render(plain, cls.folder / 'plain', page=False)
+        cls.plain = export.export(cls.folder / 'plain', cls.folder / 'plain_godot', target='godot')['sounds'][0]['bank']
 
     def test_the_export_names_its_pace_and_pauses(self):
         entry = self.manifest['sounds'][0]
@@ -125,8 +150,9 @@ class InAGame(unittest.TestCase):
 
     @unittest.skipUnless(godot_or_none(), 'no Godot (SFX_TEST_GODOT, or work/godot/bin)')
     def test_godot_plays_it_one_syllable_a_letter_with_the_guides_script(self):
-        """The guide's GDScript, as written in references/voices.md: the randomizer holds every syllable, and a line of two letters starts two
-        syllables a beat of the bank's rate apart."""
+        """The guide's GDScript, as written in references/voices.md: a player as the guide makes it holds what a neutral bank of a voice given
+        only its name exports; given its bank's own pace and pauses from the manifest, the randomizer holds every syllable, and a line of two
+        letters starts two syllables a beat of the bank's rate apart, a space and a comma waiting the manifest's time."""
         guide = (helpers.REPO / 'skills' / 'sound-effects' / 'references' / 'voices.md').read_text(encoding='utf-8')
         script = next(s for s in re.findall(r'```gdscript\n(.*?)```', guide, re.S) if 'syllable_played' in s)
         proj_dir = self.folder / 'godot_project'
@@ -134,11 +160,16 @@ class InAGame(unittest.TestCase):
         (proj_dir / 'project.godot').write_text('config_version=5\n\n[application]\n\nconfig/name="bank test"\n', encoding='utf-8')
         (proj_dir / 'bank_speaker.gd').write_text(script, encoding='utf-8')
         rate = self.manifest['sounds'][0]['bank']['rate']
+        pauses = self.manifest['sounds'][0]['bank']['pauses_s']
         (proj_dir / 'check.gd').write_text(
             'extends SceneTree\n\nvar times := []\n\nfunc _initialize() -> void:\n'
+            '\tvar fresh = load("res://bank_speaker.gd").new()\n'                     # as the guide makes it, before a game sets it
+            '\tprint("DEFAULTS ", fresh.rate, " ", fresh.pauses["space"], " ", fresh.pauses["pause"], " ", fresh.pauses["end"])\n'
+            '\tfresh._player.free()\n\tfresh.free()\n'
             '\tvar speaker = load("res://bank_speaker.gd").new()\n'
             '\tspeaker.bank = load("res://sfx/mira_bank.tres")\n'
             f'\tspeaker.rate = {rate}\n'
+            f'\tspeaker.pauses = {{"space": {pauses["space"]}, "pause": {pauses["pause"]}, "end": {pauses["end"]}}}\n'
             '\tspeaker.syllable_played.connect(func(i): times.append(Time.get_ticks_usec()))\n'
             '\troot.add_child(speaker)\n'
             '\tprint("BANK ", speaker.bank.streams_count)\n'
@@ -177,19 +208,24 @@ class InAGame(unittest.TestCase):
         result = subprocess.run([godot, '--headless', '--path', str(proj_dir), '--script', 'res://check.gd'], capture_output=True, text=True,
                                 timeout=300, env=helpers.child_env())
         lines = {l.split()[0]: l.split()[1:] for l in result.stdout.splitlines()
-                 if l.startswith(('BANK', 'PLAYED', 'UNDERSCORE', 'MARKS', 'NBSP', 'ARABIC', 'ADVANCE', 'EMPTY'))}
+                 if l.startswith(('DEFAULTS', 'BANK', 'PLAYED', 'UNDERSCORE', 'MARKS', 'NBSP', 'ARABIC', 'ADVANCE', 'EMPTY'))}
+        fresh = [float(x) for x in lines.get('DEFAULTS', [])]
+        want = [self.plain['rate']] + [self.plain['pauses_s'][k] for k in ('space', 'pause', 'end')]
+        self.assertEqual(len(fresh), 4, result.stdout + result.stderr)
+        for got, wanted in zip(fresh, want):
+            self.assertAlmostEqual(got, wanted, places=6, msg=(fresh, want))
         self.assertEqual(lines.get('BANK'), ['12'], result.stdout + result.stderr)
         self.assertEqual(lines['PLAYED'][0], '5', result.stdout + result.stderr)              # H, i, G, o and a full-width 2; the marks silent
         self.assertAlmostEqual(float(lines['PLAYED'][1]), 1 / rate, delta=0.02)
-        self.assertAlmostEqual(float(lines['PLAYED'][2]), 1 / rate + 0.05, delta=0.03)          # a Windows line break as one space (the script's 0.05)
+        self.assertAlmostEqual(float(lines['PLAYED'][2]), 1 / rate + pauses['space'], delta=0.03)   # a Windows line break as one space
         self.assertAlmostEqual(float(lines['PLAYED'][3]), 1 / rate, delta=0.02)
         self.assertAlmostEqual(float(lines['PLAYED'][4]), 1 / rate, delta=0.02)
         self.assertEqual(lines['UNDERSCORE'], ['0'], result.stdout)                                # an underscore is no letter
         self.assertEqual(lines['MARKS'], ['2'], result.stdout)
         self.assertEqual(lines['NBSP'][0], '2', result.stdout)
-        self.assertAlmostEqual(float(lines['NBSP'][1]), 1 / rate + 0.05, delta=0.03)
+        self.assertAlmostEqual(float(lines['NBSP'][1]), 1 / rate + pauses['space'], delta=0.03)
         self.assertEqual(lines['ARABIC'][0], '2', result.stdout)
-        self.assertAlmostEqual(float(lines['ARABIC'][1]), 1 / rate + 0.25, delta=0.03)          # the script's comma, 0.25
+        self.assertAlmostEqual(float(lines['ARABIC'][1]), 1 / rate + pauses['pause'], delta=0.03)   # the manifest's comma
         before, after = map(int, lines['ADVANCE'])
         self.assertTrue(0 < before < 5, lines['ADVANCE'])
         self.assertEqual(after, before + 2, lines['ADVANCE'])                                  # the rest of HELLO is not said over OK

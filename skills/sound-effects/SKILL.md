@@ -99,10 +99,11 @@ Run the commands from the game's project folder, by the full path of this skill'
      --effects` lists Surge XT's, and a layer's `surge_fx` goes through up to four, recorded and kept like a Surge layer's take (same section).
    - **Instruments**, for pitched notes on sampled instruments: `python scripts/sfx.py banks --config CONFIG --find
      marimba` lists what an installed music-production skill offers.
-   - **Voices**, for characters who talk without words: name the project's `voices` (size, pitch, pace, a made-up `dialect`) and give a
-     sound of the `voice` category a `babble` layer with the line of text in any language (or `blips`, a tone a character), a `voice`
-     layer with syllables, a creature's `call`, or make the sound a `bank` of syllables for the game to play while any text appears. Each
-     render times every character of a line for the game. Read [voices.md](references/voices.md) first.
+   - **Voices**, for characters who talk without words: name the project's `voices`, each stylized for its character and never an
+     imitation of a person (copy the nearest of the guide's starting points for roles and change its size, pitch, pace and made-up
+     `dialect`), and give a sound of the `voice` category a `babble` layer with the line of text in any language (or `blips`, a tone a
+     character), a `voice` layer with syllables, a creature's `call`, or make the sound a `bank` of syllables for the game to play while
+     any text appears. Each render times every character of a line for the game. Read [voices.md](references/voices.md) first.
 
    Add `flows` for the sequences a player hears together (hover, select, confirm). `python scripts/sfx.py validate
    project.json` passes.
