@@ -33,7 +33,8 @@ function trackBytes(seconds = 0.4, rate = 48000) {
 }
 
 async function check(name) {
-  const browser = await ENGINES[name].launch();
+  // Chromium plays without a gesture of its own, so that its audio clock runs headless and the reveal's times can be checked
+  const browser = await ENGINES[name].launch(name === 'chromium' ? { args: ['--autoplay-policy=no-user-gesture-required'] } : {});
   const page = await (await browser.newContext({ locale: 'en-US' })).newPage();      // the page in English; another language is tried below
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
@@ -74,6 +75,66 @@ async function check(name) {
   const slack = await page.evaluate(() => ctx.sampleRate === 48000 ? 0 : 1);     // a context at another rate resamples
   if (lengths.some(([got, want]) => Math.abs(got - want) > slack)) throw new Error(`a decoded file is not as long as its master: ${JSON.stringify(lengths.slice(0, 4))}`);
 
+  // a line of text: its box reveals the line as the clip plays, on each animation frame what its table says at that moment (within a frame
+  // and the audio clock's own step); a bank's card plays a typed line a syllable a letter, its pauses silent
+  const voiced = await page.evaluate(() => ({ line: (DATA.sounds.find(s => s.line) || {}).id, bank: (DATA.sounds.find(s => s.bank) || {}).id }));
+  if (voiced.line) {
+    await page.locator(`button[id="v-${voiced.line}-1"]`).click();          // a click of the page's own, which lets the audio clock run
+    const result = await page.evaluate(async id => {
+      await new Promise(r => setTimeout(r, 20));
+      const running = await new Promise(done => {             // a context can take a moment to start: up to two seconds
+        const from = ctx.currentTime;
+        let k = 0;
+        const wait = () => { if (ctx.currentTime > from) done(true); else if (++k > 20) done(false); else setTimeout(wait, 100); };
+        wait();
+      });
+      if (!running) return { running: false };
+      if (!lastReveal || lastReveal.id !== id) return { running: true, revealed: false };   // the clock runs, but the line's reveal never began
+      const { table, at } = lastReveal;
+      const count = (frame) => { let k = 0; while (k < table.length && table[k][1] <= frame) k++; return k; };
+      const end = table[table.length - 1][2] / 48000;
+      const off = [];
+      let frames = 0;
+      await new Promise(done => {
+        const tick = () => {
+          const now = ctx.currentTime;
+          const said = document.getElementById('d-' + id).children[0].textContent;
+          const shown = table.slice(0, count(Number.MAX_SAFE_INTEGER)).map(g => g[0]).join('').indexOf(said) === 0 ? said.length : -1;
+          let letters = 0, k = 0;
+          while (k < table.length && letters < said.length) letters += table[k++][0].length;
+          const lo = count((now - at - 0.05) * 48000), hi = count((now - at + 0.05) * 48000);
+          if (shown < 0 || k < lo || k > hi) off.push({ now: now - at, shown: k, lo: lo, hi: hi });
+          frames++;
+          if (now < at + end + 0.2) requestAnimationFrame(tick); else done();
+        };
+        requestAnimationFrame(tick);
+      });
+      const whole = document.getElementById('d-' + id).children[0].textContent === table.map(g => g[0]).join('');
+      return { running: true, off: off, frames: frames, whole: whole };
+    }, voiced.line);
+    if (result.running && (result.revealed === false || result.off.length || !result.whole || result.frames < 10)) {
+      throw new Error(`the line's text was not revealed by its table: ${JSON.stringify(result).slice(0, 400)}`);
+    }
+    if (!result.running) console.log(`${name}: the audio clock does not run here, so the reveal's times were not checked`);
+  }
+  if (voiced.bank) {
+    const typed = await page.evaluate(async id => {
+      window.typedPlays = [];
+      const real = play;
+      play = (s, n, when) => { window.typedPlays.push([n, when]); return real(s, n, when); };
+      document.getElementById('type-' + id).value = 'ab, c.';
+      document.getElementById('say-' + id).click();
+      await new Promise(r => setTimeout(r, 50));
+      play = real;
+      const bank = DATA.sounds.find(s => s.id === id).bank;
+      return { plays: window.typedPlays, rate: bank.rate, pauses: bank.pauses_s };
+    }, voiced.bank);
+    const at = typed.plays.map(p => p[1]);
+    const want = [0, 1 / typed.rate, 2 / typed.rate + typed.pauses.pause + typed.pauses.space];
+    if (typed.plays.length !== 3 || at.some((t, k) => Math.abs(t - at[0] - want[k]) > 1e-6) || typed.plays.some((p, k) => k && p[0] === typed.plays[k - 1][0])) {
+      throw new Error(`the typed line was not played a syllable a letter: ${JSON.stringify(typed)}`);
+    }
+  }
   if (expected.loop) {
     await page.locator(`button[id="v-${expected.loop}-1"]`).click();
     // the click's handler waits for the audio context first

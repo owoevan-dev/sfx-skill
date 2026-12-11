@@ -120,14 +120,17 @@ def decode(ffmpeg, path, channels):
 
 def time_shift_ms(master, decoded):
     """How far the decoded sound sits after the master's (ms; negative: earlier), by the peak of their
-    cross-correlation within SHIFT_SEARCH_S each way, over the first two seconds."""
+    cross-correlation within SHIFT_SEARCH_S each way, over two seconds from just before the master's first sound (a sound that
+    starts after a silence is measured where it is, not over the silence)."""
     a = np.asarray(master, dtype=np.float64).mean(axis=1)
     b = np.asarray(decoded, dtype=np.float64).mean(axis=1)
-    n = min(len(a), len(b), 2 * RATE)
+    search = int(SHIFT_SEARCH_S * RATE)
+    heard = np.flatnonzero(np.abs(a) > 1e-3 * float(np.max(np.abs(a)))) if len(a) and np.any(a) else np.zeros(0, dtype=int)
+    first = max(0, int(heard[0]) - search) if len(heard) else 0
+    n = min(len(a), len(b), first + 2 * RATE) - first
     if n < 2:
         return 0.0
-    a, b = a[:n], b[:n]
-    search = int(SHIFT_SEARCH_S * RATE)
+    a, b = a[first:first + n], b[first:first + n]
     size = 1 << int(math.ceil(math.log2(2 * n + 2 * search)))
     corr = np.fft.irfft(np.conj(np.fft.rfft(a, size)) * np.fft.rfft(b, size), size)
     lags = np.concatenate([np.arange(0, search + 1), np.arange(-search, 0)])
@@ -179,7 +182,11 @@ def godot_randomizer(stem, names, res_path, fmt):
     return '\n'.join(lines) + '\n'
 
 
-def _unity(sound, seconds, variants):
+TAKE_WITH_TABLE = ('play the take the game chose and reveal its line by the timing file beside that take: a random container would play a '
+                   'take whose table the game does not know')
+
+
+def _unity(sound, seconds, variants, timed=False):
     if sound.get('use') == 'loop' and seconds >= LONG_LOOP_S and sound.get('channels', 2) == 2:
         out = {'compression_format': 'Vorbis', 'load_type': 'Streaming', 'loop': 'AudioSource.loop = true',
                'why': 'a long loop is continuous audio, which the manual gives to Streaming; Vorbis suits longer sounds. '
@@ -199,7 +206,7 @@ def _unity(sound, seconds, variants):
     out['sample_rate_setting'] = 'Preserve Sample Rate'
     out['force_to_mono'] = False
     if variants > 1 and sound.get('use') != 'loop':
-        out['variants'] = 'an Audio Random Container with these clips'
+        out['variants'] = TAKE_WITH_TABLE if timed else 'an Audio Random Container with these clips'
     out['sources'] = ['unity_clip', 'unity_random']
     return out
 
@@ -217,13 +224,13 @@ def _engine(target, sound, seconds, files, extra):
             out['sources'].append('godot_loop_code')
         return out
     if target == 'unity':
-        return _unity(sound, seconds, variants)
+        return _unity(sound, seconds, variants, extra.get('timed', False))
     if target == 'unreal':
         out = {'import': '16-bit WAV, as Unreal recommends', 'sources': ['unreal_import', 'unreal_cue']}
         if loop:
             out['loop'] = 'the Looping flag of the Sound Wave or Wave Player (not a Looping node)'
         elif variants > 1:
-            out['variants'] = 'a Sound Cue Random node with Randomize Without Replacement'
+            out['variants'] = TAKE_WITH_TABLE if extra.get('timed') else 'a Sound Cue Random node with Randomize Without Replacement'
         return out
     if target == 'roblox':
         out = {'assets': variants, 'sources': ['roblox_assets']}    # one upload per variant, in one format
@@ -255,6 +262,22 @@ def _measure(entry, y, x, loop, godot_extra_frame=False):
         entry['true_peak_dbtp'] = loudness.true_peak_db(period)
         entry['loudness_lufs'] = loudness.brief(period)
         entry['loudness_measure'] = 'brief'
+
+
+def _timing_file(path, table, shift_ms, out, frames):
+    """Write `<file>.timing.json` beside an exported file of `frames` frames as it decodes: when each character of its line starts and ends,
+    in its own frames, moved by the delay its codec added (measured), every start on a frame the file has; returns its path in the export."""
+    shift = int(round(shift_ms * RATE / 1000.0))
+
+    def placed(row):
+        start = max(0, min(row['start'] + shift, frames - 1))
+        end = start if row['end'] <= row['start'] else max(start, min(row['end'] + shift, frames))      # an empty span stays empty
+        return dict(row, start=start, end=end)
+    moved = lambda rows: [placed(r) for r in rows]
+    target = path.with_name(path.name + '.timing.json')
+    _write_json(target, {'file': path.name, 'rate': RATE, 'shift_frames': shift, 'graphemes': moved(table['graphemes']),
+                         'syllables': moved(table['syllables'])})
+    return target.relative_to(out).as_posix()
 
 
 def _sha256(path):
@@ -346,6 +369,8 @@ def export(render_dir, out_dir, target, formats=None, ffmpeg=None, res_path='res
                             else None
                     _measure(entry, y, x, loop, godot_extra_frame=godot_loop)
                     entry['bytes'] = path.stat().st_size
+                    if v.get('timing'):
+                        entry['timing'] = _timing_file(path, v['timing'], entry.get('time_shift_ms', 0.0), out, len(y))
                     files.append(entry)
                     name = entry['path']
                     if entry['true_peak_dbtp'] > ceiling + PEAK_TOLERANCE_DB:
@@ -363,9 +388,9 @@ def export(render_dir, out_dir, target, formats=None, ffmpeg=None, res_path='res
                         flag('roblox_size', s['id'], name, 'Roblox takes audio files under 20 MB')
                     if target == 'roblox' and len(x) / RATE >= ROBLOX_MAX_S:
                         flag('roblox_length', s['id'], name, 'Roblox takes audio under 7 minutes')
-        extra = {}
+        extra = {'timed': any(v.get('timing') for v in s['variants'])}
         one_shot_variants = [f for f in files if f['format'] == formats[0] and f['bits'] in (16, None)]
-        if target == 'godot' and not loop and len(s['variants']) > 1:
+        if target == 'godot' and not loop and (len(s['variants']) > 1 or s.get('bank')) and not extra['timed']:      # a randomizer would pick a file the game cannot pair with its table
             tres = sfx / f"{s['id']}.tres"
             tres.write_text(godot_randomizer(s['id'], [Path(f['path']).name for f in one_shot_variants], res_path,
                                              formats[0]), encoding='utf-8', newline='\n')
@@ -376,6 +401,8 @@ def export(render_dir, out_dir, target, formats=None, ffmpeg=None, res_path='res
                   'engine': _engine(target, s, seconds, files, extra)}
         if s.get('loop'):
             record['loop_seconds'] = s['loop']['seconds']
+        if s.get('bank'):                       # a voice's syllables for a game to play one a letter: its pace, pitch and pauses
+            record['bank'] = dict(s['bank'])
         sounds.append(record)
     if target == 'web' and 'ogg' in formats:
         flag('web_ogg', None, None, 'Safari plays Ogg Vorbis only from version 18.4 (macOS 15.4, iOS 18.4): keep a WAV or MP3 copy for older devices')

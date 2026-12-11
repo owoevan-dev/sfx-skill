@@ -12,6 +12,8 @@ from . import artifacts, loudness, measure, recipes, record, traits
 RATE = 48000
 ONSET_FLAG_MS = 1.0                  # ui sounds should start at once (audio feedback budget: 20-70 ms)
 ONSET_CATEGORIES = ('ui',)
+SPARED = {'voice': ('click', 'buried_event', 'peak_at', 'variant_timing')}    # references/checks.md says why
+VOICED = ('voice', 'babble', 'blips', 'call')                                 # a click is spared only where every layer is one of these
 DC_FLAG = 0.001                      # -60 dBFS of offset
 PEAK_TOLERANCE_DB = 0.1              # the 24-bit dither may lift a true peak a hair over the ceiling
 OUTSIDE_SHARE_FLAG = 0.5             # ui sounds with most of their energy outside 150 Hz - 5 kHz
@@ -148,7 +150,15 @@ def run(render_dir):
     ceiling = resolved['level']['ceiling_dbtp']
     files, sounds, flags = [], [], []
 
+    spared = {}
+    for s in resolved['sounds']:
+        kinds = SPARED.get(s.get('category'), ())
+        speaking = all(layer.get('source') in VOICED for v in s['variants'] for layer in v.get('layers', []))
+        spared[s['id']] = kinds if speaking else tuple(k for k in kinds if k != 'click')     # another layer's click is no stop's burst
+
     def flag(kind, sound, file, message):
+        if kind in spared.get(sound, ()):
+            return                                    # a voice's syllable onsets and stop bursts are its own: references/checks.md
         flags.append({'kind': kind, 'sound': sound, 'file': file, 'message': message})
 
     for sound in resolved['sounds']:

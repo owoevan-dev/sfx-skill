@@ -20,7 +20,7 @@ import math
 
 import numpy as np
 
-from . import artifacts, chip, curves, dsp, drops, dynamics, filters, fx, modal, noise, osc, wind
+from . import artifacts, babble, blips, calls, chip, curves, dsp, drops, dynamics, filters, fx, modal, noise, osc, voice, wind
 from . import instruments as recorded
 from . import stretch as timestretch
 
@@ -100,6 +100,17 @@ def _source(layer, freq, n, seed, index, channels=1, loop=False, ratio=None, ins
         return frames[:, 0] if frames.shape[1] == 1 else frames
     if loop:
         raise ValueError(f"a {kind} source cannot be the bed of a loop; play it as an event (a shorter layer)")
+    if kind == 'voice':
+        return voice.render(src, src['settings'], dsp.seed_for(seed, 'layer', index), n)
+    if kind == 'babble':
+        items, _, moved = babble.plan(src['text'], src['settings'], src['dialect']['name'], src['dialect']['syllables'],
+                                      src.get('emotion', 'neutral'), src.get('question', 'rise'))
+        return voice.render({'items': items, 'cents': src.get('cents', 0.0), 'time': src.get('time', 1.0)}, moved,
+                            dsp.seed_for(seed, 'layer', index), n)
+    if kind == 'blips':
+        return blips.render(src, src['settings'], n)
+    if kind == 'call':
+        return calls.render(src, src['settings'], dsp.seed_for(seed, 'layer', index), n)
     if kind == 'chip':
         return chip.wave(src.get('wave', 'pulse'), freq, duty=src.get('duty', 0.5), quantize=src.get('quantize', True),
                          rng=_rng(seed, index), mode=src.get('mode', 'long'))
@@ -112,6 +123,13 @@ def _source(layer, freq, n, seed, index, channels=1, loop=False, ratio=None, ins
 
 
 SAMPLE_MARGIN = 4096          # samples beyond what a sample layer reaches, resampled with it
+
+
+def past_the_end(src, frames):
+    """The sentence for a sample layer whose offset lies at or past the end of its recording of `frames` frames, or None."""
+    if curves.samples(src.get('offset', 0.0)) >= frames:
+        return f"offset {src.get('offset')} s is past the end of {src['file']} ({frames / RATE:.3f} s)"
+    return None
 
 
 def _sample(src, n, channels, loop, samples, seed=0, info=None):
@@ -127,9 +145,10 @@ def _sample(src, n, channels, loop, samples, seed=0, info=None):
     x = samples.recording(src['library'], src['file'], src.get('denoise'))
     if src.get('reverse'):
         x = x[::-1]
+    why = past_the_end(src, len(x))
+    if why:
+        raise ValueError(why)
     start = curves.samples(src.get('offset', 0.0))
-    if start >= len(x):
-        raise ValueError(f"offset {src.get('offset')} s is past the end of {src['file']} ({len(x) / RATE:.3f} s)")
     cents = float(src.get('cents', 0.0))
     ts = src.get('time_stretch')
     factor = float(ts['factor']) if ts else 1.0

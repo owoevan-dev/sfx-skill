@@ -53,7 +53,7 @@ def uses_seed(layer):
     """Whether the layer's sound depends on the sound's seed and the layer's place in it (a test renders every kind of source to see)."""
     source = layer['source']
     kind = source['type']
-    return (kind in ('noise', 'drops', 'wind') or (kind == 'chip' and source.get('wave') == 'noise')
+    return (kind in ('noise', 'drops', 'wind', 'voice', 'babble', 'call') or (kind == 'chip' and source.get('wave') == 'noise')
             or (kind == 'modal' and bool(source.get('detune_cents')))
             or (kind == 'sample' and (source.get('time_stretch') or {}).get('method') == 'smear'))
 
@@ -71,6 +71,14 @@ def tail_frames(spec):
     return int(round(float(spec.get('tail', DEFAULT_TAIL_S)) * RATE))
 
 
+MAX_JOB_FRAMES = int(round(MAX_JOB_S * RATE))
+
+
+def job_frames(length, spec):
+    """A recording's frames: the layer's own and its effects' tail (validation and the recording count it alike)."""
+    return int(round(float(length) * RATE)) + tail_frames(spec)
+
+
 def key_of(layer, channels, seed, place, feeds):
     """The key of the take of `layer` (as its variant resolved it) in a sound of `channels`; `feeds` is what goes into it by content."""
     spec = layer['surge_fx']
@@ -80,6 +88,8 @@ def key_of(layer, channels, seed, place, feeds):
         source.pop('cents', None)                       # the resolver writes 0 into every variant after the first
     if source['type'] == 'surge':
         source = {k: source[k] for k in ('type', 'cents') if k in source}        # its take is known by its audio, not by how its notes were written
+    if source['type'] in ('voice', 'call'):
+        source.pop('voice', None)                       # known by its settings: renaming a voice changes no sound, editing one does
     body = {'format': 1, 'channels': channels, 'effects': _canonical(spec['effects']), 'tail_frames': tail_frames(spec),
             'layer': _canonical(dict(own, source=source)), 'feeds': _canonical(feeds)}
     if uses_seed(layer):
@@ -97,26 +107,68 @@ def load_table(skill):
         raise SurgeError(f'this music-production ({_version(skill)}) has no table of effects: music-skill 0.11 or later has one') from None
 
 
+def _checked(place, fx, table):
+    """(the table's entry, the controls given) for effect `place` of a layer, or a SurgeError for an effect there is not, a control it has not or a
+    value out of its limits."""
+    name = fx['type']
+    where = f'effect {place + 1} ({name})'
+    if name not in table:
+        raise SurgeError(f"effect {place + 1}: there is no effect '{name}' (sfx.py surge --effects lists them: {', '.join(sorted(table))})")
+    spec, given = table[name], fx.get('params', {})
+    for key, value in given.items():
+        p = spec['params'].get(key)
+        if p is None:
+            raise SurgeError(f"{where} has no control '{key}' (it has {', '.join(spec['params'])})")
+        if 'values' in p:
+            if value not in p['values']:
+                raise SurgeError(f"{where}: {key} is one of {', '.join(map(str, p['values']))}, not {value!r}")
+        elif isinstance(value, bool) or not isinstance(value, (int, float)) or not p['min'] <= value <= p['max']:
+            raise SurgeError(f"{where}: {key} is {_n(p['min'])} to {_n(p['max'])} {p['unit']}, not {value!r}")
+    return spec, given
+
+
+def problems(effects, table):
+    """What a recording would refuse in a layer's effects, the first fault of each effect (`sfx.py validate` lists them before any render)."""
+    found = []
+    for place, fx in enumerate(effects):
+        try:
+            _checked(place, fx, table)
+        except SurgeError as error:
+            found.append(str(error))
+    return found
+
+
+def recorded(effects, folder, channels, tail):
+    """Whether a take kept in `folder` was recorded with these effects for a sound of `channels` with this `tail`: the same types in the same
+    order, each control the layer writes at the value its receipt holds. A recording accepted them, and the take plays on whatever table is
+    installed later; a take of other channels or another tail would be recorded again, and is no proof."""
+    try:
+        receipts = sorted(Path(folder).glob('*.json'))
+    except OSError:
+        return False
+    for path in receipts:
+        try:
+            data = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        kept = data.get('effects') if isinstance(data, dict) and data.get('schema') == SCHEMA else None
+        if (not isinstance(kept, list) or len(kept) != len(effects) or data.get('channels') != channels
+                or not isinstance(data.get('tail'), (int, float)) or tail_frames(data) != tail_frames({'tail': tail})):
+            continue                                    # a tail is the same when it is the same frames (the take's key counts frames)
+        if all(isinstance(k, dict) and k.get('type') == fx['type'] and isinstance(k.get('params'), dict)
+               and all(key in k['params'] and _canonical(k['params'][key]) == _canonical(value) for key, value in fx.get('params', {}).items())
+               for k, fx in zip(kept, effects)):
+            return True
+    return False
+
+
 def host_chain(effects, table):
     """What the host is given for a layer's effects: the type, the raw value that selects it, every control of the type at what the project says or
     the table's default."""
     chain = []
     for place, fx in enumerate(effects):
-        name = fx['type']
-        where = f'effect {place + 1} ({name})'
-        if name not in table:
-            raise SurgeError(f"there is no effect '{name}' (sfx.py surge --effects lists them: {', '.join(sorted(table))})")
-        spec, given = table[name], fx.get('params', {})
+        spec, given = _checked(place, fx, table)
         params = {}
-        for key, value in given.items():
-            p = spec['params'].get(key)
-            if p is None:
-                raise SurgeError(f"{where} has no control '{key}' (it has {', '.join(spec['params'])})")
-            if 'values' in p:
-                if value not in p['values']:
-                    raise SurgeError(f"{where}: {key} is one of {', '.join(map(str, p['values']))}, not {value!r}")
-            elif isinstance(value, bool) or not isinstance(value, (int, float)) or not p['min'] <= value <= p['max']:
-                raise SurgeError(f"{where}: {key} is {_n(p['min'])} to {_n(p['max'])} {p['unit']}, not {value!r}")
         for key, p in spec['params'].items():
             value = given.get(key, p['default'])
             params[p['plugin']] = value if 'values' in p else {'unit': p['unit'], 'value': float(value)}
@@ -243,14 +295,15 @@ class Effects(surge.Provider):
         else:
             self._locate()
             host_chain(layer['surge_fx']['effects'], self.table())
-            seconds = float(layer['length']) + tail_frames(layer['surge_fx']) / RATE
-            if seconds > MAX_JOB_S:
-                raise SurgeError(f'a layer and the tail of its effects are {seconds:.1f} s together: at most {MAX_JOB_S:g} s go through effects')
+            frames = job_frames(layer['length'], layer['surge_fx'])
+            if frames > MAX_JOB_FRAMES:
+                raise SurgeError(f'a layer and the tail of its effects are {frames / RATE:.1f} s together: at most {MAX_JOB_S:g} s go through effects')
 
     @staticmethod
     def _no_take(layer):
         names = ', '.join(fx['type'] for fx in layer['surge_fx']['effects'])
-        return SurgeError(f"its effects ({names}) have no recorded take: render with --record-takes --config CONFIG to record one, or bring back the project's {surge.FOLDER} folder")
+        return SurgeError(f"its effects ({names}) have no recorded take, and their names and values were not checked (sfx.py validate checks them where "
+                          f"music-production is found): render with --record-takes --config CONFIG to record one, or bring back the project's {surge.FOLDER} folder")
 
     def apply(self, layer, dry, channels, place, key, credit=None):
         """The wet layer (n frames for a mono sound, n x 2 for a stereo one) for `dry`, its own signal at unit gain."""

@@ -83,6 +83,11 @@ the check and the listener say:
 | `rumble(start, cutoff, length, gain=0, attack=0.01)` | low mass: brown noise under a low-pass, dying away |
 | `crack(start, gain=-6, cutoff=2500, length=0.008)` | the contact at the front of a hit |
 | `whoosh(start, length, low, high, gain=0, q=1.5, color='pink', peak=0.6)` | air moving past: noise through a band-pass that sweeps up and back |
+| `voice(name, syllables, start=0, notes=None, gain=0, pan=None)` | a voice of the project (`save(..., voices={...})`) saying syllables (`['ma', 'ri', 'o', ',', 'ta']`); its length is theirs |
+| `babble(name, text, emotion='neutral', question='rise', start=0, gain=0, pan=None)` | a voice speaking a line of text in any language in its dialect, with its timing table; give it a sound of the `voice` category |
+| `blips(name, text, emotion='neutral', wave='square', start=0, gain=0, pan=None)` | the same line as one short tone a character, with the same timing table |
+| `call(name, kind, start=0, gain=0, pan=None)` | a creature's call in a voice: `idle`, `alert`, `attack`, `hurt` or `death` |
+| `bank(sid, name, notes='', count=None, emotion='neutral', **extra)` | a whole sound: the voice's bank of syllables, one a variant, for a game to play while text appears |
 
 ## Shapes and filters
 
@@ -100,4 +105,4 @@ the check and the listener say:
 | Builder | What it makes |
 |---|---|
 | `sound(id, category, notes, layers, chain=None, **extra)` | one sound; `extra` takes `channels`, `variants`, `trim_db`, `vary`, `use`, `loop`, `peak_at`, `style`, `crackle` |
-| `save(path, title, sounds, **extra)` | checks the project and writes it; `extra` takes `variants`, `seed`, `style`, `flows`, `level`, `notes` |
+| `save(path, title, sounds, **extra)` | checks the project and writes it; `extra` takes `variants`, `seed`, `style`, `flows`, `level`, `notes`, `voices`, `dialects` |

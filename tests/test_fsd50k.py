@@ -222,6 +222,12 @@ class Import(unittest.TestCase):
         self.folder = dataset(helpers.scratch(f'fsd50k-data-{self._testMethodName}'), three_clips())
         self.library = helpers.scratch(f'fsd50k-lib-{self._testMethodName}')
 
+    def test_the_library_it_makes_is_passed_by_godot_and_one_that_was_there_is_left_alone(self):
+        fsd50k.add(self.folder, self.library / 'made', check_md5=False, log=lambda *a: None)
+        self.assertTrue((self.library / 'made' / '.gdignore').is_file())
+        fsd50k.add(self.folder, self.library, check_md5=False, log=lambda *a: None)
+        self.assertFalse((self.library / '.gdignore').exists())
+
     def test_only_cc0_recordings_are_imported_with_provenance_and_screen(self):
         r = fsd50k.add(self.folder, self.library, check_md5=False, log=lambda *a: None)
         self.assertEqual((r['pack'], r['files'], r['passing']), ('fsd50k-eval', 2, 1))

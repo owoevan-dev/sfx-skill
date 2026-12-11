@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.5.0
+
+- **Voices.** A project names voices for its characters, stylized by design and never an imitation of a person (human, critter, robot or
+  whisper, with a size, pitch, range, pace, breath and roughness; left to its defaults, a voice is a light character quicker than speech,
+  and references/voices.md gives starting points for six roles, from a sprite to a brute), and a `voice` layer says made-up syllables in
+  one: a glottal pulse through a model of the vocal tract, its vowels and consonants from measured speech, every resonance scaled by the
+  voice's size. `sfxkit` has `voice(...)`, and references/voices.md tells what each setting does.
+- **A line of text in any language, spoken in a made-up one.** A `babble` layer turns text into syllables by what kind each character is (a
+  Han character, a kana or a Hangul block one syllable, a word of letters about one for every two and a half letters, punctuation a pause),
+  so no language is listed; a dialect gives a people its own syllables (by default a small, soft set), and a word always sounds the same in it. An emotion moves the
+  pace, pitch and range, a question rises. Each render times every character of the text, in `resolved.json` and in a `<file>.timing.json`
+  beside each exported file, for a game to show the text with the voice; the new `voice` category renders a line once and the check leaves its
+  syllables' bursts alone.
+- **Blips, banks and creature calls.** A `blips` layer sounds the same line as one short tone a character, with the same timing. A sound can be
+  a voice's `bank` of syllables (up to 64, one a variant) for a game to play while any text appears; the export lists its pace and pauses,
+  Godot gets its randomizer, and references/voices.md gives the GDScript, C# and JavaScript that play it. A `call` layer is a creature's
+  idle murmur, alert, attack, hurt cry or death in a voice. `sfxkit` has `blips(...)`, `call(...)` and `bank(...)`.
+- **The audition page speaks the lines.** A line's card shows its text in a dialogue box, revealed by its timing table as each clip plays
+  ("previous, then this" reveals each version by its own), and a bank's card plays any line typed into it a syllable a letter, as a game
+  would; the typed line stays in the page.
+- `validate` looks each layer's Surge XT effects up in music-production's table where it finds one, so that an effect, a control or a value a
+  recording would refuse is named before any render; it says when it could not look.
+- What would stop a render on a layer (a library, pack or recording not there, a recording that needs an FFmpeg there is not, an instrument with
+  no configuration, recordings whose licences cannot share a file) stops it before it makes its folder, so the same name can be used again; a
+  render that stops later keeps its folder and says to render into a new one.
+- `samples` names `--library` when a pack is not in the library, and `render --help` says that a layer's effects are recorded like a Surge layer.
+- An import that makes a library's folder puts a `.gdignore` in it, so a library kept inside a Godot project is not imported by the editor.
+- Where `--config` is left out, `render`, `banks` and `doctor` take music-production's configuration from `MUSIC_SKILL_CONFIG`, as
+  music-production's own commands do; `doctor` says which configuration it used, and FFmpeg is found as before.
+
 ## 0.4.0
 
 - **FFmpeg is found in the folders the PATH names, in their order.** A file called `ffmpeg` in the folder you work in is no longer found first on

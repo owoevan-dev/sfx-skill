@@ -45,10 +45,14 @@ def cmd_doctor(args):
           'music-production: not found (needed only for instrument and Surge layers and Surge XT effects; one installed as a plugin sits in a folder of its '
           'own: name it with --music-skill DIR; it comes only from https://github.com/owoevan-dev/music-skill)')
     try:
-        config = mpbridge.load_config(args.config) if args.config else None
+        path, where = mpbridge.configuration(args.config)
+        config = mpbridge.load_config(path) if path is not None else None
     except mpbridge.MusicSkillError as error:
         print(f'configuration: {error}')
         return 1
+    print(f'configuration: {path} (from {where})' if path is not None else
+          "configuration: none (instrument and Surge layers and effects need music-production's: name it with --config CONFIG, or set "
+          f'{mpbridge.CONFIG_ENV} to its absolute path)')
     print(f'Surge XT: {surge.status(config, skill)}')
     print(f'Surge XT effects: {surgefx.status(config, skill)}')
 
@@ -61,9 +65,9 @@ def cmd_doctor(args):
               '--ffmpeg PATH or put ffmpeg on the PATH)')
     else:
         print(_ffmpeg_line(ff, mpbridge.missing_features(mpbridge.ffmpeg_features(ff, env=mpbridge.child_env(args.tmp)))))
-    if args.config:
+    if path is not None:
         if skill:
-            proc = mpbridge.run_studio(skill, ['doctor', '--config', args.config], env=mpbridge.child_env(args.tmp))
+            proc = mpbridge.run_studio(skill, ['doctor', '--config', path], env=mpbridge.child_env(args.tmp))
             if proc.returncode == 0:
                 print('music-production doctor: OK')
             else:

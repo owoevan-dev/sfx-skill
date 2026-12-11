@@ -68,6 +68,16 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(proc.returncode, 1)
         self.assertIn('already holds files', proc.stdout + proc.stderr)
 
+    def test_render_help_names_the_effects_where_takes_are_recorded(self):
+        """A layer's effects are recorded as takes like a Surge layer's notes; the help named Surge layers only, and --config not even those (0.4.0)."""
+        import sfx
+        command = next(a for a in sfx.build_parser()._actions if a.dest == 'command').choices['render']
+        helps = {a.dest: ' '.join(a.help.split()) for a in command._actions if a.help}
+        for dest in ('record_takes', 'config'):
+            self.assertIn('Surge layers', helps[dest], dest)
+            self.assertIn("layers' effects", helps[dest], dest)
+        self.assertIn("layers' effects", ' '.join(run('render', '--help').stdout.split()))
+
 
 class Banks(unittest.TestCase):
     def test_banks_lists_the_presets_of_the_usable_banks(self):
@@ -88,6 +98,15 @@ class Banks(unittest.TestCase):
         self.assertIn('credit: not usable', proc.stdout)
         listing = json.loads(run('banks', '--config', config, '--json').stdout)
         self.assertEqual({b['name']: len(b['presets']) for b in listing}, {'default': 2, 'free': 2, 'credit': 0})
+        found = subprocess.run([sys.executable, str(SFX), 'banks', '--find', 'vibra'], capture_output=True, text=True, encoding='utf-8', errors='replace',
+                               env=dict(helpers.child_env(), MUSIC_SKILL_CONFIG=str(config)), timeout=300)
+        self.assertEqual(found.returncode, 0, found.stdout + found.stderr)
+        self.assertIn('0:11 Vibraphone', found.stdout)
+        self.assertIn(f'NOTE: --config {config} (from MUSIC_SKILL_CONFIG)', found.stderr)
+        none = run('banks')
+        self.assertEqual(none.returncode, 1)
+        self.assertIn('--config', none.stdout)
+        self.assertIn('MUSIC_SKILL_CONFIG', none.stdout)
 
 
 if __name__ == '__main__':

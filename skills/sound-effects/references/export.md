@@ -13,6 +13,11 @@ engine takes, into a new folder:
   for the record or an optional credit; a recording under another licence is named with what it asks). Each file of a
   sound lists the `recordings` it plays, because variants can play different takes.
 - `files.json`: every file with its size and SHA-256 (what `clean` goes by).
+- For a line of text (`babble`, `blips`): `<file>.timing.json` beside each of its files, when every character of the text starts and ends
+  in that file's frames, moved by the delay its codec adds and held inside the file as it decodes (references/voices.md); its manifest
+  entry names it.
+- For a bank of syllables: its manifest entry's `bank`, the voice's pace (`rate`, syllables a second), `pitch_hz` and the pauses
+  (`pauses_s`) a game needs to play it one syllable a letter; for Godot, its randomizer as for any sound with variants.
 
 `--formats wav,flac,ogg,mp3` adds formats (WAV is the default for every target). FLAC, Ogg Vorbis and MP3 are encoded by
 FFmpeg (`--ffmpeg`, `SFX_SKILL_FFMPEG`, music-production's configuration with `--config`, or the PATH), from the 24-bit masters for the lossy formats (Vorbis
@@ -22,9 +27,9 @@ before writing anything.
 
 | Target | What it writes | Why (source) |
 |---|---|---|
-| `godot` | WAV; for each one-shot with variants an AudioStreamRandomizer, `<sound>.tres` (random without repeats, `random_pitch` 1, `random_volume_offset_db` 0); `--res-path` (default `res://sfx`) is the project folder the files go in | Godot recommends WAV for short, repeated sound effects and Ogg Vorbis for long sounds, and follows a WAV file's own loop by default (Godot docs, *Importing audio samples*; *AudioStreamRandomizer*) |
-| `unity` | WAV; suggested import settings per sound: PCM and Decompress On Load for short sounds, ADPCM for noisy hits played in numbers (impacts and foley up to 2 s), Vorbis for longer ones, Streaming for stereo loops from 15 s and Compressed In Memory for shorter or mono ones, which several sources can share (the 2 s and 15 s lines are this skill's; settings read from the Unity 6.6 manual, and an export imported into Unity 6000.5 kept every clip's channels, rate and length); an Audio Random Container for variants | Unity 6.6 Manual, *Audio Clip Import Settings reference*, *Audio playlist randomization*; no `.meta` files, which Unity makes itself |
-| `unreal` | 16-bit WAV; loops through the Looping flag of the Sound Wave or Wave Player; variants through a Sound Cue Random node with Randomize Without Replacement | Unreal converts every import to 16 bits and does not dither 24-bit files, so it recommends 16-bit files (UE 5.9, *Importing Audio Files*; *Sound Cue Reference*) |
+| `godot` | WAV; for each one-shot with variants an AudioStreamRandomizer, `<sound>.tres` (random without repeats, `random_pitch` 1, `random_volume_offset_db` 0), except a line of text, whose game must play the file whose timing table it reads; `--res-path` (default `res://sfx`) is the project folder the files go in | Godot recommends WAV for short, repeated sound effects and Ogg Vorbis for long sounds, and follows a WAV file's own loop by default (Godot docs, *Importing audio samples*; *AudioStreamRandomizer*) |
+| `unity` | WAV; suggested import settings per sound: PCM and Decompress On Load for short sounds, ADPCM for noisy hits played in numbers (impacts and foley up to 2 s), Vorbis for longer ones, Streaming for stereo loops from 15 s and Compressed In Memory for shorter or mono ones, which several sources can share (the 2 s and 15 s lines are this skill's; settings read from the Unity 6.6 manual, and an export imported into Unity 6000.5 kept every clip's channels, rate and length); an Audio Random Container for variants, except a line of text's, whose game plays the take whose timing file it reads | Unity 6.6 Manual, *Audio Clip Import Settings reference*, *Audio playlist randomization*; no `.meta` files, which Unity makes itself |
+| `unreal` | 16-bit WAV; loops through the Looping flag of the Sound Wave or Wave Player; variants through a Sound Cue Random node with Randomize Without Replacement, except a line of text's, played a take at a time with its timing file | Unreal converts every import to 16 bits and does not dither 24-bit files, so it recommends 16-bit files (UE 5.9, *Importing Audio Files*; *Sound Cue Reference*) |
 | `roblox` | WAV (FLAC, Ogg or MP3 on request); counts the uploads, one per variant | files under 20 MB, 7 minutes and 48 kHz; 100 assets per 30 days for an unverified account, 2000 when ID verified (Roblox, *Audio assets*) |
 | `web` | WAV (Ogg and MP3 on request) | play with `decodeAudioData` and an `AudioBufferSourceNode`, `loop = true` for loops; Safari plays Ogg Vorbis only from 18.4 (WebKit's release notes), and MDN gives a codec latency of at least 100 ms for Vorbis and MP3 (MDN, *Web audio codec guide*) |
 | `generic` | 16-bit and 24-bit WAV | nothing engine-specific |
@@ -33,7 +38,8 @@ before writing anything.
 
 A render holds hundreds of files. Keep render and export folders out of what the game ships. Each render carries a
 `.gdignore`, so a Godot project skips it; in Unity keep them outside `Assets`. Copy the export's `sfx/` where the game
-wants it. In Godot, a one-shot's variants come with a `<sound>.tres`; a loop is one file, `<sound>_01.wav` (a long loop can go as Ogg
+wants it. In Godot, a one-shot's variants come with a `<sound>.tres` (a bank's always; a line of text's never, since the game plays the
+file whose timing table it reads); a loop is one file, `<sound>_01.wav` (a long loop can go as Ogg
 to keep it small: `--formats ogg`, then switch Loop on in the Import dock).
 
 ## Playing on the web

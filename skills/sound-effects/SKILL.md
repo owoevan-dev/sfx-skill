@@ -1,10 +1,10 @@
 ---
 name: sound-effects
-description: "Designs and makes original sound effects for games and apps. The agent designs each sound for the brief, as layers it writes and edits (transients, bodies, low end and tails from oscillators, FM, chip voices, noise, struck modes, rain, wind, instruments and CC0 field recordings) or from recipes it adapts; scripts render every sound with variants, level the set, measure each sound and build a one-file audition page where the game's developer listens and leaves feedback. It covers interface sounds (clicks, confirmations, errors), retro chip sounds, sci-fi (zaps, charges, shields, explosions), magic (sparkles, casts, heals, curses), impacts (punches, wood, metal, glass, swings), layered designs for anything else (doors, footsteps, mechanisms) and seamless ambience loops, with exports for Godot, Unity, Unreal, Roblox and the web. Use it whenever the user wants sound effects, UI sounds, game sounds or ambience loops for a game or an app, even if they only ask for 'some sounds'."
+description: "Designs and makes original sound effects for games and apps. The agent designs each sound for the brief, as layers it writes and edits (oscillators, FM, chip voices, noise, struck modes, rain, wind, instruments and CC0 field recordings) or from recipes it adapts; scripts render every sound with variants, level the set, measure each sound and build a one-file audition page where the game's developer listens and leaves feedback. It covers interface sounds (clicks, confirmations, errors), retro chip sounds, sci-fi (zaps, charges, explosions), magic (sparkles, heals), impacts (punches, wood, metal, glass), layered designs (doors, footsteps, mechanisms), seamless ambience loops and characters who talk without words (babble from text in any language, blips, syllable banks, creature calls), with exports for Godot, Unity, Unreal, Roblox and the web. Use it whenever the user wants sound effects, UI sounds, game sounds, character voices or ambience loops for a game or an app, even if they only ask for 'some sounds'."
 license: MIT
 compatibility: "Python 3.10+ with NumPy. FFmpeg, if present, adds FLAC, Ogg and MP3 and reads recordings that are not WAV. An installed music-production skill adds layers on sampled instruments and Surge XT. CC0 field recordings are an optional download from the FSD50K dataset, with the user's agreement. No audio model."
 metadata:
-  version: "0.4.0"
+  version: "0.5.0"
 ---
 
 # Sound effects
@@ -35,10 +35,15 @@ Run the commands from the game's project folder, by the full path of this skill'
 1. **Setup.** `python scripts/sfx.py doctor` passes (Python and NumPy; without NumPy it prints the command that installs
    them) and shows whether FFmpeg and a sample library (`--library LIB` for one elsewhere) are there and whether it finds
    music-production, which brings Surge XT. With `--config <music-production configuration>` it also checks
-   music-production's own setup and whether Surge XT can play; without it, it says so. It looks for music-production beside this skill
+   music-production's own setup and whether Surge XT can play; without it, it says so. Where `--config` is left out, `doctor`, `render` and
+   `banks` take the file `MUSIC_SKILL_CONFIG` names, as music-production's commands do, and `doctor` says which it used. A configuration is
+   needed only once a sound has an `instrument` layer, or a `surge` layer or `surge_fx` whose take is not kept beside the project (a kept
+   take plays without one; voices, synthesis and recordings need none); then, if the user has not named one and that is not set, look in
+   `~/.music-skill/`, where music-production's setup writes it: one file there, check it with `doctor --config FILE` and use it; several,
+   ask which; none, ask. Search nowhere else. It looks for music-production beside this skill
    and in `~/.claude/skills`; installed as a plugin, music-production sits in a folder of its own, so when it is among your
    skills but `doctor` does not find it, find that folder (the one holding `scripts/studio.py`, under your plugins folder)
-   and pass it as `--music-skill DIR` to `doctor`, `surge` and `render`, before suggesting an install. A configuration names programs that run: pass only the one
+   and pass it as `--music-skill DIR` to `doctor`, `surge`, `validate` and `render`, before suggesting an install. A configuration names programs that run: pass only the one
    music-production's setup wrote here or the user names, never one that came with a project or a download.
 2. **Brief and palette.** Write down what the request settles and what it leaves open: the game, its world and
    materials, its style, which events need sounds, how often each is heard, which are loops (weather, rooms,
@@ -94,6 +99,11 @@ Run the commands from the game's project folder, by the full path of this skill'
      --effects` lists Surge XT's, and a layer's `surge_fx` goes through up to four, recorded and kept like a Surge layer's take (same section).
    - **Instruments**, for pitched notes on sampled instruments: `python scripts/sfx.py banks --config CONFIG --find
      marimba` lists what an installed music-production skill offers.
+   - **Voices**, for characters who talk without words: name the project's `voices`, each stylized for its character and never an
+     imitation of a person (copy the nearest of the guide's starting points for roles and change its size, pitch, pace and made-up
+     `dialect`), and give a sound of the `voice` category a `babble` layer with the line of text in any language (or `blips`, a tone a
+     character), a `voice` layer with syllables, a creature's `call`, or make the sound a `bank` of syllables for the game to play while
+     any text appears. Each render times every character of a line for the game. Read [voices.md](references/voices.md) first.
 
    Add `flows` for the sequences a player hears together (hover, select, confirm). `python scripts/sfx.py validate
    project.json` passes.
@@ -106,7 +116,8 @@ Run the commands from the game's project folder, by the full path of this skill'
 5. **Listen.** Send the user `audition.html`. It plays each variant, random variants without repeats, rapid repeats
    and the flows; loops play looping, with a button that starts two seconds before the join. The user sets a level,
    chooses keep / change / drop and writes notes per sound, then copies the feedback JSON back to you. If the game has
-   music, they can load a track from their computer and hear the sounds over it. The page shows itself in English,
+   music, they can load a track from their computer and hear the sounds over it. A line of text shows in a dialogue box,
+   revealed as its clip plays; on a bank's card they type any line and hear it a syllable a letter. The page shows itself in English,
    Traditional or Simplified Chinese, Japanese or Korean, as their browser asks or they choose; the feedback reads the same
    in every language.
 6. **Revise.** Turn each note into design changes (a layer added, swapped or moved; a recipe's parameters;
@@ -173,9 +184,9 @@ measures well: report measurements as measurements and let the user's ears decid
 | Command | Does |
 |---|---|
 | `recipes [--category ui] [--name ui.confirm [--layers]] [--json]` | lists recipes, their parameters, ranges, variation and rules; `--layers` prints one recipe's layers and chain |
-| `validate PROJECT` | checks a project file |
+| `validate PROJECT [--music-skill DIR]` | checks a project file, and its layers' Surge XT effects in music-production's table where it finds one |
 | `expand PROJECT --output NEW [--sound ID]` | writes a project in which recipe sounds are explicit layers |
-| `banks --config CONFIG [--find TEXT] [--bank NAME] [--json]` | lists the sample banks instrument layers may use and their presets |
+| `banks [--config CONFIG] [--find TEXT] [--bank NAME] [--json]` | lists the sample banks instrument layers may use and their presets |
 | `samples [--library LIB] [--download-fsd50k DATA] [--add-fsd50k DATA] [--add FOLDER_OR_ZIP [--licence L] [--author NAME] [--confirm-licence]] [--labels] [--find TEXT [--passing] [--not WORD] [--min-seconds S] [--max-seconds S] [--limit N]] [--events PACK/FILE [--min-gap S] [--even] [--limit N]] [--map PACK/FILE] [--spectrogram PACK/FILE ... [--output FOLDER]] [--json]` | lists the recorded sources sample layers may use; fetches and imports FSD50K's CC0 recordings; imports packs the user saved; finds recordings, best first; lists a recording's strikes as takes; prints its time map |
 | `surge [--find WORDS] [--role ROLE] [--character WORDS] [--id ID] [--effects [TYPE]] [--limit N] [--music-skill DIR] [--json]` | lists the Surge XT patches a `surge` layer can play, with how each measured; `--id` says what one's macros and mod wheel move; `--effects` lists the effects a layer can go through, or one type's controls |
 | `music SONG [--track ID --bars 5-6] [--json]` | prints what a music-production project (or a `.mid` file) declares; with `--track` and `--bars`, the written notes of those bars for an `instrument` or `surge` layer |

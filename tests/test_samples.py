@@ -122,6 +122,18 @@ class Import(unittest.TestCase):
         for left_out in ('Shop.url', 'desktop.ini', '._woodKnock_light_000.wav'):
             self.assertNotIn(left_out, names)
 
+    def test_a_library_the_import_makes_is_passed_by_godot(self):
+        """A library kept inside a Godot project had every recording imported by the editor (0.4.0): the import that makes the folder puts a .gdignore
+        in it, and a folder that was there is left as it was."""
+        samples.add(as_folder(self.folder / 'My Wood Pack', pack_members()), self.library, licence='CC0-1.0')
+        self.assertEqual((self.library / '.gdignore').read_bytes(), b'')
+        samples.add(as_folder(self.folder / 'Again', pack_members()), self.library, licence='CC0-1.0')
+        self.assertEqual((self.library / '.gdignore').read_bytes(), b'')
+        mine = self.folder / 'mine'
+        mine.mkdir()
+        samples.add(as_folder(self.folder / 'Other Pack', pack_members()), mine, licence='CC0-1.0')
+        self.assertFalse((mine / '.gdignore').exists())
+
     def test_a_zip_is_imported_the_same_way(self):
         r = samples.add(as_zip(self.folder / 'pack.zip', pack_members()), self.library, licence='CC0-1.0')
         self.assertEqual((r['pack'], r['added']), ('pack', 3))

@@ -120,6 +120,23 @@ class RecordingEvents(unittest.TestCase):
         self.assertAlmostEqual(takes[0]['offset'], 0.248, delta=0.004)
         self.assertAlmostEqual(takes[1]['offset'], 0.698, delta=0.004)
 
+    def test_a_pack_not_in_the_library_names_the_option_this_command_has(self):
+        """`samples` names its library with --library; 0.4.0 told it to add another --samples, which only render has."""
+        folder = helpers.scratch('agent_events_no_pack')
+        x = np.zeros((RATE, 1))
+        self.strike(x[:, 0], 0.25, 0.8)
+        members = {'hit.wav': ts.wav_bytes(x, rate=RATE), 'License.txt': ts.CC0_TEXT.encode('utf-8')}
+        samples.add(ts.as_folder(folder / 'Hit Pack', members), folder / 'library', licence='CC0-1.0')
+        for asked in (('--events', 'other-pack/hit'), ('--map', 'other-pack/hit'), ('--spectrogram', 'other-pack/hit', '--output', folder / 'pictures')):
+            proc = run('samples', '--library', folder / 'library', *asked)
+            self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+            self.assertIn("no pack 'other-pack'", proc.stdout)
+            self.assertIn('name that one with --library', proc.stdout)
+            self.assertNotIn('--samples', proc.stdout)
+        library = samples.Library(folder / 'library')
+        with self.assertRaisesRegex(samples.SampleError, 'name that one too with another --samples'):
+            library.entry('other-pack', 'hit')                      # render names its libraries with --samples, as many as it needs
+
 
 class TakeGain(unittest.TestCase):
     def layer(self, take):

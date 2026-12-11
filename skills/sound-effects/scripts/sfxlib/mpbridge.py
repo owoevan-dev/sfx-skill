@@ -10,6 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+CONFIG_ENV = 'MUSIC_SKILL_CONFIG'            # music-production's commands take the file it names when --config is left out
 REQUIRED_ENCODERS = ('pcm_s16le', 'pcm_s24le', 'pcm_f32le', 'libvorbis', 'libmp3lame', 'flac')
 REQUIRED_DECODERS = ('vorbis', 'mp3', 'flac')
 REQUIRED_FILTERS = ('ebur128', 'aresample')
@@ -42,6 +43,28 @@ def find_music_skill(explicit=None, here=None, home=None):
         if _is_skill(folder):
             return folder
     return None
+
+
+def configuration(given):
+    """(path, where) of music-production's configuration: the one given with --config, else the file MUSIC_SKILL_CONFIG names, read as
+    music-production's commands read it (an absolute path, a leading ~ alone or before a slash being the home folder); (None, None) with neither.
+    A relative path there is refused, as music-production refuses it: each folder a command runs in would find another file. Nowhere else is
+    searched (music-production's guide has the agent look in ~/.music-skill/ itself), since a configuration names the programs that run."""
+    if given:
+        return Path(given), '--config'
+    named = os.environ.get(CONFIG_ENV, '')
+    if not named:
+        return None, None
+    if named == '~':
+        path = Path.home()
+    elif named.startswith(('~/', '~\\')):
+        path = Path.home() / named[2:].lstrip('/\\')
+    else:
+        path = Path(named)
+    if not path.is_absolute():
+        raise MusicSkillError(f"{CONFIG_ENV} names a relative path ({named}): give the configuration's absolute path, so that a command finds the "
+                              'same file in every folder')
+    return path, CONFIG_ENV
 
 
 def load_config(path):

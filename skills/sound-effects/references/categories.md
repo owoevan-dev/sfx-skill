@@ -110,3 +110,10 @@ lower `turbulence` if one swell repeats too plainly.
   aversion through neural synchronisation. *Nature Communications* 10, 3671.
 - Blumstein, D. T., Bryant, G. A. and Kaye, P. (2012). The sound of arousal in music is context-dependent. *Biology
   Letters* 8(5), 744-747.
+
+## Voice (`voice`): characters who speak
+
+No recipes: a voice is written as a `voice`, `babble`, `blips` or `call` layer in a voice the project names, or as a `bank` of its syllables
+(references/voices.md). The category renders one variant unless a sound asks for more (a bank's variants are its syllables), and the check leaves alone what a voice is made of, the onsets and bursts of its syllables
+(references/checks.md, "A voice").
+

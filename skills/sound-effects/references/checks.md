@@ -167,6 +167,16 @@ the row says so. A band that never falls 10 dB is held. A loop has no decay. The
 The 1 ms, -40 dB, twice the step, 3 dB, 6 dB, 0.001, 0.5 dB, -0.2, "more than half", 12 dB, 20 ms, 50 ms and 150 ms
 and the 3 dB of `buried_event` and `loop_level`, 20 dB of `loop_halves` and the thresholds of `stray_attack` are this skill's choices, set to catch faults rather than to grade sounds.
 
+## A voice
+
+A sound of the `voice` category speaks: its consonants start abruptly, its stops burst, its syllables (or blips) come one after another,
+and a line said more than once differs in timing by design. So four flags are not raised for it, each for its reason: `click` (a stop's burst is a
+short broadband spike by nature; only where every layer of the sound is a voice's, since a click in a tone or a recording under it is a fault),
+`buried_event` (a loop's events; a voice is not looped), `peak_at` (the loudest syllable is wherever the line puts it) and `variant_timing`
+(the variants of a line start their syllables at their own times). `stray_attack` reads only an instrument's notes, so a voice raises none
+and an instrument under a voice is read as anywhere. The voice's own tests still run the click detector on every join between vowels, its
+guard around the loudest millisecond off, and find nothing. Every other check applies as to any sound.
+
 ## The level step
 
 `match` (the default) brings every file of the set to one loudness plus its sound's `trim_db`: the level asked for in

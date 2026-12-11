@@ -107,8 +107,7 @@ class Godot(Base):
             '\tprint("LOOP ", w.loop_mode, " ", w.loop_begin, " ", w.loop_end, " ", w.stereo)\n'
             '\tquit()\n', encoding='utf-8')
         godot = str(godot_or_none())
-        subprocess.run([godot, '--headless', '--path', str(proj), '--import'], capture_output=True, timeout=300,
-                       env=helpers.child_env())
+        helpers.godot_import(godot, proj)
         result = subprocess.run([godot, '--headless', '--path', str(proj), '--script', 'res://check.gd'],
                                 capture_output=True, text=True, timeout=300, env=helpers.child_env())
         lines = [l for l in result.stdout.splitlines() if l.startswith(('TRES', 'LOOP'))]
@@ -164,6 +163,8 @@ class Targets(Base):
         x = np.random.default_rng(1).standard_normal((48000, 1)) * 0.1
         y = np.concatenate([np.zeros((120, 1)), x])[:48000]
         self.assertAlmostEqual(export.time_shift_ms(x, y), 2.5)
+        late = np.concatenate([np.zeros((2 * 48000 + 500, 1)), x])                  # a sound that starts after two seconds of silence
+        self.assertAlmostEqual(export.time_shift_ms(late, np.concatenate([np.zeros((120, 1)), late])[:len(late)]), 2.5)
 
     def test_ffmpeg_is_told_what_it_reads_and_opens_nothing_else(self):
         calls = []

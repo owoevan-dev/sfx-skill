@@ -67,7 +67,8 @@ def _state(now, then, folder, other):
         return {'state': 'new'}
     files = {v['n']: v['file'] for v in now['variants']}
     earlier = {v['n']: v['file'] for v in then['variants']}
-    if set(files) == set(earlier):
+    told = [v.get('timing') for v in now['variants']] == [v.get('timing') for v in then['variants']]     # a line's text and its times
+    if set(files) == set(earlier) and told:
         pairs = [((other / earlier[n]), (folder / files[n])) for n in sorted(files)]
         for pair in pairs:
             for path in pair:

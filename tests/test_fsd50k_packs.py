@@ -9,6 +9,7 @@ import re
 import unittest
 import urllib.error
 import zipfile
+from pathlib import Path
 from unittest import mock
 
 import numpy as np
@@ -190,6 +191,7 @@ class Import(unittest.TestCase):
         x = lib.recording('fsd50k-eval', '100')
         self.assertAlmostEqual(float(np.max(np.abs(x))), samples.PEAK, places=6)
         self.assertEqual(lib.provenance('fsd50k-dev', '200')['author'], 'author200')
+        self.assertTrue((self.folder / 'library' / '.gdignore').is_file())             # a library inside a Godot project is not imported
 
     def test_importing_again_changes_nothing(self):
         fsd50k.add_packs(self.folder / 'packs', self.folder / 'library', log=lambda m: None)
@@ -545,6 +547,46 @@ class CommandLine(unittest.TestCase):
         download.assert_called_once()
         add.assert_called_once()
         add_packs.assert_not_called()
+
+    def test_a_download_inside_a_new_library_leaves_the_library_passed_by_godot(self):
+        """`--library audio/lib --download-fsd50k audio/lib/downloads` made audio/lib as the downloads' parent, so that the import found a folder
+        that was there and gave it no .gdignore."""
+        import sfx
+        folder = helpers.scratch('fsd50k_packs_download_inside')
+        stand_in_library(folder / 'source')
+        library = folder / 'audio' / 'lib'
+
+        def download(target, *a, **k):
+            maker.build(folder / 'source', target, log=lambda m: None, also=())
+            return {'parts': []}
+        with mock.patch.object(sfx.fsd50k, 'download_packs', side_effect=download), mock.patch('builtins.print'):
+            code = sfx.main(['samples', '--library', str(library), '--download-fsd50k', str(library / 'downloads'), '--source', 'release'])
+        self.assertEqual(code, 0)
+        self.assertEqual(len(samples.load_index(library)['files']), 2)
+        self.assertTrue((library / '.gdignore').is_file())
+
+    def test_a_download_only_makes_no_library(self):
+        import sfx
+        folder = helpers.scratch('fsd50k_packs_download_only')
+        library = folder / 'lib'
+        with mock.patch.object(sfx.fsd50k, 'download_packs', return_value={'parts': []}), mock.patch('builtins.print'):
+            code = sfx.main(['samples', '--library', str(library), '--download-fsd50k', str(folder / 'cache'), '--download-only', '--source', 'release'])
+        self.assertEqual(code, 0)
+        self.assertFalse(library.exists())
+
+    def test_a_download_only_into_the_library_makes_the_library_it_lands_in(self):
+        """`--download-only` into lib/cache made lib as the cache's parent, and a later import found a folder that was there."""
+        import sfx
+        folder = helpers.scratch('fsd50k_packs_download_only_inside')
+        library = folder / 'lib'
+
+        def download(target, *a, **k):
+            Path(target).mkdir(parents=True, exist_ok=True)
+            return {'parts': []}
+        with mock.patch.object(sfx.fsd50k, 'download_packs', side_effect=download), mock.patch('builtins.print'):
+            code = sfx.main(['samples', '--library', str(library), '--download-fsd50k', str(library / 'cache'), '--download-only', '--source', 'release'])
+        self.assertEqual(code, 0)
+        self.assertTrue((library / '.gdignore').is_file())
 
     def test_add_fsd50k_recognises_a_folder_of_packs(self):
         folder = helpers.scratch('fsd50k_packs_cli')

@@ -4,6 +4,7 @@ Tests write only into work/tests/<run>/..., a new folder per test run; nothing h
 rule: files are deleted only through a clean command, so scratch output is left for the user to clear)."""
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -61,6 +62,20 @@ def godot_or_none():
     return found[-1] if found else None
 
 
+def godot_import(godot, folder):
+    """Imports a Godot project's files before a script runs in it: `--import` where the Godot's help lists it, else (an older Godot, such as
+    4.0, has none, and given it runs the project) the editor's first scan, run until the imported files are there."""
+    folder = Path(folder)
+    shown = subprocess.run([str(godot), '--help'], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60, env=child_env())
+    if '--import' in shown.stdout + shown.stderr:
+        subprocess.run([str(godot), '--headless', '--path', str(folder), '--import'], capture_output=True, timeout=300, env=child_env())
+    imported = folder / '.godot' / 'imported'
+    for _ in range(2):
+        if imported.is_dir() and any(imported.iterdir()):
+            return
+        subprocess.run([str(godot), '--headless', '--editor', '--quit', '--path', str(folder)], capture_output=True, timeout=300, env=child_env())
+
+
 def scratch(name):
     """A new folder for one test under work/tests/<run>/<name> (made, never cleared)."""
     base = Path(local().get('work') or REPO / 'work') / 'tests' / _RUN / name
@@ -69,8 +84,9 @@ def scratch(name):
 
 
 def child_env():
-    """Environment for child processes: TMP and TEMP from local.json, UTF-8 output, no bytecode files."""
+    """Environment for child processes: TMP and TEMP from local.json, UTF-8 output, no bytecode files, no MUSIC_SKILL_CONFIG."""
     env = dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONDONTWRITEBYTECODE='1')
+    env.pop('MUSIC_SKILL_CONFIG', None)              # a test that wants one sets it: the runner's own changes nothing
     tmp = local().get('tmp')
     if tmp:
         env['TMP'] = env['TEMP'] = tmp
