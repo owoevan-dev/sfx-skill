@@ -3,8 +3,11 @@ dialogue box, with the same timing table as babble's.
 
 Which characters sound follows babble's rule (babble.pieces with `each`): every letter, wide character and digit is one tone; a small kana
 joins the tone before it and a long-vowel mark lengthens it; a space, and a joiner inside a word, are a silent beat; punctuation is a silent
-pause, longer at the end of a sentence; anything else (emoji, symbols) is silent and takes no time. A beat is 1 / (rate x 2.5) of a second,
-babble's two and a half letters to a syllable, so that a voice's blips and its babble take about as long over one line.
+pause, longer at the end of a sentence; anything else (emoji, symbols) is silent and takes no time. A letter's beat (a digit's and a space's
+too) is 1 / (rate x 2.5) of a second, babble's two and a half letters to a syllable, and a character babble says as one syllable (a wide
+character, or a small kana with nothing before it) takes a syllable's beat, 1 / rate, a long mark adding 0.8 of it as in babble: so over
+a line of words a voice's blips and its babble take about as long, in any script (a run of digits is quicker in blips, a letter's beat a
+digit, than in babble, a syllable a digit).
 
 Each tone is the voice's pitch (moved by the emotion) and a step within a quarter of its range either way, drawn by SHA-256 of the character,
 so that a letter always sounds the same; a band-limited wave (osc.py), rising in 2 ms and falling over the last 40 % of 60 % of its beat, at
@@ -49,7 +52,9 @@ def plan(text, settings, emotion='neutral'):
         spoken = any('syllable' in i for i in items)       # before the first character, a mark or a space takes no time (as in babble)
         if 'unit' in p:
             note = spread * 0.5 * (_draw('blip', p['unit']) - 0.5)
-            items.append({'syllable': p['unit'], 'length': 1.0 + babble.LONG_FACTOR * p['long'], 'note': note, '_piece': k})
+            syllabic = babble.kind(gs[p['graphemes'][0]]) in ('wide', 'small')     # a character babble says as one syllable
+            beats = babble.LETTERS_PER_UNIT if syllabic else 1.0                    # takes a syllable's beat, a letter or a digit a letter's
+            items.append({'syllable': p['unit'], 'length': beats * (1.0 + babble.LONG_FACTOR * p['long']), 'note': note, '_piece': k})
         elif 'pause' in p:
             length = (babble.END if p['end'] else babble.PAUSE) * babble.LETTERS_PER_UNIT * e['pause'] if spoken else 0.0
             items.append({'pause': '.' if p['end'] else ',', 'length': length, '_piece': k})

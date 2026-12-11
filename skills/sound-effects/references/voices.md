@@ -223,8 +223,11 @@ sound speaks one line.
 
 One short tone for each character a reader sees, as the text would appear in a dialogue box: every letter, wide character and digit sounds;
 a small kana joins the tone before it and a long-vowel mark lengthens it; a space (and an apostrophe or hyphen inside a word) is a silent
-beat, punctuation a silent pause, longer at a sentence's end; emoji and symbols are silent. A beat lasts 1 / (`rate` x 2.5) of a second,
-so a voice's blips take about as long over a line as its babble. Each tone is the voice's `pitch` and a step within a quarter of its
+beat, punctuation a silent pause, longer at a sentence's end; emoji and symbols are silent. A letter's or a digit's beat lasts 1 / (`rate`
+x 2.5) of a second, and a character that babble says as one syllable (a Han character, a kana, a Hangul block) a syllable's, 1 / `rate`, a
+long-vowel mark adding 0.8 of it, so over a line of words a voice's blips take about as long as its babble in any script (a run of digits
+goes quicker: a digit is a letter's beat in blips and a syllable in babble). Each tone is the voice's
+`pitch` and a step within a quarter of its
 `range` either way, drawn from the character itself, so a letter always sounds the same; it sounds for 60 % of its beat (at most 120 ms,
 also in a slowed variant),
 rising in 2 ms and falling over its last 40 %. `wave`: `square` (the default), `pulse`, `triangle`, `saw` or `sine`. `emotion` moves the

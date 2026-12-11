@@ -38,8 +38,8 @@ class WhatSounds(unittest.TestCase):
     def test_one_tone_a_character_a_reader_sees(self):
         self.assertEqual(self.tones('Hello, world!'), list('hello') + list('world'))
         self.assertEqual(self.tones('きゃりー'), ['きゃ', 'り'])             # a small kana joins, a long mark
-        long = [i for i in blips.plan('りー', voice.settings({}))[0] if 'syllable' in i][0]      # lengthens
-        self.assertAlmostEqual(long['length'], 1 + babble.LONG_FACTOR)
+        long = [i for i in blips.plan('りー', voice.settings({}))[0] if 'syllable' in i][0]      # lengthens, by 0.8 of a syllable's beat
+        self.assertAlmostEqual(long['length'], babble.LETTERS_PER_UNIT * (1 + babble.LONG_FACTOR))
         self.assertEqual(self.tones('你好 66 \U0001f389'), ['你', '好', '6', '6'])        # digits sound, an emoji does not
         items = blips.plan("don't", voice.settings({}))[0]
         self.assertEqual([i.get('syllable', i.get('pause')) for i in items], ['d', 'o', 'n', ' ', 't'])     # an apostrophe: a silent beat
@@ -68,6 +68,32 @@ class WhatSounds(unittest.TestCase):
         self.assertEqual(notes('cab')['a'], notes('a bad')['a'])
         self.assertTrue(all(abs(n) <= 6 / 4 + 1e-9 for n in notes('the quick brown fox').values()))
         self.assertGreater(len(set(notes('the quick brown fox').values())), 5)
+
+
+class TheBeatOfACharacter(unittest.TestCase):
+    def test_a_character_babble_says_as_a_syllable_takes_a_syllables_beat(self):
+        """Babble says a Han character, a kana (with a small kana joined to it, or a small kana that has nothing before it), a Hangul block
+        and the other wide characters of East Asian writing as one syllable each, so each of their tones takes a syllable's beat, 1 / rate,
+        and a long mark adds 0.8 of it; a letter and a digit keep a letter's beat, 1 / (rate x 2.5)."""
+        v = voice.settings({'rate': 8})
+        letter, syllable = 1 / (8 * babble.LETTERS_PER_UNIT), 1 / 8
+        events, _ = blips.lay_out(*blips.plan('ab漢きゃ한Ａ7', v)[0::2])
+        tones = [(e['syllable'], e['end'] - e['start']) for e in events if 'syllable' in e]
+        self.assertEqual([t for t, _ in tones], ['a', 'b', '漢', 'きゃ', '한', 'ａ', '7'])
+        np.testing.assert_allclose([s for _, s in tones], [letter, letter, syllable, syllable, syllable, syllable, letter])
+        for text, want in (('りー', syllable * (1 + babble.LONG_FACTOR)), ('ゃ', syllable)):
+            tone = [e for e in blips.lay_out(*blips.plan(text, v)[0::2])[0] if 'syllable' in e][0]
+            self.assertAlmostEqual(tone['end'] - tone['start'], want, msg=text)
+
+    def test_a_line_lasts_about_as_long_in_blips_as_in_babble_in_any_script(self):
+        """So a voice's blips take about as long over a line as its babble, in letters and in the scripts whose characters are syllables
+        (babble's lines are a little longer: a phrase's last syllable is drawn out)."""
+        for text in ('Welcome, traveller! A room for the night?', '一晚三十個銅幣，早餐另算。', 'やっほー！きらきら、見つけた！', '안녕하세요, 여행자님!',
+                     '咖哩拌飯就應該要拌四十九號混泥土，尤其用哈利波特的魔杖來拌會更好'):
+            p = proj([line(text, sid='blipped'), {'id': 'spoken', 'category': 'voice', 'layers': [
+                {'source': {'type': 'babble', 'voice': 'mira', 'text': text}}]}])
+            blipped, spoken = (s['layers'][0]['length'] for s in p['sounds'])
+            self.assertTrue(0.8 < blipped / spoken < 1.1, (text, blipped, spoken))
 
 
 class TheTones(unittest.TestCase):
