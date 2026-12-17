@@ -3,7 +3,6 @@ held to the vowel after it, and the gate: no voice's joins crackle, and a voice'
 do. The gate's bounds: a voice the default's size or larger within 3 dB of the default voice at the same rate at the median of a kind's
 pooled onsets and 5 dB at the 90th percentile (a smaller voice's lines without noise may instead stay within 1 dB of its own values before
 0.5.1), and a line with noise never more than 3 dB under the lower of the default's and its own without the scales."""
-import hashlib
 import math
 import unittest
 from unittest import mock
@@ -352,9 +351,12 @@ class TheConsonants(unittest.TestCase):
             plain = voice.render(line, d, 3)
         x = voice.render(line, d, 3)
         np.testing.assert_array_equal(x, plain)
-        # and as M1's engine rendered it (before 3.2): every sample as a 24-bit master holds it, some of them and its level to show where
-        samples = np.round(x * 8388607).astype('<i4').tobytes()
-        self.assertEqual(hashlib.sha256(samples).hexdigest(), '85a0c70a66501e9982389799db14a3e072377ddd024f6a3ee3ca677080ab1100')
+        # and as M1's engine rendered it (before 3.2): every sample, by eight projections on fixed random vectors (any change of a sample
+        # moves them, rounding on another system does not: a sign flipped moves them by about 100, 10 ms reversed by 5, a stretch
+        # rounded to a millionth by 5e-5), and some samples and its level to show where it parts
+        projections = np.random.default_rng(20261217).standard_normal((8, len(x))) @ x
+        np.testing.assert_allclose(projections, [13.593619506, 27.838081386, -7.772775623, 57.381207405, -58.169996021, 9.202582655,
+                                                 -25.604713424, 46.287425375], rtol=0, atol=1e-7)
         np.testing.assert_allclose([x[i] for i in (7806, 21187, 36799, 45721, 64678, 73599, 92557, 101478)],
                                    [0.153858945, 0.0689871, 0.010562615, -0.017154936, -0.020203173, -0.097748499, -0.234133464, 0.008531166],
                                    atol=1e-7)                                            # it parts
