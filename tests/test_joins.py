@@ -351,16 +351,17 @@ class TheConsonants(unittest.TestCase):
             plain = voice.render(line, d, 3)
         x = voice.render(line, d, 3)
         np.testing.assert_array_equal(x, plain)
-        # and as M1's engine rendered it (before 3.2): every sample, by eight projections on fixed random vectors (any change of a sample
-        # moves them, rounding on another system does not: a sign flipped moves them by about 100, 10 ms reversed by 5, a stretch
-        # rounded to a millionth by 5e-5), and some samples and its level to show where it parts
+        # and as the finer filters alone render it (before the consonants are held), within the bound the project holds renders made on
+        # different systems to (tools/ci_compare.py: -90 dBFS a sample): every sample by eight projections on fixed random vectors (a
+        # difference of that size moves them by about 0.01, rounding on another system by under 0.001; a flipped sign moves them by 116,
+        # 10 ms reversed by 5), and some samples and its level to show where it parts
         projections = np.random.default_rng(20261217).standard_normal((8, len(x))) @ x
         np.testing.assert_allclose(projections, [13.593619506, 27.838081386, -7.772775623, 57.381207405, -58.169996021, 9.202582655,
-                                                 -25.604713424, 46.287425375], rtol=0, atol=1e-7)
+                                                 -25.604713424, 46.287425375], rtol=0, atol=0.05)
         np.testing.assert_allclose([x[i] for i in (7806, 21187, 36799, 45721, 64678, 73599, 92557, 101478)],
                                    [0.153858945, 0.0689871, 0.010562615, -0.017154936, -0.020203173, -0.097748499, -0.234133464, 0.008531166],
-                                   atol=1e-7)                                            # it parts
-        self.assertAlmostEqual(float(np.sqrt(np.mean(x ** 2))), 0.134152201, places=7)
+                                   atol=10 ** (-90 / 20))
+        self.assertAlmostEqual(float(np.sqrt(np.mean(x ** 2))), 0.134152201, delta=10 ** (-90 / 20))
         for k in (-1, 1, 2, -3):                                      # off its pitch: a little, and less a semitone over than under
             lowest = 20 * math.log10(min(voice.noise_scales(d, k).values()))
             self.assertGreater(lowest, -1.0 if k > 0 else -0.9 * abs(k) - 0.2)
