@@ -393,8 +393,8 @@ shapes and amounts are this skill's choice:
 | `hurt` | `a-a-a` from 9 semitones above its pitch down to it | 5 semitones up, rough | 0 |
 | `death` | `o-o-u-u` falling 11 semitones and fading | slower, rough, breathy | -1 |
 
-A call's shape is its own and it goes at the voice's `rate`, so a quicker voice calls shorter; variants move its pitch and pace as for any
-voice layer. A call is not a timed line: it may take Surge XT
+A call's shape is its own and it goes at the voice's `rate` times the shape's own, held to the 1 to 15 syllables a second a voice may have,
+so a quicker voice calls shorter (and the slowest voices call alike); variants move its pitch and pace as for any voice layer. A call is not a timed line: it may take Surge XT
 effects (`surge_fx`), which suit a monster.
 
 ## How it is made
@@ -404,10 +404,16 @@ trigonometric pulse after Rosenberg's model as Kreiman et al. 2015 describe it, 
 skill's choice), its length and height a little uneven
 (jitter and shimmer), with aspiration noise riding on its open phase; through a cascade of resonators, each
 y(n) = A x(n) + B y(n-1) + C y(n-2) with C = -exp(-2 pi BW T), B = 2 exp(-pi BW T) cos(2 pi F T) and A = 1 - B - C (Klatt 1980), whose
-frequencies and bandwidths move between targets a millisecond apart. A nasal adds a resonance and an antiresonance; fricatives and the
-bursts of stops sound through a parallel set of resonators tuned to the cavity in front of the constriction, and a bypass for `f`, `v`,
-`p`, `b`; what leaves the lips is the first difference of the flow (the radiation). Klatt held his coefficients for 5 ms; here they are
-held for each millisecond.
+frequencies and bandwidths are drawn by straight lines between targets a millisecond apart. A nasal adds a resonance and an
+antiresonance; fricatives and the bursts of stops sound through a parallel set of resonators tuned to the cavity in front of the
+constriction, and a bypass for `f`, `v`, `p`, `b`; what leaves the lips is the first difference of the flow (the radiation). Klatt held his
+coefficients for 5 ms; here they are drawn anew every eighth of a millisecond (held for a whole one and stepped, a long tract's low, narrow
+resonances ring at every step, which crackles where one sound meets the next).
+
+A consonant's noise is turned down where the vowel after it is weak between 2 and 10 kHz, where the ear is most sensitive, so that it
+stands over that vowel as it does in the default voice: a long tract's or a low pitch's vowels are weak there and its noise much less so,
+and its consonants would otherwise stand far over its vowels. It is measured for each consonant and vowel at the line's own pitch, and never
+turned up: a consonant that already stood no further over its vowel than the default voice's is left as it was (this skill's rule).
 
 | Part | Values and source |
 |---|---|
@@ -416,16 +422,21 @@ held for each millisecond.
 | Levels | Klatt's: a sonorant or nasal 10 dB under its vowel, a voiced fricative's voicing 13 dB under; the aspiration of a voiceless stop and of `h`, this skill's choice |
 | Timing | a consonant takes about 0.3 to 0.42 of its syllable; a stop's closure about half of that, its burst 8 ms; a pause, a phrase's lengthening (1.3) and the release: this skill's choices |
 
-The line's level is set by the render's level step like any sound's. A minute of voice renders in about two seconds.
+The line's level is set by the render's level step like any sound's. A minute of voice renders in about three seconds on a desktop
+computer.
 
 ## Reading what you made
 
 You cannot hear the voice. `sfx.py readout` reads it like any sound: its bands over time, its strongest harmonics as tonal lines and its
 sudden rises (a stop's burst, a syllable after a pause) as events. The voice's own tests check that each vowel's resonances lie where they
-are set, that the pitch follows its notes and that no click falls where vowels join. A stop's burst is a short click by nature: in a sound
+are set, that the pitch follows its notes, that no click falls where vowels join, and that, on lines of every kind taken together, a
+person's or a creature's joins stand over its vowels at most 3 dB further than the default voice's at the median and 5 dB for the loudest
+tenth (a voice smaller than the default may instead keep its joins without noise where they were), and that the median of its joins with
+noise falls at most 3 dB under the lower of the default voice's and its own before. A single join may stand further or lower. A robot's
+resonances step by design and a whisper has no voicing to stand over: their consonants' noise is not turned down. A stop's burst is a short click by nature: in a sound
 of another category the check may name it (`click`); that is the consonant, not a fault of the join. A whisper has no pitch you hear: the
 tonal lines readout lists for it are the tract's resonances, rung by its breath (its pitch sounds only in its blips, though a change of it
-draws the breath of its lines anew).
+can draw the breath of its lines anew).
 
 ## Sources
 

@@ -83,6 +83,17 @@ class ASyllablesLevel(unittest.TestCase):
             self.assertAlmostEqual(whole - part, 6.0, delta=1.5)
 
 
+class WhatTheGuideSays(unittest.TestCase):
+    def test_a_quicker_voice_calls_shorter_and_the_slowest_alike(self):
+        """references/voices.md: a call goes at the voice's rate times its shape's, held to the voices' 1 to 15 syllables a second, so a quicker
+        voice calls shorter and the slowest voices call alike."""
+        guide = (helpers.REPO / 'skills' / 'sound-effects' / 'references' / 'voices.md').read_text(encoding='utf-8')
+        self.assertIn("the slowest voices call alike", guide)
+        lengths = {rate: calls.duration('death', voice.settings(dict(ZIB, rate=rate))) for rate in (1.0, 1.4, 4.0, 8.0)}
+        self.assertEqual(lengths[1.0], lengths[1.4])                          # death goes at 0.7 of the voice: both held to 1
+        self.assertGreater(lengths[4.0], lengths[8.0])
+
+
 class TheProjectFormat(unittest.TestCase):
     def proj(self, layers, **sound):
         return project.validate({'schema': 'sound-effects/1', 'title': 'calls', 'seed': 2, 'voices': {'zib': ZIB},

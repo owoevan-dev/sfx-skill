@@ -1,7 +1,8 @@
 """A voice: pulses of glottal flow through a model of the vocal tract, syllable by syllable, at the skill's rate.
 
 The tract is a cascade of digital resonators, each y(n) = A x(n) + B y(n-1) + C y(n-2) with C = -exp(-2 pi BW T), B = 2 exp(-pi BW T) cos(2 pi F T)
-and A = 1 - B - C, its frequency F and bandwidth BW moving sample by sample (Klatt 1980, eqs. 1-2); a nasal adds a pole and a zero (eqs. 4-5);
+and A = 1 - B - C (Klatt 1980, eqs. 1-2), its frequency F and bandwidth BW drawn by straight lines between targets a millisecond apart and held
+for an eighth of a millisecond, so that a long tract's narrow resonances do not ring at every step; a nasal adds a pole and a zero (eqs. 4-5);
 fricatives and the bursts of stops excite a parallel branch of resonators and a bypass, the formants of the cavity in front of the constriction
 (Klatt's section II.F and Table III); what leaves the lips is the first difference of the tract's output (the radiation, eq. 7), and the noise
 sources are integrated before it, so that they come out flat (Klatt's section I.D). Five resonators serve a tract of about 17 cm (formants about
@@ -16,6 +17,7 @@ Vowel targets are the means of the 45 men Hillenbrand et al. (1995) measured, fo
 fifth formant at a uniform tube's 4500 Hz; consonant loci, bandwidths and the spectra of bursts and fricatives are Klatt's (Table III). A voice's
 `size` (its tract against an adult man's) divides every frequency and bandwidth: the spectral envelope scaled along a linear axis, as Smith and
 Patterson (2005) made their voices of other sizes. Durations, pitch movement and the levels of the kinds are this skill's choices."""
+import functools
 import hashlib
 import math
 
@@ -25,6 +27,8 @@ from . import dsp
 
 RATE = 48000
 CONTROL = 48                       # samples between the targets that are laid out and smoothed (1 ms)
+FILTER_STEP = CONTROL // 8         # samples a filter's coefficients are held, drawn by straight lines between the targets (_resonate)
+ENGINE = 2                         # the engine's version, in the key of a take of a voice's effects: 2 from 0.5.1 (finer filters, held noise)
 KINDS = ('human', 'critter', 'robot', 'whisper')
 # The skill's choices, for stylized game characters rather than people: quicker than reading aloud, a lively pitch line, a light default
 # person; a critter smaller and quicker, a robot level, a whisper all breath (references/voices.md says why)
@@ -199,7 +203,7 @@ def _smooth(x, width):
     return np.convolve(padded, w, mode='same')[pad:pad + len(x)]
 
 
-def _tracks(events, voice, n_control):
+def _tracks(events, voice, n_control, held=True, cents=0.0, time=1.0):
     """Targets a millisecond apart: formants and bandwidths (scaled by size), voicing, aspiration, frication and its spectrum, the nasal zero."""
     size = float(voice['size'])
     kind = voice['kind']
@@ -217,6 +221,8 @@ def _tracks(events, voice, n_control):
         B[k] = 300.0
     F[4], B[3], B[4] = F5, B4, B5
     last_vowel = None
+    scales = None if held else {}            # noise_scales, asked only by a line with a noisy consonant (its own line of vowels has none)
+    notes = [e['note'] for e in events if 'note' in e]       # the line's pitch, a variant's cents with it, rounded to a semitone (noise_scales)
     for e in events:
         a, b = int(round(e['start'] * 1000)), int(round(e['end'] * 1000))
         b = min(b, n_control)
@@ -231,7 +237,11 @@ def _tracks(events, voice, n_control):
         av[o:b] = level
         c = e['consonant']
         if c:
-            _consonant(c, vowel, a, o, F, B, av, ah, af, par, fnz, burst)
+            if scales is None and (c in NOISY or c in ASPIRATED):
+                k = int(round((float(np.median(notes)) if notes else 0.0) + cents / 100))
+                scales = noise_scales(voice, k, time)
+            _consonant(c, vowel, a, o, F, B, av, ah, af, par, fnz, burst, (scales or {}).get(('f', c, vowel), 1.0),
+                       (scales or {}).get(('a', c, vowel), 1.0))
             if level != 1.0:
                 for track in (av, ah, af):
                     track[a:o] *= level
@@ -304,15 +314,16 @@ def _hold_vowel(F, B, vowel, a, b):
         B[k, a:b] = widths[k]
 
 
-def _consonant(c, vowel, a, o, F, B, av, ah, af, par, fnz, burst):
-    """The consonant's span [a, o) in control steps: its loci and bandwidths, and the sources of its class."""
+def _consonant(c, vowel, a, o, F, B, av, ah, af, par, fnz, burst, s_fric=1.0, s_asp=1.0):
+    """The consonant's span [a, o) in control steps: its loci and bandwidths, and the sources of its class, its frication's amplitudes and its
+    aspiration turned down by s_fric and s_asp (noise_scales)."""
     span = o - a
     if span <= 0:
         return
     if c == 'h':                             # the following vowel's formants, a wide F1, aspiration instead of voicing (Klatt V.B)
         _hold_vowel(F, B, vowel, a, o)
         B[0, a:o] = 300.0
-        ah[a:o] = AH_H
+        ah[a:o] = AH_H * s_asp
         return
     if c in SONORANTS:
         (f, bw) = SONORANTS[c]
@@ -332,7 +343,7 @@ def _consonant(c, vowel, a, o, F, B, av, ah, af, par, fnz, burst):
     _set_loci(F, B, f, bw, a, o, vowel)
     lin = np.array([10 ** ((x - 60) / 20) if x else 0.0 for x in amps])
     if c in FRICATIVES:
-        par[:, a:o] = lin[:, None]
+        par[:, a:o] = lin[:, None] * s_fric
         af[a:o] = AF_VOICED if voiced else 1.0
         if voiced:
             av[a:o] = AV_VOICED_FRICATIVE
@@ -342,11 +353,11 @@ def _consonant(c, vowel, a, o, F, B, av, ah, af, par, fnz, burst):
     burst_end = min(rel + 8, o)
     if voiced:
         av[a:rel] = AV_VOICE_BAR
-    par[:, rel:burst_end] = lin[:, None]
+    par[:, rel:burst_end] = lin[:, None] * s_fric
     af[rel:burst_end] = 1.0
     burst[rel:min(rel + 2, o)] = True
     if not voiced:
-        ah[burst_end:o] = AH_STOP
+        ah[burst_end:o] = AH_STOP * s_asp
         B[0, burst_end:o] = np.maximum(B[0, burst_end:o], 300.0)
 
 
@@ -367,21 +378,39 @@ def _coefficients(F, BW):
     return 1.0 - b - c, b, c
 
 
+def _drawn(track, steps):
+    """A control track (one value a millisecond, each at its millisecond's middle) drawn by straight lines at the middles of `steps` equal parts
+    of every millisecond (held flat before the first middle and after the last)."""
+    track = np.asarray(track, dtype=np.float64)
+    if not len(track):
+        return track
+    t = (np.arange(len(track) * steps) + 0.5) / steps - 0.5
+    return np.interp(t, np.arange(len(track)), track)
+
+
 def _resonate(x, F, BW):
-    """One resonator over a signal of whole blocks of CONTROL samples, its frequency and bandwidth (Hz) held for each block (Klatt held his for
-    5 ms). Within a block the response to its input is a convolution with the resonator's impulse response, all blocks at once; what the
-    blocks before leave in it (its last two outputs) is carried by a short scan from block to block. The same numbers as the recursion
-    sample by sample, to rounding."""
-    a, b, c = _coefficients(np.asarray(F, dtype=np.float64), np.asarray(BW, dtype=np.float64))
-    n, m = len(a), CONTROL
+    """One resonator over a signal of whole blocks of CONTROL samples, its frequency and bandwidth (Hz, one value a millisecond) drawn by
+    straight lines and held for FILTER_STEP samples (Klatt held his for 5 ms; held for a whole millisecond and stepped, a long tract's low,
+    narrow resonances ring with a transient at every step, which a join's moving targets make a crackle). Within a step the response to its
+    input is a convolution with the resonator's impulse response, summed directly for all steps at once (a step is short); what the steps
+    before leave in it (its last two outputs) is carried by a short scan from step to step. The same numbers as the recursion sample by
+    sample with the same held coefficients, to rounding."""
+    steps = CONTROL // FILTER_STEP
+    a, b, c = _coefficients(_drawn(F, steps), _drawn(BW, steps))
+    n, m = len(a), FILTER_STEP
     h = np.zeros((n, m + 1))
     h[:, 0] = 1.0
     h[:, 1] = b
     for i in range(2, m + 1):
         h[:, i] = b * h[:, i - 1] + c * h[:, i - 2]
-    size = 2 * m
-    forced = np.fft.irfft(np.fft.rfft(np.asarray(x, dtype=np.float64).reshape(n, m), size, axis=1) * np.fft.rfft(h[:, :m], size, axis=1),
-                          size, axis=1)[:, :m] * a[:, None]
+    xs = np.asarray(x, dtype=np.float64).reshape(n, m)
+    forced = np.empty((n, m))
+    for i in range(m):
+        acc = h[:, 0] * xs[:, i]
+        for j in range(i):
+            acc += h[:, i - j] * xs[:, j]
+        forced[:, i] = acc
+    forced *= a[:, None]
     f_last, f_prev = forced[:, m - 1].tolist(), forced[:, m - 2].tolist()
     h_m, h_m1, h_m2, cs = h[:, m].tolist(), h[:, m - 1].tolist(), h[:, m - 2].tolist(), c.tolist()
     s1, s2 = [0.0] * n, [0.0] * n
@@ -444,14 +473,27 @@ def render(source, voice, seed, n=None):
         events, end = lay_out(source['items'], voice, time)
     else:
         events, end = schedule(source['syllables'], voice, source.get('notes'), time)
-    total = int(round((end + RELEASE_S * time) * RATE))           # the whole line, cut or padded to n at the end, never levelled again
-    if total <= 0:
+    out = _synthesize(events, end, voice, seed, float(source.get('cents', 0.0)), time)       # the whole line, cut or padded to n at the end,
+    if not len(out):                                                                         # never levelled again
         return np.zeros(0 if n is None else int(n))
+    peak = float(np.max(np.abs(out)))
+    out = out / peak if peak > 0 else out
+    if n is not None:
+        n = int(n)
+        out = out[:n] if n <= len(out) else np.concatenate([out, np.zeros(n - len(out))])
+    return out
+
+
+def _synthesize(events, end, voice, seed, cents=0.0, time=1.0):
+    """A laid-out line through the source and the tract, before it is normalised."""
+    total = int(round((end + RELEASE_S * time) * RATE))
+    if total <= 0:
+        return np.zeros(0)
     blocks = -(-total // CONTROL)
     padded = blocks * CONTROL
-    F, B, av, ah, af, par, fnz = _tracks(events, voice, blocks + 2)
+    F, B, av, ah, af, par, fnz = _tracks(events, voice, blocks + 2, cents=float(cents), time=float(time))
     rng = np.random.default_rng(seed)
-    pitch = float(voice['pitch']) * 2 ** (float(source.get('cents', 0.0)) / 1200)
+    pitch = float(voice['pitch']) * 2 ** (float(cents) / 1200)
     f0 = _per_sample(pitch * 2 ** (_notes(events, end, blocks + 2, voice) / 12), padded)
     flow, open_phase = _pulses(f0, voice, rng)
     voiced = _per_sample(av, padded)
@@ -462,7 +504,7 @@ def render(source, voice, seed, n=None):
     fnz = fnz[:blocks]
     if np.any(np.abs(fnz - FNP / size) > 1.0):                          # a nasal: the pole and the zero (Klatt II.E); with none they cancel
         x = _resonate(x, np.full(blocks, FNP / size), np.full(blocks, BNP / size))
-        a, b, c = (np.repeat(v, CONTROL) for v in _coefficients(fnz, np.full(blocks, BNZ / size)))
+        a, b, c = _coefficients(_drawn(fnz, CONTROL), np.full(padded, BNZ / size))       # the zero drawn at every sample (it has no recursion)
         x = _antiresonate(x, a, b, c)
     for k in range(F.shape[0]):
         x = _resonate(x, F[k, :blocks], B[k, :blocks])
@@ -475,11 +517,6 @@ def render(source, voice, seed, n=None):
     fade = min(int(0.004 * RATE), total // 2)
     if fade:
         out[-fade:] *= np.linspace(1.0, 0.0, fade)
-    peak = float(np.max(np.abs(out)))
-    out = out / peak if peak > 0 else out
-    if n is not None:
-        n = int(n)
-        out = out[:n] if n <= len(out) else np.concatenate([out, np.zeros(n - len(out))])
     return out
 
 
@@ -537,3 +574,151 @@ def _frication(gain, par, F, blocks, size, rng):
             piece = piece + _resonate(pre, freq, bw) * amp
         out[lo:hi] += piece
     return out
+
+
+NOISY = (*STOPS, *FRICATIVES)          # the consonants whose noise sounds in the parallel branch
+ASPIRATED = ('p', 't', 'k', 'h')       # and those with aspiration through the tract
+BAND = (2000.0, 10000.0)               # where a consonant's noise is held to its vowel (the ear is most sensitive from 2 to 5 kHz: ISO 226)
+CALIBRATION_RATE = 9.0                 # the line of vowels noise_scales measures, at the default person's rate whatever the voice's
+_GRID = np.linspace(BAND[0], BAND[1], 801)
+_Z1 = np.exp(-2j * np.pi * _GRID / RATE)
+
+
+def noise_scales(voice, k=0, time=1.0):
+    """{('f' or 'a', consonant, vowel): s}: how far a consonant's frication ('f') and aspiration ('a') are turned down before a vowel so that,
+    between 2 and 10 kHz, they stand over that vowel as they do in the default voice: s = sqrt((the vowel's tick level against the default
+    voice's) / (the noise's energy against the default voice's at the same rate)), never above 1 (this skill's rule: a long or low voice's
+    vowels are weak there, its noise much less so). For a line whose notes lie k semitones from the voice's pitch (their median and a variant's
+    cents, rounded together), laid out at the voice's rate over `time` (a variant's pace, taken to the nearest twelfth of an octave, so that
+    variants of drawn paces share a few calibrations). Empty for a robot and a whisper. Computed once for each set of settings, k and pace."""
+    if voice['kind'] in ('robot', 'whisper'):
+        return {}
+    pace = float(voice['rate']) / float(time)
+    return _scales_for(_key_of(voice), int(k), round(2 ** (round(12 * math.log2(pace)) / 12), 4))
+
+
+def _key_of(voice):
+    return tuple(sorted((k, float(voice[k]) if k != 'kind' else voice[k]) for k in ('kind', 'size', 'pitch', 'range', 'breath', 'rough')))
+
+
+@functools.lru_cache(maxsize=128)
+def _scales_for(key, k, rate):
+    voice = dict(key)
+    ref = settings({})
+    own, base = _vowel_ticks(key, k), _vowel_ticks(_key_of(ref), 0)
+    mine, theirs = _noise_energies(float(voice['size']), rate), _noise_energies(float(ref['size']), rate)
+    out = {}
+    for (kind, c, vowel), e in mine.items():
+        ratio = own[vowel] / base[vowel] if base[vowel] > 0 else 1.0
+        noise = e / theirs[(kind, c, vowel)] if theirs[(kind, c, vowel)] > 0 else 1.0
+        out[(kind, c, vowel)] = min(1.0, math.sqrt(ratio / noise)) if noise > 0 else 1.0
+    return out
+
+
+@functools.lru_cache(maxsize=128)
+def _vowel_ticks(key, k):
+    """{vowel: level}: each vowel's glottal ticks between 2 and 10 kHz in a voice whose line lies k semitones from its pitch: a line of the five
+    vowels four times each at that pitch, held level (no melody), at CALIBRATION_RATE (seed 0), before it is normalised; the median, over the
+    vowel's middles (15 ms after its onset to 10 ms before its end), of the loudest millisecond of each 15 ms."""
+    v = dict(key, rate=CALIBRATION_RATE)
+    v['pitch'] = float(v['pitch']) * 2 ** (k / 12)
+    line = list(VOWELS) * 4
+    events, end = schedule(line, v)
+    e = _band_levels(_synthesize(events, end, v, 0))
+    found = {}
+    for ev in events:
+        a, b = int(ev['onset'] * 1000) + 15, int(ev['end'] * 1000) - 10
+        found.setdefault(ev['vowel'], []).extend(float(e[i:i + 15].max()) for i in range(a, b - 14, 15))       # each 15 ms that fits
+    return {vw: float(np.median(m)) for vw, m in found.items()}
+
+
+@functools.lru_cache(maxsize=64)
+def _noise_energies(size, rate):
+    """{('f' or 'a', consonant, vowel): energy}: between 2 and 10 kHz, a consonant's frication and aspiration before a vowel, from the frequency
+    responses of the filters as a syllable of them laid out at this size and rate moves them (the parallel branch for the frication, the tract
+    for the aspiration), the loudest millisecond of the noise's span (every millisecond of it, or 24 spread over a longer one). A syllable
+    of the voice's own length first; where it is too short to hold that noise (a quick line's stop has no aspiration left after its burst),
+    longer ones (a phrase's end, 1.3 times drawn 8 % longer; a long vowel's twice and four times), so that a syllable a line makes longer
+    finds it."""
+    v = settings({'kind': 'human', 'size': size, 'rate': rate, 'breath': 0.0})
+    out = {}
+    for c in (*NOISY, 'h'):
+        for vowel in VOWELS:
+            wanted = (['f'] if c in NOISY else []) + (['a'] if c in ASPIRATED else [])
+            for length in (1.0, FINAL_LENGTHENING * 1.08, 2.0, 4.0):
+                found = _noise_of(c, vowel, v, size, length)
+                for kind in [k for k in wanted if k in found]:
+                    out[(kind, c, vowel)] = found[kind]
+                    wanted.remove(kind)
+                if not wanted:
+                    break
+    return out
+
+
+def _noise_of(c, vowel, v, size, length):
+    """{'f': energy, 'a': energy} of a syllable of c and vowel `length` syllables long, for the noise it holds."""
+    events, end = lay_out([{'syllable': c + vowel, 'length': length, 'note': 0.0}], v)
+    n = int(end * 1000) + 2
+    F, B, av, ah, af, par, fnz = _tracks(events, v, n, held=False)
+    a, o = int(round(events[0]['start'] * 1000)), min(max(int(round(events[0]['onset'] * 1000)), 0), n)
+    found = {}
+    if c in NOISY:
+        live = [t for t in range(a, o) if af[t] > 1e-6]
+        if live:
+            found['f'] = max(_frication_energy_at(F, par, af, t, size) for t in _frames(live))
+    if c in ASPIRATED:
+        live = [t for t in range(a, o) if ah[t] > 1e-6]                 # its own frames, a burst's gate overlapping or not
+        if live:
+            found['a'] = max(_aspiration_energy_at(F, B, ah, t) * (_SHAPED if av[t] > 0.05 else 1.0) for t in _frames(live))
+    return found
+
+
+def _shaped_power():
+    """The mean power of the open phase's hold on aspiration while voiced, (0.4 + 0.6 x open phase) squared over a period (render)."""
+    frac = (np.arange(4800) + 0.5) / 4800
+    phase = np.where(frac < OPEN, 0.5 * (1 - np.cos(math.pi * frac / OPEN)),
+                     np.where(frac < OPEN + CLOSE, np.cos(math.pi * (frac - OPEN) / (2 * CLOSE)), 0.0))
+    return float(np.mean((0.4 + 0.6 * phase) ** 2))
+
+
+_SHAPED = _shaped_power()
+
+
+def _frames(span, most=24):
+    """The milliseconds of a noise's span to look at: all of them, or `most` spread evenly over a longer span."""
+    if len(span) <= most:
+        return span
+    return [span[int(i)] for i in np.linspace(0, len(span) - 1, most).round()]
+
+
+def _band_levels(x):
+    """Energy between 2 and 10 kHz, a millisecond at a time."""
+    X = np.fft.rfft(x)
+    f = np.fft.rfftfreq(len(x), 1.0 / RATE)
+    y = np.fft.irfft(np.where((f > BAND[0]) & (f < BAND[1]), X, 0.0), len(x))
+    n = len(y) // CONTROL
+    return np.mean(y[:n * CONTROL].reshape(n, CONTROL) ** 2, axis=1)
+
+
+def _response(F, BW):
+    a, b, c = _coefficients(np.array([float(F)]), np.array([float(BW)]))
+    return a[0] / (1.0 - b[0] * _Z1 - c[0] * _Z1 ** 2)
+
+
+def _frication_energy_at(F, par, af, t, size):
+    """Between 2 and 10 kHz, the frication's energy at millisecond t of a line's tracks (F already divided by size): the parallel branch at F2,
+    F3 and F4 there, F5 and F6 by size, the bypass flat, each at its amplitude, all by the frication's gate."""
+    tops = ((F[1, t], None), (F[2, t], None), (F[3, t], None), (F5 / size, B5 / size), (F6 / size, B6 / size))
+    p = np.full(len(_GRID), par[5, t], dtype=complex)
+    for k, (freq, width) in enumerate(tops):
+        if par[k, t] > 0:
+            p = p + par[k, t] * _response(freq, width if width is not None else max(freq * 0.08, 80.0 / size)) * (1.0 - _Z1)
+    return float(np.sum(np.abs(p) ** 2)) * float(af[t]) ** 2
+
+
+def _aspiration_energy_at(F, B, ah, t):
+    """Between 2 and 10 kHz, the aspiration's energy at millisecond t of a line's tracks: flat noise through the tract there, by its level."""
+    h = np.ones(len(_GRID), dtype=complex)
+    for f, b in zip(F[:, t], B[:, t]):
+        h = h * _response(f, b)
+    return float(np.sum(np.abs(h) ** 2)) * float(ah[t]) ** 2

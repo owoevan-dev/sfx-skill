@@ -79,6 +79,9 @@ def job_frames(length, spec):
     return int(round(float(length) * RATE)) + tail_frames(spec)
 
 
+ENGINE_SOURCES = ('voice', 'babble', 'call')     # the sources the voice engine renders: their takes carry its version (0.5.0's did not)
+
+
 def key_of(layer, channels, seed, place, feeds):
     """The key of the take of `layer` (as its variant resolved it) in a sound of `channels`; `feeds` is what goes into it by content."""
     spec = layer['surge_fx']
@@ -92,6 +95,9 @@ def key_of(layer, channels, seed, place, feeds):
         source.pop('voice', None)                       # known by its settings: renaming a voice changes no sound, editing one does
     body = {'format': 1, 'channels': channels, 'effects': _canonical(spec['effects']), 'tail_frames': tail_frames(spec),
             'layer': _canonical(dict(own, source=source)), 'feeds': _canonical(feeds)}
+    if source['type'] in ENGINE_SOURCES:
+        from . import voice
+        body['engine'] = voice.ENGINE                   # what the voice engine renders is in the take: a new engine records it again
     if uses_seed(layer):
         body['seed'], body['place'] = seed, place
     return _sha(json.dumps(body, sort_keys=True, separators=(',', ':')).encode('utf-8'))
