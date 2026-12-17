@@ -9,8 +9,9 @@ missing take stops the render.
 
 A take's key is the hash of what shapes the sound that goes in and what is done to it: the effects as written, the tail, the layer as its variant
 resolved it (without its place and gain, and the sound's own chain), what feeds it (a recording's hash, a Surge take's, an instrument's), and the seed
-and the layer's place where the source uses them. It is looked up by that key alone, and its audio is a bounce: a later version of this skill plays it
-as it was recorded.
+and the layer's place where the source uses them, and for a voice or a call the voice engine's version (a babble line, timed to its text, takes no
+effects). It is looked up by that key alone, and its audio is a bounce: a later version of this skill plays it as it was recorded, unless it changed
+the voice engine and the take is a voice's or a call's, which is recorded again.
 
 Nothing here loads Surge XT Effects: music-production's scripts/surgefx_host.py (GPL-3.0-or-later), a separate program, is given a job file and raw
 audio and writes raw audio and a report. The types, their controls and limits are read from its references/surge-fx.json.

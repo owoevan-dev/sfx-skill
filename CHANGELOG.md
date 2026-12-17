@@ -7,9 +7,10 @@
   change every eighth of a millisecond now, and a nasal's antiresonance at every sample.
 - **A large or low voice's consonants stand over its vowels as a person's do.** Such a voice's vowels are weak between 2 and 10 kHz, where
   the ear is most sensitive, and its consonants' noise much less so. Each consonant's noise is now turned down before each vowel so that it
-  stands over that vowel as in the default voice, at the line's own pitch (its notes and a variant's cents); it is never turned up, and a
-  consonant that already stood no further over its vowel than the default voice's is left as it was. A robot's and a whisper's consonants'
-  noise is not turned down (a robot's resonances step by design; a whisper has no voicing to stand over).
+  stands over that vowel as in the default voice, at the line's own pitch (its notes and a variant's cents; a line of written notes alike at
+  any `range`); it is never turned up, and a consonant that already stood no further over its vowel than the default voice's is left as it
+  was. A robot's and a whisper's consonants' noise is not turned down (a robot's resonances step by design; a whisper has no voicing to stand
+  over).
 - **Render your voices again.** A voice, babble line, call or bank syllable sounds a little different wherever its resonances move or its
   consonants' noise is turned down, a large or low voice's most; where neither happens (a held vowel, a whisper's `h`) it stays as it was.
   Blips, and every sound that is not a voice, render as before up to the level step, which can move them with a voice (below). Timing tables
@@ -21,7 +22,8 @@
   length raised to the found one no longer takes a stretched variant past 30 s by a frame.
 - A voice whose settings the check refuses (a `rate` that is not a number, or far under the limits) is reported instead of stopping
   validation.
-- A minute of voice renders in about three seconds (two before).
+- A minute of voice takes about three seconds of processor time on a recent desktop computer (two before), and two or three times that on a
+  shared cloud machine.
 - references/voices.md says how a call's rate is held to a voice's, and that a change of a whisper's pitch can draw its breath anew.
 
 ## 0.5.0

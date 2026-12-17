@@ -362,7 +362,7 @@ class TheConsonants(unittest.TestCase):
                                    [0.153858945, 0.0689871, 0.010562615, -0.017154936, -0.020203173, -0.097748499, -0.234133464, 0.008531166],
                                    atol=10 ** (-90 / 20))
         self.assertAlmostEqual(float(np.sqrt(np.mean(x ** 2))), 0.134152201, delta=10 ** (-90 / 20))
-        for k in (-1, 1, 2, -3):                                      # off its pitch: a little, and less a semitone over than under
+        for k in (-1, -2, 1, 2, -3):                                  # off its pitch: a little, and less a semitone over than under
             lowest = 20 * math.log10(min(voice.noise_scales(d, k).values()))
             self.assertGreater(lowest, -1.0 if k > 0 else -0.9 * abs(k) - 0.2)
 
@@ -480,6 +480,22 @@ class TheConsonants(unittest.TestCase):
         self.assertLessEqual(len(paces), 8)
         self.assertIs(voice.noise_scales(v, 0, 1.0), voice.noise_scales(v, 0, 1.01))
 
+    def test_a_voices_range_leaves_its_written_notes_alone(self):
+        """A voice's range moves only the melody it draws: on written notes a line renders the same at any range, its consonants too (their
+        vowels are measured held level). A large voice's 'fu' on note 0 at ranges 0 and 7; the guide's ogre's 'su' at 0 and 4."""
+        ogre = {'kind': 'human', 'size': 1.5, 'pitch': 80, 'rate': 6.5, 'rough': 0.6}
+        for settings, syllable, ranges in (({'size': 1.8}, 'fu', (0, 7)), (ogre, 'su', (0, 4))):
+            a, b = (voice.render({'syllables': [syllable], 'notes': [0.0]}, voice.settings(dict(settings, range=r)), 1) for r in ranges)
+            np.testing.assert_array_equal(a, b)
+
+    def test_voices_apart_only_in_range_share_a_calibration(self):
+        """The range plays no part in measuring a voice's vowels, so voices that differ only in it measure them once."""
+        voice._vowel_ticks.cache_clear()
+        voice._scales_for.cache_clear()
+        scales = [voice.noise_scales(voice.settings(dict(ORC, range=r)), 0) for r in (0, 4, 9, 24)]
+        self.assertEqual(voice._vowel_ticks.cache_info().misses, 2)                # the orc's and the default voice's
+        self.assertTrue(all(s is scales[0] for s in scales))
+
     def test_a_robot_and_a_whisper_are_not_held(self):
         for kind in ('robot', 'whisper'):
             self.assertEqual(voice.noise_scales(voice.settings({'kind': kind, 'size': 2.0}), 0), {})
@@ -506,6 +522,13 @@ class TheConsonants(unittest.TestCase):
         half = voice.settings({'pitch': d['pitch'] / 2})
         np.testing.assert_array_equal(voice.render({'syllables': line, 'notes': [0.0] * len(line), 'cents': -1200.0}, d, 3),
                                       voice.render({'syllables': line, 'notes': [0.0] * len(line)}, half, 3))
+
+    def test_the_vowels_are_measured_an_octave_down_at_exactly_half_the_pitch(self):
+        """The pitches the vowels are measured at move by whole octaves exactly, so the two lines above agree on any system (2 ** ((s - 12)
+        / 12) can part from half of 2 ** (s / 12) in the last place)."""
+        for pitch in np.random.default_rng(12).uniform(40, 1500, 50):
+            for semitones in np.arange(-24, 24.5, 0.5):
+                self.assertEqual(voice._transposed(pitch, semitones - 12), voice._transposed(pitch / 2, semitones))
 
     def rendered_noise(self, settings, c, vowel, gain):
         """A consonant's noise alone between 2 and 10 kHz (the line less the line with that source's gain at 0, 3.2's scales left out, both

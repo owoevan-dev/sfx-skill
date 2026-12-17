@@ -412,8 +412,11 @@ resonances ring at every step, which crackles where one sound meets the next).
 
 A consonant's noise is turned down where the vowel after it is weak between 2 and 10 kHz, where the ear is most sensitive, so that it
 stands over that vowel as it does in the default voice: a long tract's or a low pitch's vowels are weak there and its noise much less so,
-and its consonants would otherwise stand far over its vowels. It is measured for each consonant and vowel at the line's own pitch, and never
-turned up: a consonant that already stood no further over its vowel than the default voice's is left as it was (this skill's rule).
+and its consonants would otherwise stand far over its vowels. It is measured for each consonant and vowel at the line's own pitch (the median
+of its notes with a variant's cents, to the nearest semitone), the vowels held level at five pitches from a semitone under it to a semitone
+over. A voice's `range` plays no part in it beyond the notes of the melody it draws: a line of written notes is turned down alike at any
+range. It is never turned up: a consonant that already stood no further over its vowel than the default voice's is left as it was (this
+skill's rule).
 
 | Part | Values and source |
 |---|---|
@@ -422,17 +425,19 @@ turned up: a consonant that already stood no further over its vowel than the def
 | Levels | Klatt's: a sonorant or nasal 10 dB under its vowel, a voiced fricative's voicing 13 dB under; the aspiration of a voiceless stop and of `h`, this skill's choice |
 | Timing | a consonant takes about 0.3 to 0.42 of its syllable; a stop's closure about half of that, its burst 8 ms; a pause, a phrase's lengthening (1.3) and the release: this skill's choices |
 
-The line's level is set by the render's level step like any sound's. A minute of voice renders in about three seconds on a desktop
-computer.
+The line's level is set by the render's level step like any sound's. A minute of voice takes about three seconds of processor time on a
+recent desktop computer, and two or three times that on a shared cloud machine; a voice's first line takes about half a second more while its
+consonants are measured.
 
 ## Reading what you made
 
 You cannot hear the voice. `sfx.py readout` reads it like any sound: its bands over time, its strongest harmonics as tonal lines and its
 sudden rises (a stop's burst, a syllable after a pause) as events. The voice's own tests check that each vowel's resonances lie where they
-are set, that the pitch follows its notes, that no click falls where vowels join, and that, on lines of every kind taken together, a
-person's or a creature's joins stand over its vowels at most 3 dB further than the default voice's at the median and 5 dB for the loudest
-tenth (a voice smaller than the default may instead keep its joins without noise where they were), and that the median of its joins with
-noise falls at most 3 dB under the lower of the default voice's and its own before. A single join may stand further or lower. A robot's
+are set, that the pitch follows its notes, that no click falls where vowels join, and that, for each of five kinds of line (sonorants,
+nasals, voiced and voiceless stops and fricatives, and `h`), its three orders taken together, a person's or a creature's joins stand over
+its vowels at most 3 dB further than the default voice's at the median and 5 dB for the loudest tenth (a voice smaller than the default may
+instead keep its joins without noise where they were), and that the median of its joins with noise falls at most 3 dB under the lower of
+the default voice's and its own with the noise not turned down. A single join may stand further or lower. A robot's
 resonances step by design and a whisper has no voicing to stand over: their consonants' noise is not turned down. A stop's burst is a short click by nature: in a sound
 of another category the check may name it (`click`); that is the consonant, not a fault of the join. A whisper has no pitch you hear: the
 tonal lines readout lists for it are the tract's resonances, rung by its breath (its pitch sounds only in its blips, though a change of it

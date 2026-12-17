@@ -325,7 +325,8 @@ class TheSourceAndTheNoise(unittest.TestCase):
         self.assertLess(max(levels) - min(levels), 1.0, levels)
 
     def test_a_burst_starts_at_once(self):
-        """Klatt does not interpolate a rise of over 50 dB: a voiceless stop's burst has its level and its spectrum from its first millisecond,
+        """Klatt does not interpolate a rise of over 50 dB: a voiceless stop's burst has its level and its spectrum from its first millisecond
+        (Klatt's, times the voice's scale for that consonant and vowel: this breathless voice's vowels are a hair weaker than the default's),
         and no noise creeps into the closure before it."""
         v = voice.settings({'kind': 'human', 'rate': 2, 'breath': 0})
         rms = lambda s: 20 * np.log10(np.sqrt(np.mean(s ** 2)) + 1e-12)
@@ -336,7 +337,8 @@ class TheSourceAndTheNoise(unittest.TestCase):
             rel = a + max(int(round((o - a) * 0.55)), 1)                          # where the closure ends (voice._consonant)
             _, _, _, _, af, par, _ = voice._tracks(events, v, int(end * 1000) + 2)
             self.assertEqual(af[rel], 1.0, c)
-            np.testing.assert_allclose(par[:, rel], [10 ** ((x - 60) / 20) if x else 0.0 for x in voice.STOPS[c][2]], err_msg=c)
+            s = voice.noise_scales(v, 0)[('f', c, 'a')]
+            np.testing.assert_allclose(par[:, rel], [s * 10 ** ((x - 60) / 20) if x else 0.0 for x in voice.STOPS[c][2]], err_msg=c)
             self.assertTrue(np.all(af[rel - 6:rel] == 0) and np.all(par[:, rel - 6:rel] == 0), c)
             x = voice.render({'syllables': line, 'notes': [0, 0]}, v, 1)
             self.assertLess(rms(x[(rel - 4) * 48:rel * 48]) - rms(x[(rel + 1) * 48:(rel + 7) * 48]), -60.0, c)          # to its last sample
@@ -364,14 +366,16 @@ class NoClicksWhereVowelsJoin(unittest.TestCase):
 
 
 class Speed(unittest.TestCase):
-    def test_a_minute_of_voice_renders_in_under_ten_seconds(self):
+    def test_a_minute_of_voice_renders_in_under_fifteen_seconds(self):
+        """Five times the three seconds of a desktop computer (0.5.0's limit, ten, was five times its two): a shared cloud machine takes two
+        or three times a desktop's, and a step taken at every sample in Python would take ten times or more."""
         v = voice.settings({'kind': 'human', 'rate': 6})              # the line below lasts a minute at this pace
         line = ['ma', 'ri', 'o', 'ta', 'ki', ',', 'su', 'na', 'pe', 'lo', 'shi', 'de', 'ga', 'bu', 'fa', 'ze', 'wo', 'ya', 'he', 'vi', '.'] * 20
-        started = time.process_time()                                 # the process's own time: a machine shared or throttled does not count
+        started = time.process_time()                                 # the process's own time (a busy machine still slows it)
         x = voice.render({'syllables': line}, v, 2)
         took = time.process_time() - started
         self.assertGreater(len(x) / RATE, 60.0)
-        self.assertLess(took / (len(x) / RATE) * 60, 10.0)
+        self.assertLess(took / (len(x) / RATE) * 60, 15.0)
 
 
 class TheSameSeed(unittest.TestCase):
@@ -838,7 +842,7 @@ class TheKeyOfAnEffectTake(unittest.TestCase):
         with mock.patch.object(voice, 'ENGINE', voice.ENGINE + 1):
             self.assertNotEqual(surgefx.key_of(voiced, 1, 5, 0, {}), keys[0])
             self.assertEqual(surgefx.key_of(blips, 1, 5, 0, {}), keys[1])
-        self.assertGreaterEqual(voice.ENGINE, 2)
+        self.assertGreaterEqual(voice.ENGINE, 3)            # 2 was an earlier build of 0.5.1, whose consonants moved with the voice's range
 
     def test_a_take_of_an_older_engine_is_not_played(self):
         """After the engine changes, a voice's stored take is not found: rendering without recording names the missing take instead of

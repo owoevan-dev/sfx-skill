@@ -28,7 +28,8 @@ from . import dsp
 RATE = 48000
 CONTROL = 48                       # samples between the targets that are laid out and smoothed (1 ms)
 FILTER_STEP = CONTROL // 8         # samples a filter's coefficients are held, drawn by straight lines between the targets (_resonate)
-ENGINE = 2                         # the engine's version, in the key of a take of a voice's effects: 2 from 0.5.1 (finer filters, held noise)
+ENGINE = 3                         # the engine's version, in the key of a take of a voice's effects: 3 from 0.5.1 (finer filters, held noise;
+                                   # 2 was an earlier build of it, whose consonants moved with the voice's range)
 KINDS = ('human', 'critter', 'robot', 'whisper')
 # The skill's choices, for stylized game characters rather than people: quicker than reading aloud, a lively pitch line, a light default
 # person; a critter smaller and quicker, a robot level, a whisper all breath (references/voices.md says why)
@@ -579,7 +580,8 @@ def _frication(gain, par, F, blocks, size, rng):
 NOISY = (*STOPS, *FRICATIVES)          # the consonants whose noise sounds in the parallel branch
 ASPIRATED = ('p', 't', 'k', 'h')       # and those with aspiration through the tract
 BAND = (2000.0, 10000.0)               # where a consonant's noise is held to its vowel (the ear is most sensitive from 2 to 5 kHz: ISO 226)
-CALIBRATION_RATE = 9.0                 # the line of vowels noise_scales measures, at the default person's rate whatever the voice's
+CALIBRATION_RATE = 9.0                 # the lines of vowels noise_scales measures, at the default person's rate whatever the voice's
+CALIBRATION_POINTS = (-1.0, -0.5, 0.0, 0.5, 1.0)        # where around a line's pitch they are held, in semitones (this skill's choice)
 _GRID = np.linspace(BAND[0], BAND[1], 801)
 _Z1 = np.exp(-2j * np.pi * _GRID / RATE)
 
@@ -590,7 +592,8 @@ def noise_scales(voice, k=0, time=1.0):
     voice's) / (the noise's energy against the default voice's at the same rate)), never above 1 (this skill's rule: a long or low voice's
     vowels are weak there, its noise much less so). For a line whose notes lie k semitones from the voice's pitch (their median and a variant's
     cents, rounded together), laid out at the voice's rate over `time` (a variant's pace, taken to the nearest twelfth of an octave, so that
-    variants of drawn paces share a few calibrations). Empty for a robot and a whisper. Computed once for each set of settings, k and pace."""
+    variants of drawn paces share a few calibrations). Empty for a robot and a whisper. Computed once for each set of settings (the range aside:
+    the vowels are measured held level), k and pace."""
     if voice['kind'] in ('robot', 'whisper'):
         return {}
     pace = float(voice['rate']) / float(time)
@@ -598,7 +601,8 @@ def noise_scales(voice, k=0, time=1.0):
 
 
 def _key_of(voice):
-    return tuple(sorted((k, float(voice[k]) if k != 'kind' else voice[k]) for k in ('kind', 'size', 'pitch', 'range', 'breath', 'rough')))
+    """The settings a voice's scales depend on: not its range, which moves only the melody it draws."""
+    return tuple(sorted((k, float(voice[k]) if k != 'kind' else voice[k]) for k in ('kind', 'size', 'pitch', 'breath', 'rough')))
 
 
 @functools.lru_cache(maxsize=128)
@@ -617,19 +621,35 @@ def _scales_for(key, k, rate):
 
 @functools.lru_cache(maxsize=128)
 def _vowel_ticks(key, k):
-    """{vowel: level}: each vowel's glottal ticks between 2 and 10 kHz in a voice whose line lies k semitones from its pitch: a line of the five
-    vowels four times each at that pitch, held level (no melody), at CALIBRATION_RATE (seed 0), before it is normalised; the median, over the
-    vowel's middles (15 ms after its onset to 10 ms before its end), of the loudest millisecond of each 15 ms."""
-    v = dict(key, rate=CALIBRATION_RATE)
-    v['pitch'] = float(v['pitch']) * 2 ** (k / 12)
-    line = list(VOWELS) * 4
-    events, end = schedule(line, v)
+    """{vowel: level}: each vowel's glottal ticks between 2 and 10 kHz in a voice whose line lies k semitones from its pitch: the mean of their
+    powers held at CALIBRATION_POINTS around that pitch (at one pitch alone they rise and fall as its harmonics pass the vowel's resonances,
+    and a line's scales would jump from one semitone to the next)."""
+    levels = [_ticks_at(key, k + d) for d in CALIBRATION_POINTS]
+    return {vw: float(np.mean([level[vw] for level in levels])) for vw in VOWELS}
+
+
+@functools.lru_cache(maxsize=512)
+def _ticks_at(key, semitones):
+    """{vowel: level} at one pitch, `semitones` from the voice's: a line of the five vowels twice each held there (notes of zero, so no melody
+    whatever the voice's range), at CALIBRATION_RATE (seed 0), before it is normalised; the median, over the vowel's middles (15 ms after its
+    onset to 10 ms before its end), of the loudest millisecond of each 15 ms."""
+    v = dict(key, rate=CALIBRATION_RATE, range=0.0)
+    v['pitch'] = _transposed(v['pitch'], semitones)
+    line = list(VOWELS) * 2
+    events, end = schedule(line, v, [0.0] * len(line))
     e = _band_levels(_synthesize(events, end, v, 0))
     found = {}
     for ev in events:
         a, b = int(ev['onset'] * 1000) + 15, int(ev['end'] * 1000) - 10
         found.setdefault(ev['vowel'], []).extend(float(e[i:i + 15].max()) for i in range(a, b - 14, 15))       # each 15 ms that fits
     return {vw: float(np.median(m)) for vw, m in found.items()}
+
+
+def _transposed(pitch, semitones):
+    """`pitch` moved by `semitones`, its whole octaves by a power of two (exact), so that a voice taken an octave down is measured as one at
+    half its pitch."""
+    octaves = math.floor(semitones / 12)
+    return float(pitch) * 2.0 ** octaves * 2 ** ((semitones - 12 * octaves) / 12)
 
 
 @functools.lru_cache(maxsize=64)
