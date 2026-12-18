@@ -9,8 +9,9 @@ missing take stops the render.
 
 A take's key is the hash of what shapes the sound that goes in and what is done to it: the effects as written, the tail, the layer as its variant
 resolved it (without its place and gain, and the sound's own chain), what feeds it (a recording's hash, a Surge take's, an instrument's), and the seed
-and the layer's place where the source uses them. It is looked up by that key alone, and its audio is a bounce: a later version of this skill plays it
-as it was recorded.
+and the layer's place where the source uses them, and for a voice or a call the voice engine's version (a babble line, timed to its text, takes no
+effects). It is looked up by that key alone, and its audio is a bounce: a later version of this skill plays it as it was recorded, unless it changed
+the voice engine and the take is a voice's or a call's, which is recorded again.
 
 Nothing here loads Surge XT Effects: music-production's scripts/surgefx_host.py (GPL-3.0-or-later), a separate program, is given a job file and raw
 audio and writes raw audio and a report. The types, their controls and limits are read from its references/surge-fx.json.
@@ -79,6 +80,9 @@ def job_frames(length, spec):
     return int(round(float(length) * RATE)) + tail_frames(spec)
 
 
+ENGINE_SOURCES = ('voice', 'babble', 'call')     # the sources the voice engine renders: their takes carry its version (0.5.0's did not)
+
+
 def key_of(layer, channels, seed, place, feeds):
     """The key of the take of `layer` (as its variant resolved it) in a sound of `channels`; `feeds` is what goes into it by content."""
     spec = layer['surge_fx']
@@ -92,6 +96,9 @@ def key_of(layer, channels, seed, place, feeds):
         source.pop('voice', None)                       # known by its settings: renaming a voice changes no sound, editing one does
     body = {'format': 1, 'channels': channels, 'effects': _canonical(spec['effects']), 'tail_frames': tail_frames(spec),
             'layer': _canonical(dict(own, source=source)), 'feeds': _canonical(feeds)}
+    if source['type'] in ENGINE_SOURCES:
+        from . import voice
+        body['engine'] = voice.ENGINE                   # what the voice engine renders is in the take: a new engine records it again
     if uses_seed(layer):
         body['seed'], body['place'] = seed, place
     return _sha(json.dumps(body, sort_keys=True, separators=(',', ':')).encode('utf-8'))

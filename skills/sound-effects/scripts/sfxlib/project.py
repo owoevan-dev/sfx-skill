@@ -312,7 +312,9 @@ def _check_voices(c, voices, dialects=None):
         c.choice(spec, 'kind', path, voice.KINDS)
         for key, (lo, hi) in voice.LIMITS.items():
             c.number(spec, key, path, lo, hi)
-        if 'dialect' in spec and spec['dialect'] not in (dialects or {}):
+        if 'dialect' in spec and not isinstance(spec['dialect'], str):
+            c.err(_join(path, 'dialect'), f"{spec['dialect']!r}: a voice names its dialect, one of the project's \"dialects\", as a string")
+        elif 'dialect' in spec and spec['dialect'] not in (dialects or {}):
             have = ', '.join(sorted(dialects or {})) or 'none yet'
             c.err(_join(path, 'dialect'), f"{spec['dialect']!r} is not a dialect of this project (it has: {have}); name one under the project's \"dialects\"")
         out[name] = dict(spec)
@@ -409,6 +411,33 @@ def babble_trim(emotion):
     return babble.EMOTIONS[emotion]['trim_db']
 
 
+def _voice_passed(spec, voice, dialects=None):
+    """A voice that passed its check (_check_voices): every field one a voice has, its numbers within voice.LIMITS, its kind one of
+    voice.KINDS and its dialect one of the project's. One that did not is resolved no further, so the check's own message is the one given."""
+    if not isinstance(spec, dict) or any(key not in VOICE_FIELDS for key in spec):
+        return False
+    for key, (lo, hi) in voice.LIMITS.items():
+        if key in spec:
+            value = spec[key]
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not lo <= value <= hi:
+                return False
+    dialect = spec.get('dialect')
+    return spec.get('kind', 'human') in voice.KINDS and (dialect is None or isinstance(dialect, str) and dialect in (dialects or {}))
+
+
+def _fits_raised(layer, start, length, stretch):
+    """A length raised to its line's found one still fits: the line in its longest variant within 30 s, and its effects with their tail
+    within the 30 s a recording takes (_check_effect_jobs)."""
+    from . import surgefx
+    if curves.samples(start * stretch) + max(1, curves.samples(length * stretch)) > curves.samples(MAX_LENGTH_S):
+        return False
+    fx = layer.get('surge_fx')
+    tail = fx.get('tail', surgefx.DEFAULT_TAIL_S) if isinstance(fx, dict) else None
+    if isinstance(tail, (int, float)) and not isinstance(tail, bool):
+        return surgefx.job_frames(length * stretch, fx) <= surgefx.MAX_JOB_FRAMES
+    return True
+
+
 def _resolve_voices(c, sound, path, voices, dialects=None):
     """Each voice or babble layer of a checked sound gets its voice's settings with every default filled in (what its sound and the key of its
     effect take depend on, not the voice's name), a babble layer its dialect's syllables, and, where it gives none, its length; a line whose
@@ -417,8 +446,10 @@ def _resolve_voices(c, sound, path, voices, dialects=None):
     stretch = 1 + float(sound.get('vary', {}).get('time_pct', 0.0)) / 100 if sound.get('variants', 1) > 1 else 1.0    # the first keeps its times
     for i, layer in enumerate(sound.get('layers') or ()):
         src = layer.get('source') if isinstance(layer, dict) else None
-        if not isinstance(src, dict) or src.get('type') not in VOICED or src.get('voice') not in voices:
+        if not isinstance(src, dict) or src.get('type') not in VOICED or not isinstance(src.get('voice'), str) or src['voice'] not in voices:
             continue
+        if not _voice_passed(voices[src['voice']], voice, dialects):
+            continue                                    # its settings were reported where the voice is checked
         try:
             settings = voice.settings(voices[src['voice']])
             if src['type'] == 'voice':
@@ -447,13 +478,15 @@ def _resolve_voices(c, sound, path, voices, dialects=None):
         found = round(seconds, 6)
         if found > MAX_LENGTH_S and curves.samples(found) <= curves.samples(MAX_LENGTH_S):
             found = MAX_LENGTH_S                        # the same frames, and a length that can be written back
-        cut = 'length' in layer and curves.samples(given) < curves.samples(found)      # fewer frames than its found length
+        need = min(curves.samples(found), curves.samples(seconds))      # the line's frames, its six places or not: at a rounding boundary
+        cut = 'length' in layer and curves.samples(given) < need          # they part by a frame, and either is the line
         if cut:
             c.err(f'{path}.layers[{i}].length', f'{given:g} s is shorter than its line, which lasts {seconds:.3f} s: leave length out, or give at '
                                                 'least that')
-        elif 'length' in layer and given < found:
+        elif 'length' in layer and given < found and curves.samples(found) <= curves.samples(given) and _fits_raised(layer, start, found, stretch):
             layer['length'] = found                     # the line's frames written a hair short: taken as its found length, so that a
-                                                        # stretched variant does not cut what a ringing filter still sounds at its end
+                                                        # stretched variant does not cut what a ringing filter still sounds at its end,
+                                                        # where that adds no frame to the line and takes nothing past a limit
         layer.setdefault('length', found)
         # a line cut short is held to the limit as the whole line, a found length as it renders; a variant stretches the start too
         length = seconds if cut else float(layer['length'])
@@ -813,8 +846,8 @@ def _check_bank(c, bank, path, defaults):
     _check_voice_name(c, bank, path, voices)
     emotion = c.choice(bank, 'emotion', path, tuple(babble.EMOTIONS)) or 'neutral'
     name = bank.get('voice')
-    if name not in voices:
-        return None
+    if not isinstance(name, str) or name not in voices:
+        return None                                     # a voice not named by a name of the project's: reported just above
     dialect = voices[name].get('dialect', 'default')
     try:
         syllables = babble.dialect_syllables((defaults.get('dialects') or {}).get(dialect), dialect)
