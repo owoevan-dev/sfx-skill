@@ -44,7 +44,7 @@ place and the nearest known field name. Times are in seconds and are rounded to 
 | Field | Default | What |
 |---|---|---|
 | `id` | required | lower-case letters, digits and `_`, starting with a letter, at most 32; file names come from it |
-| `category` | required | `ui`, `retro`, `scifi`, `magic`, `impact`, `foley` (footsteps, doors, cloth, handled objects), `ambience`, `voice` (a character speaking: one variant unless it asks for more, and the check leaves its syllables' onsets and bursts alone, references/checks.md). It groups the page, an interface sound is held to an immediate onset, and the Unity export suggests a compression by it |
+| `category` | required | `ui`, `retro`, `scifi`, `magic`, `impact`, `foley` (footsteps, doors, cloth, handled objects), `ambience`, `voice` (a character speaking: one variant unless it asks for more, and the check leaves its syllables' onsets alone, references/checks.md). It groups the page, an interface sound is held to an immediate onset, and the Unity export suggests a compression by it |
 | `use` | the recipe's, else `one_shot` | `one_shot`, or `loop` for a sound that plays on from its end into its start |
 | `loop` | `{"seconds": 12}` | loops only: the loop's length, 1-60 seconds |
 | `recipe` + `params` | | a recipe and any of its parameters (the rest take their defaults; `sfx.py recipes` lists them) |

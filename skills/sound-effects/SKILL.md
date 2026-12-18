@@ -4,7 +4,7 @@ description: "Designs and makes original sound effects for games and apps. The a
 license: MIT
 compatibility: "Python 3.10+ with NumPy. FFmpeg, if present, adds FLAC, Ogg and MP3 and reads recordings that are not WAV. An installed music-production skill adds layers on sampled instruments and Surge XT. CC0 field recordings are an optional download from the FSD50K dataset, with the user's agreement. No audio model."
 metadata:
-  version: "0.5.1"
+  version: "0.5.2"
 ---
 
 # Sound effects

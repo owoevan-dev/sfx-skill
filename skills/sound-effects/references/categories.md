@@ -114,6 +114,6 @@ lower `turbulence` if one swell repeats too plainly.
 ## Voice (`voice`): characters who speak
 
 No recipes: a voice is written as a `voice`, `babble`, `blips` or `call` layer in a voice the project names, or as a `bank` of its syllables
-(references/voices.md). The category renders one variant unless a sound asks for more (a bank's variants are its syllables), and the check leaves alone what a voice is made of, the onsets and bursts of its syllables
+(references/voices.md). The category renders one variant unless a sound asks for more (a bank's variants are its syllables), and the check leaves alone what a voice is made of, the onsets of its syllables
 (references/checks.md, "A voice").
 

@@ -97,11 +97,17 @@ Noto and Kumagai). Their sounds in made-up speech are this skill's analogy, and 
 ```
 
 - `syllables`: each a consonant or none, then a vowel. Vowels: `a e i o u`. Consonants: stops `p t k` (voiceless) and `b d g`; fricatives
-  `f s sh` and `v z`; `h`; nasals `m n`; `l r`; glides `w y`. `","` pauses for one and a half syllables, `"."` for three.
+  `f s sh` and `v z`; `h`; nasals `m n`; `l r`; glides `w y`. A consonant sounds by its closure, its voicing and the move of the resonances
+  into its vowel, with no noise of its own: a voiceless one (`p t k f s sh h`) is a short silence before its vowel. `","` pauses for one and
+  a half syllables, `"."` for three.
 - `notes` (optional): semitones from the voice's pitch, one a syllable (pauses take none). Without them the line falls slowly, each
   syllable steps within the voice's `range`, and the syllable before a phrase's end falls and lasts longer.
 - The layer's length is its syllables' (and a short release), so leave `length` out. Each syllable lasts 1 / `rate`, a little longer or
-  shorter by a draw from its own text and place, so a line always sounds the same; its consonant takes a share by its kind.
+  shorter by a draw from its own text and place, so a line always sounds the same; its consonant takes a share by its kind. Let a voice
+  layer's envelope reach its first vowel: one that closes inside a voiceless first consonant, before its voicing begins, leaves the layer
+  silent; in a sound with nothing else audible that stops the render, and a silent layer's effects cannot be recorded. A breathless voice
+  taken down to a few tens of hertz (its pitch with its notes and a variant's cents) can fall silent the same way, a syllable between two of
+  its pulses.
 - Variants move the pitch (`vary.pitch_cents`) and the pace (`vary.time_pct`); the jitter, shimmer and breath differ by the variant's
   seed. A voice is not looped, and its layer takes no `pitch` or `vibrato` (the voice and its notes set them). A line lasts at most 30 s
   with its longest variant: split a longer one into sounds.
@@ -130,8 +136,9 @@ The text may be in any language and any script, mixed too; no language is listed
 
 Each syllable unit is said as one of its dialect's syllables, drawn by a hash of the dialect and the unit's text, so a word always sounds the
 same in one dialect (in any case: `Hello` and `hello` alike), a doubled character (`哈哈`, `666`) repeats its syllable, and a changed character
-changes only its own. A dialect is a set of consonant-vowel syllables (`soft` consonants `m n l r w y` sound gentle, `hard` ones, the stops
-and fricatives, harsh); voices of one people can share one, so that they seem to speak the same language. Without one, a voice speaks the
+changes only its own. A dialect is a set of consonant-vowel syllables (`soft` consonants `m n l r w y` flow into their vowels; `hard` ones,
+the stops and fricatives, break the line with closures and short silences, no consonant having noise of its own); voices of one people can
+share one, so that they seem to speak the same language. Without one, a voice speaks the
 project's dialect named `default`, if it has one, or else the default dialect, `{"consonants": "soft", "vowels": "aeiou", "syllables": 12}`,
 soft and small by this skill's design: its consonants are sonorants, a feature Kumagai (2022) found in made-up names that Japanese speakers,
 reading them, judged cute (the `soft` set itself is this skill's grouping), and a small set keeps a voice's lines alike. A dialect's `syllables` is the most it holds: it holds what its consonants and vowels make, if that is
@@ -402,44 +409,37 @@ effects (`surge_fx`), which suit a monster.
 A pulse of glottal flow each period (opening as half a cosine over 40 % of the period and closing as a quarter of one over 16 %, a
 trigonometric pulse after Rosenberg's model as Kreiman et al. 2015 describe it, two times and an amplitude; the fractions are this
 skill's choice), its length and height a little uneven
-(jitter and shimmer), with aspiration noise riding on its open phase; through a cascade of resonators, each
+(jitter and shimmer), with breath noise that follows the voicing, held steady (riding the open phase, as Klatt has it, it beat at a low
+voice's fundamental, where the ear hears roughness; held steady it keeps the power it had on average while it rode); through a cascade of
+resonators, each
 y(n) = A x(n) + B y(n-1) + C y(n-2) with C = -exp(-2 pi BW T), B = 2 exp(-pi BW T) cos(2 pi F T) and A = 1 - B - C (Klatt 1980), whose
 frequencies and bandwidths are drawn by straight lines between targets a millisecond apart. A nasal adds a resonance and an
-antiresonance; fricatives and the bursts of stops sound through a parallel set of resonators tuned to the cavity in front of the
-constriction, and a bypass for `f`, `v`, `p`, `b`; what leaves the lips is the first difference of the flow (the radiation). Klatt held his
+antiresonance. A consonant has its loci, its closure and its voicing, and no noise of its own: Klatt's bursts and frication, through a
+parallel set of resonators and a bypass, reached 24 kHz in a large voice whose cascade holds nothing above about 5 kHz, and stood alone
+over it. What leaves the lips is the first difference of the flow (the radiation). Klatt held his
 coefficients for 5 ms; here they are drawn anew every eighth of a millisecond (held for a whole one and stepped, a long tract's low, narrow
 resonances ring at every step, which crackles where one sound meets the next).
-
-A consonant's noise is turned down where the vowel after it is weak between 2 and 10 kHz, where the ear is most sensitive, so that it
-stands over that vowel as it does in the default voice: a long tract's or a low pitch's vowels are weak there and its noise much less so,
-and its consonants would otherwise stand far over its vowels. It is measured for each consonant and vowel at the line's own pitch (the median
-of its notes with a variant's cents, to the nearest semitone), the vowels held level at five pitches from a semitone under it to a semitone
-over. A voice's `range` plays no part in it beyond the notes of the melody it draws: a line of written notes is turned down alike at any
-range. It is never turned up: a consonant that already stood no further over its vowel than the default voice's is left as it was (this
-skill's rule).
 
 | Part | Values and source |
 |---|---|
 | Vowels at size 1 | the means of 45 adult men (Hillenbrand et al. 1995), F1 F2 F3 in Hz: `i` 343 2323 3001, `e` 476 2090 2692, `a` 756 1309 2535, `o` 498 910 2459, `u` 380 992 2355; F4 also theirs; bandwidths from Klatt's Table II; F5 4500 Hz, where a uniform tube has it. These are one language's vowels (American English, whose `u` is fronted), named so here |
-| Consonants | Klatt 1980, Table III: their loci (the formants they move from), bandwidths, and which resonances their noise excites at what level |
-| Levels | Klatt's: a sonorant or nasal 10 dB under its vowel, a voiced fricative's voicing 13 dB under; the aspiration of a voiceless stop and of `h`, this skill's choice |
-| Timing | a consonant takes about 0.3 to 0.42 of its syllable; a stop's closure about half of that, its burst 8 ms; a pause, a phrase's lengthening (1.3) and the release: this skill's choices |
+| Consonants | Klatt 1980, Table III: their loci (the formants they move from) and bandwidths |
+| Levels | Klatt's: a sonorant or nasal 10 dB under its vowel, a voiced fricative's voicing 13 dB under; a voiced stop's closure (its voice bar) 20 dB under, this skill's choice |
+| Breath | the voicing's, `breath` / 2 of it, held steady at the root of the mean power of a ride on the open phase (0.62 for a person or a critter, 0.51 for a robot); a whisper's is all its voicing |
+| Timing | a consonant takes about 0.3 to 0.42 of its syllable; a stop's closure about half of that; a pause, a phrase's lengthening (1.3) and the release: this skill's choices |
 
 The line's level is set by the render's level step like any sound's. A minute of voice takes about three seconds of processor time on a
-recent desktop computer, and two or three times that on a shared cloud machine; a voice's first line takes about half a second more while its
-consonants are measured.
+recent desktop computer, and two or three times that on a shared cloud machine.
 
 ## Reading what you made
 
 You cannot hear the voice. `sfx.py readout` reads it like any sound: its bands over time, its strongest harmonics as tonal lines and its
-sudden rises (a stop's burst, a syllable after a pause) as events. The voice's own tests check that each vowel's resonances lie where they
-are set, that the pitch follows its notes, that no click falls where vowels join, and that, for each of five kinds of line (sonorants,
-nasals, voiced and voiceless stops and fricatives, and `h`), its three orders taken together, a person's or a creature's joins stand over
-its vowels at most 3 dB further than the default voice's at the median and 5 dB for the loudest tenth (a voice smaller than the default may
-instead keep its joins without noise where they were), and that the median of its joins with noise falls at most 3 dB under the lower of
-the default voice's and its own with the noise not turned down. A single join may stand further or lower. A robot's
-resonances step by design and a whisper has no voicing to stand over: their consonants' noise is not turned down. A stop's burst is a short click by nature: in a sound
-of another category the check may name it (`click`); that is the consonant, not a fault of the join. A whisper has no pitch you hear: the
+sudden rises (a syllable after a stop's closure or a pause) as events. The voice's own tests check that each vowel's resonances lie where
+they are set, that the pitch follows its notes, that no click falls where vowels join, that no consonant makes noise of its own in any voice
+and the breath does not beat with the glottal cycle, and that, for lines of sonorants and of nasals, their three orders taken together, a
+person's or a creature's joins stand over its vowels at most 3 dB further than the default voice's at the median and 5 dB for the loudest
+tenth (a voice smaller than the default may instead keep its joins where they were). A single join may stand further. A whisper has no
+pitch you hear: the
 tonal lines readout lists for it are the tract's resonances, rung by its breath (its pitch sounds only in its blips, though a change of it
 can draw the breath of its lines anew).
 
