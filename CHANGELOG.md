@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.5.2
+
+- **Large, low voices no longer crackle where one sound meets the next.** 0.5.1 did not remove that crackle: it had two causes, and both
+  are gone now. The breath rode the glottal cycle, a beat at a low voice's fundamental where the ear hears roughness: it follows the
+  voicing held steady, at the power it had on average. And a consonant's noise (a stop's burst, a fricative's hiss, an aspiration), which
+  reached 24 kHz, stood alone over a large voice whose resonances hold nothing above about 5 kHz: no consonant has noise of its own now, in
+  any voice. A consonant sounds by its closure, its voicing and its resonances' move into the vowel; a voiceless one is a short silence
+  before its vowel, and a `hard` dialect breaks a line with closures and silences rather than hisses.
+- **Render your voices again.** A voice, babble line, call or bank syllable sounds different where a consonant had noise (a stop, a
+  fricative, `h`) or the breath rode the voicing (a voice with `breath` above 0, a whisper aside); a line with neither (a robot's or a
+  whisper's of vowels and sonorants) and blips stay as they were, and every sound that is not a voice renders as before up to the level
+  step. Timing tables keep every syllable's and character's time; a time held to
+  the end of the file (a final pause) follows the file's new end. In a project levelled to `match`, where a voice is the sound that sets the
+  set's level, its new peaks can move the whole set; `level.target_lufs` holds a set where you put it as far as its peaks allow, and the
+  render says which sound holds it lower; a bank's syllables, levelled together, move with the loudest of them. A voice or call layer with
+  Surge XT effects records its take again: render with
+  `--record-takes --config CONFIG` where music-production and Surge XT's effects are (a project that only replays its takes needs them
+  recorded there first).
+- Let a voice layer's envelope reach its first vowel: one that closes inside a voiceless first consonant, before its voicing begins,
+  leaves the layer silent; in a sound with nothing else audible that stops the render, and a silent layer's effects cannot be recorded (nor
+  those of a layer whose envelope closes at the very start of its voicing, too quiet for them). A
+  breathless voice taken down to a few tens of hertz (its pitch with its notes and a variant's cents) can fall silent the same way, a
+  syllable between two of its pulses. A voice line in an interface sound whose first syllable begins with a voiceless consonant now starts
+  at its vowel, and the check's onset flag for interface sounds may name it.
+- A voice's first line no longer takes half a second more to measure its consonants; a minute of voice takes about three seconds of
+  processor time on a recent desktop computer, as before.
+- A line that opens with a pause synthesizes nothing before its first sound (a master's dither aside). A layer whose envelope closes
+  before its source first sounds, or leaves less than -150 dB of its own peak (more than a 24-bit file holds beneath it), is silent: what
+  was left (an FFT's round-off or a filter's pre-ringing that a drive spreads before the sound, or the far tail of a decay) the level step
+  raised to its ceiling.
+
 ## 0.5.1
 
 - **Voices no longer crackle where one sound meets the next.** A large or low voice crackled at the joins of its syllables: the tract's

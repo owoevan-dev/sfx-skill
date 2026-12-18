@@ -35,6 +35,9 @@ RUN_OUT_MIN_S = 0.01     # a layer that outlasts its recording by less than this
 WET_SILENT = 0.01        # a layer's effects have let go of its recording where they are this far under its peak (-40 dB)
 RUN_OUT_LEVEL = 0.1      # ... and a layer under -20 dB there, by its envelope and how far the recording has died away
 STRAY_ENVELOPE = 0.1     # a tick the layer's envelope holds under -20 dB is not in the sound
+RESIDUE = 10 ** (-150 / 20)   # a layer its envelope leaves under -150 dB of its own peak (more than a 24-bit file holds beneath it) keeps
+                              #     only residue, an FFT's round-off or a filter's pre-ringing before its sound or a decay's far tail, which
+                              #     a level step would raise to its ceiling: it is silent
 RUN_OUT_TAIL_S = 0.01    #     (the recording's last 10 ms against its level over the part played), has let it go
 SPREAD_SOURCES = ('noise', 'drops', 'wind')
 BED_SOURCES = ('noise', 'drops', 'wind', 'osc', 'fm')
@@ -220,6 +223,7 @@ def layer_signal(layer, seed, index, channels=1, loop=False, instruments=None, s
         step_hz = src.get('step_hz', 60.0)
         freq = chip.stepped(layer.get('pitch', 440.0), n, step_hz, default='exp')
         sig = _source(layer, freq, n, seed, index)
+        first = _first_sound(sig)
         env = _end_fade(chip.quantize_levels(chip.stepped(_envelope_points(layer, n), n, step_hz, opening=True),
                                              src.get('levels', 16)), n)
     else:
@@ -235,6 +239,7 @@ def layer_signal(layer, seed, index, channels=1, loop=False, instruments=None, s
                 cycles = float(np.sum(freq)) / RATE
                 ratio = max(1.0, round(float(src.get('ratio', 1.0)) * cycles)) / cycles
         sig = _source(layer, freq, n, seed, index, channels, loop, ratio, instruments, samples, info)
+        first = _first_sound(sig)
         env = None
     flt = layer.get('filter')
     if flt:
@@ -253,12 +258,23 @@ def layer_signal(layer, seed, index, channels=1, loop=False, instruments=None, s
         info['level_there'] = float(env[min(info['ends'], n - 1)]) * info['end_level']
     if info is not None and info.get('stray'):           # a tick the layer ends or fades before is not in the sound
         info['stray'] = [k for k in info['stray'] if k < n and float(env[k]) >= STRAY_ENVELOPE]
+    whole = float(np.max(np.abs(sig))) if sig.size else 0.0
     sig = sig * (env if sig.ndim == 1 else env[:, None])
+    if first is not None and not np.any(env[first:] > 0.0):
+        sig = np.zeros_like(sig)        # the envelope closed before the source first sounded: only its filters' pre-ringing and round-off
+    elif whole > 0.0 and float(np.max(np.abs(sig))) < whole * RESIDUE:
+        sig = np.zeros_like(sig)        # the envelope left only residue of the layer, under what a 24-bit file holds beneath its peak
     if layer.get('surge_fx'):
         if getattr(instruments, 'fx', None) is None:
             raise ValueError("a layer's Surge effects are takes kept beside the project: render it with sfx.py render")
         sig = instruments.effects(layer, sig, seed, index, channels, samples)
     return sig * 10 ** (float(layer.get('gain_db', 0.0)) / 20)
+
+
+def _first_sound(sig):
+    """The first sample at which a source sounds (any channel), or None for a silent one."""
+    live = np.flatnonzero(np.any(sig != 0, axis=1) if sig.ndim > 1 else sig != 0)
+    return int(live[0]) if len(live) else None
 
 
 def render_layer(layer, seed, index):

@@ -67,11 +67,12 @@ class TheirContours(unittest.TestCase):
 
 class ASyllablesLevel(unittest.TestCase):
     def test_a_level_scales_the_consonant_with_its_vowel(self):
-        """A syllable at level 0.5 (as a call's fade uses) is about 6 dB down in its consonant as in its vowel."""
+        """A syllable at level 0.5 (as a call's fade uses) is about 6 dB down in its consonant as in its vowel (a voiced consonant: a voiceless
+        one sounds nothing of its own since 0.5.2)."""
         v = voice.settings({'rate': 3, 'breath': 0})
 
         def against_the_next(level):
-            items = [{'syllable': 'sa', 'length': 2.0, 'note': 0.0, 'level': level}, {'syllable': 'a', 'length': 2.0, 'note': 0.0}]
+            items = [{'syllable': 'ma', 'length': 2.0, 'note': 0.0, 'level': level}, {'syllable': 'a', 'length': 2.0, 'note': 0.0}]
             x = voice.render({'items': items}, v, 1)
             first, second = voice.lay_out(items, v)[0]
             rms = lambda a, b: np.sqrt(np.mean(x[int(a * RATE):int(b * RATE)] ** 2))
