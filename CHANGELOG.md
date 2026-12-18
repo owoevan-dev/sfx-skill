@@ -16,8 +16,8 @@
   Blips, and every sound that is not a voice, render as before up to the level step, which can move them with a voice (below). Timing tables
   keep every syllable's and character's time; a time held to the end of the file (a final pause) follows the file's new end. In a project
   levelled to `match`, where a voice is the sound that sets the set's level (the render names it), its new peaks can move the whole set up or
-  down; `level.target_lufs` holds a set where you put it as far as its peaks allow, and the render says which sound holds it lower. A voice
-  layer with Surge XT effects records its take again: render with `--record-takes` where music-production is.
+  down; `level.target_lufs` holds a set where you put it as far as its peaks allow, and the render says which sound holds it lower.
+  A voice or call layer with Surge XT effects records its take again: render with `--record-takes` where music-production is.
 - A given length with the frames of its line is accepted at either rounding (the found length's six places or the unrounded one), and a
   length raised to the found one no longer takes a stretched variant past 30 s by a frame.
 - A voice whose settings the check refuses (a `rate` that is not a number, or far under the limits) is reported instead of stopping
