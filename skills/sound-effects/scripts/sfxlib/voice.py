@@ -82,6 +82,7 @@ SONORANTS = {'w': ((290.0, 610.0, 2150.0), (50.0, 80.0, 60.0)), 'y': ((260.0, 20
 CONSONANTS = tuple(sorted({*STOPS, *FRICATIVES, *NASALS, *SONORANTS, 'h'}, key=lambda c: (-len(c), c)))
 SOFT = ('m', 'n', 'l', 'r', 'w', 'y')
 HARD = ('p', 't', 'k', 'b', 'd', 'g', 'f', 's', 'sh', 'v', 'z', 'h')
+VOICELESS = frozenset(c for c, (_, _, voiced) in {**STOPS, **FRICATIVES}.items() if not voiced) | {'h'}     # no sound of their own
 
 # voicing against a vowel's (Klatt: a vowel AV about 60 dB, a prevocalic sonorant 10 dB under it, a voiced fricative AV 47); a voice bar's
 # level is this skill's choice
@@ -169,6 +170,11 @@ def lay_out(items, voice, time=1.0):
                 events[-1]['level'] = float(item['level'])
         t += length
     return events, t
+
+
+def sounds_from(event):
+    """When a syllable laid out starts to sound: with its vowel after a voiceless consonant, which has no sound of its own, else at its start."""
+    return event['onset'] if event.get('consonant') in VOICELESS else event['start']
 
 
 def _melody(syllables, voice):

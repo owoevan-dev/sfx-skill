@@ -15,6 +15,9 @@ LINES = {'你好！今天要買什麼？': 8, 'きゃりーぱみゅぱみゅ、
          'مرحبا بك': 3, 'Γεια σου κόσμε': 5}
 
 
+SILENT = ('p', 't', 'k', 'f', 's', 'sh', 'h')          # the consonants with no sound of their own (references/voices.md)
+
+
 def units(text):
     return [p['unit'] for p in babble.pieces(text)[1] if 'unit' in p]
 
@@ -315,6 +318,62 @@ class TheTimingTable(unittest.TestCase):
                 self.assertEqual(len(found), len(table), (name, v['n'], found, table))
                 for got, want in zip(found, table):
                     self.assertLess(abs(got - want), 0.010, (name, v['n'], got, want))
+
+    def test_a_voiceless_consonants_characters_show_with_its_vowel(self):
+        """`p t k f s sh h` have no sound of their own, so the characters of their syllables start with the vowel: within ten ms of the sound in
+        the master, from 0.4 s and in stretched variants, so that the text does not run ahead of the voice."""
+        from sfxlib import wav
+        for c in SILENT:
+            folder, resolved = self.render_line(f'voiceless_{c}', 'a b c d', start=0.4, variants=2, vary={'time_pct': 15},
+                                                dialects={'plain': {'consonants': [c], 'vowels': 'aeiou', 'syllables': 5}})
+            for v in resolved['sounds'][0]['variants']:
+                x, _ = wav.read(folder / 'r' / v['file'])
+                found = onsets(x)
+                table = [s['start'] / RATE for s in v['timing']['syllables']]
+                self.assertEqual([g['start'] / RATE for g in v['timing']['graphemes'] if g['text'] != ' '], table, (c, v['n']))
+                self.assertEqual(len(found), len(table), (c, v['n'], found, table))
+                for got, want in zip(found, table):
+                    self.assertLess(abs(got - want), 0.010, (c, v['n'], got, want))
+
+    def test_only_a_silent_consonant_moves_its_characters(self):
+        """A syllable's characters share the time from where it sounds to its end: from its vowel after a voiceless consonant, from its own
+        start after any other consonant or none. Its end stays the schedule's."""
+        text = 'one two three four five six seven eight nine ten eleven twelve thirteen, fourteen'
+        syllables = babble.dialect_syllables({'consonants': 'all', 'vowels': 'ae', 'syllables': 36}, 'every')
+        heard = set()
+        for name in 'abcdefgh':                                               # a dialect's name draws its words' syllables
+            items, pieces, moved = babble.plan(text, voice.settings({'kind': 'human', 'rate': 5}), name, syllables)
+            events, _ = voice.lay_out(items, moved)
+            table = babble.table(text, pieces, items, events)
+            said = [(item, e) for item, e in zip(items, events) if 'syllable' in item]
+            heard |= {e['consonant'] for _, e in said}
+            for (item, e), row in zip(said, table['syllables'], strict=True):
+                start, end = e['onset'] if e['consonant'] in SILENT else e['start'], e['end']
+                self.assertEqual((row['start'], row['end']), (round(start * RATE), round(end * RATE)), (item, e))
+                letters = [table['graphemes'][i] for i in pieces[1][item['_piece']]['graphemes']]
+                for k, g in enumerate(letters):
+                    self.assertAlmostEqual(g['start'], (start + (end - start) * k / len(letters)) * RATE, delta=1, msg=(item, e, letters))
+                self.assertEqual(letters[-1]['end'], round(end * RATE), (item, e, letters))
+        self.assertEqual(heard, set(voice.CONSONANTS))
+
+    def test_a_mark_still_shows_with_the_character_it_showed_with(self):
+        """What the schedule shows at a syllable's start (its first character, and the silent ones that show with it: an opening quotation mark,
+        an emoji before the first word, the marks at the end of a pause) shows at its vowel after a voiceless consonant."""
+        syllables = babble.dialect_syllables({'consonants': ['p'], 'vowels': 'a', 'syllables': 1}, 'p')
+        for text, together in (('\u201cA', [0, 1]), ('\U0001f44b A', [0, 1, 2]), ('\u300c\u3042\u300d\u3044', [0, 1]), ('\u6211\U0001f642\u5011', [1, 2]),
+                               ('So, \u201cGo!\u201d (Yes) ok', None)):
+            items, pieces, moved = babble.plan(text, voice.settings({'kind': 'human', 'rate': 5}), 'p', syllables)
+            events, _ = voice.lay_out(items, moved)
+            with mock.patch.object(voice, 'VOICELESS', frozenset()):
+                laid = [g['start'] for g in babble.table(text, pieces, items, events)['graphemes']]
+            now = babble.table(text, pieces, items, events)['graphemes']
+            vowel = {round(e['start'] * RATE): round(e['onset'] * RATE) for e in events if 'syllable' in e}
+            for was, g in zip(laid, now, strict=True):
+                if was in vowel:
+                    self.assertEqual(g['start'], vowel[was], (text, g))
+            if together:
+                self.assertEqual(len({now[i]['start'] for i in together}), 1, (text, now))
+            self.assertGreater(len([was for was in laid if was in vowel]), len(vowel), (text, 'a mark shows with a syllable'))
 
     def test_a_decoded_ogg_export_keeps_its_table_within_ten_ms(self):
         ff = helpers.ffmpeg_or_none()

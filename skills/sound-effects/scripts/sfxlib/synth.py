@@ -239,7 +239,7 @@ def layer_signal(layer, seed, index, channels=1, loop=False, instruments=None, s
                 cycles = float(np.sum(freq)) / RATE
                 ratio = max(1.0, round(float(src.get('ratio', 1.0)) * cycles)) / cycles
         sig = _source(layer, freq, n, seed, index, channels, loop, ratio, instruments, samples, info)
-        first = _first_sound(sig)
+        first = None if loop else _first_sound(sig)          # a bed's filter and drive bring the end of the period round to before it
         env = None
     flt = layer.get('filter')
     if flt:

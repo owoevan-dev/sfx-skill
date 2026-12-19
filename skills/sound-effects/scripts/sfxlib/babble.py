@@ -352,33 +352,36 @@ def plan(text, settings, dialect_name, syllables, emotion='neutral', question='r
 
 
 def table(text, plan_pieces, items, events, start_s=0.0, rate=voice.RATE, frames=None):
-    """When each grapheme of the text (as written) starts and ends, in frames of the final file: a unit's graphemes share its syllable's span in
-    order, a pause's or a gap's share its span, and a silent one sits at the end of what it follows. `start_s` is the layer's start in the
-    sound; `frames`, the final file's length, ends any span the file's tidy ending cut. Returns {'graphemes': [...], 'syllables': [...]}."""
+    """When each grapheme of the text (as written) starts and ends, in frames of the final file: a unit's graphemes share its syllable's span, from
+    where it sounds (voice.sounds_from) to its end, in order, a pause's or a gap's share its span, and a silent one sits at the end of what it
+    follows, where a syllable starts there with that syllable's first. `start_s` is the layer's start in the sound; `frames`, the final file's
+    length, ends any span the file's tidy ending cut. Returns {'graphemes': [...], 'syllables': [...]}."""
     gs, ps = plan_pieces
     span = {}
     for item, e in zip(items, events):
-        span[item['_piece']] = (e['start'], e['end'])
+        span[item['_piece']] = (e['start'], voice.sounds_from(e), e['end'])
     cp = [0]
     u16 = [0]
     for g in gs:
         cp.append(cp[-1] + len(g))
         u16.append(u16[-1] + sum(2 if ord(c) > 0xFFFF else 1 for c in g))
-    times = [None] * len(gs)
+    times, laid = [None] * len(gs), [None] * len(gs)      # `laid`: each one's start in the schedule, which a silent consonant has not moved
     last_end = 0.0
     for k, p in enumerate(ps):
-        a, b = span.get(k, (last_end, last_end))
+        start, a, b = span.get(k, (last_end, last_end, last_end))
         members = p.get('graphemes', [])
         for j, i in enumerate(members):
             times[i] = (a + (b - a) * j / len(members), a + (b - a) * (j + 1) / len(members))
+            laid[i] = start + (b - start) * j / len(members)
         for i in p.get('silent', []):
-            times[i] = (b, b)
+            times[i], laid[i] = (b, b), b
         last_end = b
     for i, t in enumerate(times):
         if t is None:
-            times[i] = (last_end, last_end)
+            times[i], laid[i] = (last_end, last_end), last_end
     for i in range(len(times) - 2, -1, -1):              # in the text's order: a silent character shows with what follows it, never after,
-        if times[i][0] > times[i + 1][0]:                 # and takes none of its time
+        silent = times[i][0] == times[i][1]               # and takes none of its time; one laid where a syllable starts waits for its sound
+        if times[i][0] > times[i + 1][0] or silent and laid[i] == laid[i + 1]:
             times[i] = (times[i + 1][0], times[i + 1][0])
 
     def frame(t, start=False):                           # a start lies on a frame the file has, so that it is reached
@@ -389,6 +392,6 @@ def table(text, plan_pieces, items, events, start_s=0.0, rate=voice.RATE, frames
         return first, (max(first, frame(b)) if b > a else first)
     out = [dict(zip(('text', 'cp', 'u16', 'start', 'end'), (g, [cp[i], cp[i + 1]], [u16[i], u16[i + 1]], *span(a, b))))
            for i, (g, (a, b)) in enumerate(zip(gs, times))]
-    syl = [dict(zip(('syllable', 'start', 'end'), (item['syllable'], *span(e['start'], e['end'])))) for item, e in zip(items, events)
+    syl = [dict(zip(('syllable', 'start', 'end'), (item['syllable'], *span(voice.sounds_from(e), e['end'])))) for item, e in zip(items, events)
            if 'syllable' in item]
     return {'graphemes': out, 'syllables': syl}

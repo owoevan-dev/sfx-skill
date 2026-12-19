@@ -98,8 +98,8 @@ Noto and Kumagai). Their sounds in made-up speech are this skill's analogy, and 
 
 - `syllables`: each a consonant or none, then a vowel. Vowels: `a e i o u`. Consonants: stops `p t k` (voiceless) and `b d g`; fricatives
   `f s sh` and `v z`; `h`; nasals `m n`; `l r`; glides `w y`. A consonant sounds by its closure, its voicing and the move of the resonances
-  into its vowel, with no noise of its own: a voiceless one (`p t k f s sh h`) is a short silence before its vowel. `","` pauses for one and
-  a half syllables, `"."` for three.
+  into its vowel, with no noise of its own: a voiceless one (`p t k f s sh h`) has no sound, only a gap up to its vowel, into which the sound
+  before it may ring. `","` pauses for one and a half syllables, `"."` for three.
 - `notes` (optional): semitones from the voice's pitch, one a syllable (pauses take none). Without them the line falls slowly, each
   syllable steps within the voice's `range`, and the syllable before a phrase's end falls and lasts longer.
 - The layer's length is its syllables' (and a short release), so leave `length` out. Each syllable lasts 1 / `rate`, a little longer or
@@ -137,7 +137,7 @@ The text may be in any language and any script, mixed too; no language is listed
 Each syllable unit is said as one of its dialect's syllables, drawn by a hash of the dialect and the unit's text, so a word always sounds the
 same in one dialect (in any case: `Hello` and `hello` alike), a doubled character (`哈哈`, `666`) repeats its syllable, and a changed character
 changes only its own. A dialect is a set of consonant-vowel syllables (`soft` consonants `m n l r w y` flow into their vowels; `hard` ones,
-the stops and fricatives, break the line with closures and short silences, no consonant having noise of its own); voices of one people can
+the stops and fricatives, break the line with closures and gaps, no consonant having noise of its own); voices of one people can
 share one, so that they seem to speak the same language. Without one, a voice speaks the
 project's dialect named `default`, if it has one, or else the default dialect, `{"consonants": "soft", "vowels": "aeiou", "syllables": 12}`,
 soft and small by this skill's design: its consonants are sonorants, a feature Kumagai (2022) found in made-up names that Japanese speakers,
@@ -180,7 +180,8 @@ export writes `<file>.timing.json` beside each file, moved by any delay its code
 `graphemes` are the characters a reader sees (a letter with its accents, an emoji with its modifiers, a flag), each with its offsets in the
 text as written, in code points (`cp`: Python, GDScript) and in UTF-16 units (`u16`: C#, JavaScript), so that a game indexes its own string:
 show each character once the playback position reaches its `start` (the table runs in the text's order, and every `start` lies on a
-frame the file has). In Godot, `get_playback_position() * 48000` against `start`; the export
+frame the file has). A syllable starts where it sounds, after a voiceless consonant with its vowel, and its characters share the time from
+there to its end. In Godot, `get_playback_position() * 48000` against `start`; the export
 makes no randomizer for a timed line, because the game must play the file whose table it reads. The audition page shows the line in a
 dialogue box and reveals it by this table as each clip plays (each version by its own, in "previous, then this"). A node that reveals a
 line in a game (Godot 4):
@@ -214,7 +215,7 @@ func _process(_delta: float) -> void:
 		if g["start"] > frame:
 			break
 		shown = int(g["cp"][1])                     # code points, as visible_characters counts them
-	label.visible_characters = shown
+	label.visible_characters = maxi(label.visible_characters, shown)    # the position can step back for a moment: take no character back
 ```
 
 A timed line takes no Surge XT effects
@@ -252,9 +253,10 @@ A sound that is a bank instead of layers: `count` (at most 64; every syllable of
 goes round the dialect again) syllables of the voice's dialect, one a variant, each a beat of the voice's `rate` and a short release after it (so syllables a beat apart overlap by the
 release; the players below let a few sound at once), at its pitch moved by `emotion` and a step drawn from the syllable. A game plays one while each letter of any text appears, so a bank serves lines nobody rendered. Its variants are its syllables
 (give `count`, not `variants`); `vary`, `chain` and `trim_db` work as for any sound (its emotion's trim is the default), and it is never
-looped. In `match` mode the level step brings every syllable to the set's level; in `peak` mode a bank's syllables are first matched in
-loudness among themselves and then take one gain together, so that one after another they sound alike in both. Surge XT effects go on
-layers, not on a bank; its chain's `room` and `delay` are there.
+looped. A file whose syllable begins with a voiceless consonant opens with that consonant's gap, 30 to 42 % of the syllable: keep it (import
+without trimming silence), or the vowels come unevenly. In `match` mode the level step brings every syllable to the set's level; in `peak`
+mode a bank's syllables are first matched in loudness among themselves and then take one gain together, so that one after another they sound
+alike in both. Surge XT effects go on layers, not on a bank; its chain's `room` and `delay` are there.
 
 The export lists the bank with what a game needs: `"bank": {"voice", "emotion", "count", "dialect", "syllables", "rate", "pitch_hz",
 "pauses_s": {"space", "pause", "end"}}`, `syllables` the bank's own, one a variant in order (a count larger than its dialect repeats them), `rate` its syllables a
