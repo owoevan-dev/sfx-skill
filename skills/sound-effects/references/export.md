@@ -17,7 +17,8 @@ engine takes, into a new folder:
   in that file's frames, moved by the delay its codec adds and held inside the file as it decodes (references/voices.md); its manifest
   entry names it.
 - For a bank of syllables: its manifest entry's `bank`, the voice's pace (`rate`, syllables a second), `pitch_hz` and the pauses
-  (`pauses_s`) a game needs to play it one syllable a letter; for Godot, its randomizer as for any sound with variants.
+  (`pauses_s`) a game needs to play it one syllable a letter; for Godot, its randomizer as for any sound with variants. A syllable's file may
+  open with a short gap, its consonant's: import it untrimmed (references/voices.md).
 
 `--formats wav,flac,ogg,mp3` adds formats (WAV is the default for every target). FLAC, Ogg Vorbis and MP3 are encoded by
 FFmpeg (`--ffmpeg`, `SFX_SKILL_FFMPEG`, music-production's configuration with `--config`, or the PATH), from the 24-bit masters for the lossy formats (Vorbis

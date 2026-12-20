@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.5.2
+
+- **Large, low voices no longer crackle where one sound meets the next.** 0.5.1 did not remove that crackle: it had two causes, and both
+  are gone now. The breath rode the glottal cycle, a beat at a low voice's fundamental where the ear hears roughness: it follows the
+  voicing held steady, at the power it had on average. And a consonant's noise (a stop's burst, a fricative's hiss, an aspiration), which
+  reached 24 kHz, stood alone over a large voice whose resonances hold nothing above about 5 kHz: no consonant has noise of its own now, in
+  any voice. A consonant sounds by its closure, its voicing and its resonances' move into the vowel; a voiceless one has no sound, only a gap
+  up to its vowel into which the sound before may ring, and a `hard` dialect breaks a line with closures and gaps rather than hisses.
+- **Render your voices again.** A voice, babble line, call or bank syllable sounds different where a consonant had noise (a stop, a
+  fricative, `h`) or the breath rode the voicing (a voice with `breath` above 0, a whisper aside); a line with neither (a robot's or a
+  whisper's of vowels and sonorants) and blips stay as they were, and every sound that is not a voice renders as before up to the level
+  step (a layer with next to nothing in it aside: the last point). In a project levelled to `match`, where a voice is the sound that sets the
+  set's level, its new peaks can move the whole set; `level.target_lufs` holds a set where you put it as far as its peaks allow, and the
+  render says which sound holds it lower; a bank's syllables, levelled together, move with the loudest of them. A voice or call layer with
+  Surge XT effects records its take again: render with
+  `--record-takes --config CONFIG` where music-production and Surge XT's effects are (a project that only replays its takes needs them
+  recorded there first).
+- **Take the new timing files with the new sounds.** In them a syllable that begins with a voiceless consonant (`p t k f s sh h`) now starts
+  with its vowel, where it sounds, so that the text does not run ahead of the voice: its characters share the time from there to its end, and
+  a mark that showed with the first of them still does. Every other syllable's and character's time stays, but one held to the end of the
+  file (a final pause) follows the file's new end. The guide's Godot script for a timed line no longer takes a character back when the
+  playback's position steps back for a moment: if you copied it, its last line is new.
+- A bank's file whose syllable begins with a voiceless consonant opens with that consonant's gap: import it without trimming silence, or the
+  vowels come unevenly. The guide's web player for a bank now stops every syllable still sounding when the next line begins; it stopped the
+  last one alone, so that others rang on in a bank with a `room` or a `delay`. If you copied it, copy it again.
+- Let a voice layer's envelope reach its first vowel: one that closes inside a voiceless first consonant, before its voicing begins,
+  leaves the layer silent; in a sound with nothing else audible that stops the render, and a silent layer's effects cannot be recorded (nor
+  those of a layer whose envelope closes at the very start of its voicing, too quiet for them). A
+  breathless voice taken down to a few tens of hertz (its pitch with its notes and a variant's cents) can fall silent the same way, a
+  syllable between two of its pulses. A voice line in an interface sound whose first syllable begins with a voiceless consonant now starts
+  at its vowel, and the check's onset flag for interface sounds may name it.
+- A voice's first line no longer takes half a second more to measure its consonants; a minute of voice takes about three seconds of
+  processor time on a recent desktop computer, as before.
+- A line that opens with a pause synthesizes nothing before its first sound (a master's dither aside). In any sound, a layer whose envelope
+  closes before its source first sounds, or leaves less than -150 dB of its own peak (more than a 24-bit file holds beneath it), is silent:
+  what was left (an FFT's round-off or a filter's pre-ringing that a drive spreads before the sound, or the far tail of a decay) the level
+  step raised to its ceiling. The bed of a loop is held to the second alone, since its filter and drive bring the end of the loop round to
+  its start.
+
 ## 0.5.1
 
 - **Voices no longer crackle where one sound meets the next.** A large or low voice crackled at the joins of its syllables: the tract's

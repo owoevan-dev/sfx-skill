@@ -249,21 +249,6 @@ class TheSourceAndTheNoise(unittest.TestCase):
         longer = voice.render({'syllables': ['ta']}, v, 1, n=len(voice.render({'syllables': ['ta']}, v, 1)) + 480)
         self.assertTrue(np.all(longer[-480:] == 0))
 
-    def test_a_fricative_sounds(self):
-        """The frication branch: an s carries most of its energy high, within about 20 dB of its vowel."""
-        v = voice.settings({'kind': 'human', 'rate': 3, 'breath': 0})
-        x = voice.render({'syllables': ['sa'], 'notes': [0]}, v, 1)
-        e = voice.schedule(['sa'], v, [0])[0][0]
-        cons, vowel = x[int(e['start'] * RATE) + 960:int(e['onset'] * RATE) - 960], x[int(e['onset'] * RATE) + 2400:int(e['end'] * RATE) - 2400]
-        rms = lambda s: 20 * np.log10(np.sqrt(np.mean(s ** 2)) + 1e-12)
-        self.assertGreater(rms(cons), rms(vowel) - 20)
-        spectrum = np.abs(np.fft.rfft(cons * np.hanning(len(cons)))) ** 2
-        freqs = np.fft.rfftfreq(len(cons), 1 / RATE)
-        self.assertGreater(float(np.sum(freqs * spectrum) / np.sum(spectrum)), 3000.0)
-        band = lambda lo, hi: 10 * np.log10(np.sum(spectrum[(freqs >= lo) & (freqs < hi)]))
-        rise = band(4500, 7500) - band(1000, 3000)          # its resonance near 6 kHz, fed (as Klatt's higher formants are) the noise's first
-        self.assertTrue(16.0 < rise < 26.0, rise)           # difference, the noise integrated first so that it comes out flat
-
     @staticmethod
     def periods(rough, pitch=130.0, seed=3):
         """(length in samples, height, flow) of each whole period of a steady voice's pulses."""
@@ -295,25 +280,6 @@ class TheSourceAndTheNoise(unittest.TestCase):
         for length, height, flow in self.periods(0.0)[:20]:
             self.assertAlmostEqual(flow[int(round(length * voice.OPEN / 4))] / height, 0.5 * (1 - np.cos(np.pi / 4)), delta=0.03)
 
-    def test_aspiration_rides_on_the_open_phase(self):
-        """Breath noise while voiced is stronger while the glottis is open, as Klatt modulates his: with the pulses silenced, the noise's high
-        band is louder where the glottis is open than where it is closed."""
-        v = voice.settings({'kind': 'human', 'pitch': 100, 'range': 0, 'breath': 1.0, 'rate': 2})
-        real, kept = voice._pulses, {}
-
-        def silent(f0, settings, rng):
-            flow, phase = real(f0, settings, rng)
-            kept['phase'] = phase
-            return np.zeros(len(f0)), phase
-        with mock.patch.object(voice, '_pulses', silent):
-            x = voice.render({'syllables': ['a'] * 3, 'notes': [0] * 3}, v, 1)
-        phase = kept['phase'][:len(x)]
-        spectrum = np.fft.rfft(x)
-        spectrum[np.fft.rfftfreq(len(x), 1 / RATE) < 2500] = 0
-        high = np.fft.irfft(spectrum, len(x)) ** 2
-        mid = slice(len(x) // 4, 3 * len(x) // 4)
-        self.assertGreater(float(np.mean(high[mid][phase[mid] > 0.5]) / np.mean(high[mid][phase[mid] == 0])), 1.25)
-
     def test_the_noise_sources_come_out_flat(self):
         """Noise is integrated before the radiation's first difference takes it back (Klatt I.D), so it leaves the lips flat: within 1 dB
         from 500 Hz to 16 kHz."""
@@ -324,31 +290,201 @@ class TheSourceAndTheNoise(unittest.TestCase):
         levels = [10 * np.log10(np.mean(power[(freqs >= lo) & (freqs < hi)])) for lo, hi in ((500, 1000), (2000, 4000), (8000, 16000))]
         self.assertLess(max(levels) - min(levels), 1.0, levels)
 
-    def test_a_burst_starts_at_once(self):
-        """Klatt does not interpolate a rise of over 50 dB: a voiceless stop's burst has its level and its spectrum from its first millisecond
-        (Klatt's, times the voice's scale for that consonant and vowel: this breathless voice's vowels are a hair weaker than the default's),
-        and no noise creeps into the closure before it."""
-        v = voice.settings({'kind': 'human', 'rate': 2, 'breath': 0})
-        rms = lambda s: 20 * np.log10(np.sqrt(np.mean(s ** 2)) + 1e-12)
-        for c in ('t', 'k', 'p'):
-            line = ['a', c + 'a']
-            events, end = voice.schedule(line, v, [0, 0])
-            a, o = int(round(events[1]['start'] * 1000)), int(round(events[1]['onset'] * 1000))
-            rel = a + max(int(round((o - a) * 0.55)), 1)                          # where the closure ends (voice._consonant)
-            _, _, _, _, af, par, _ = voice._tracks(events, v, int(end * 1000) + 2)
-            self.assertEqual(af[rel], 1.0, c)
-            s = voice.noise_scales(v, 0)[('f', c, 'a')]
-            np.testing.assert_allclose(par[:, rel], [s * 10 ** ((x - 60) / 20) if x else 0.0 for x in voice.STOPS[c][2]], err_msg=c)
-            self.assertTrue(np.all(af[rel - 6:rel] == 0) and np.all(par[:, rel - 6:rel] == 0), c)
-            x = voice.render({'syllables': line, 'notes': [0, 0]}, v, 1)
-            self.assertLess(rms(x[(rel - 4) * 48:rel * 48]) - rms(x[(rel + 1) * 48:(rel + 7) * 48]), -60.0, c)          # to its last sample
-
     def test_a_line_ends_at_silence(self):
         """A line's last few milliseconds fade to exactly zero, so that it ends without a click wherever its release has got to."""
         v = voice.settings({'kind': 'human'})
         for line in (['ma', 'ri'], ['sa'], ['a', 'ta'], ['o', ',']):
             x = voice.render({'syllables': line}, v, 1)
             self.assertEqual(float(x[-1]), 0.0, line)
+
+
+REAL_RNG = np.random.default_rng
+
+
+class _Draws:
+    """A generator whose standard_normal (the voice's noise) gives `fill` and whose normal (the jitter and shimmer) is a real one's."""
+
+    def __init__(self, seed, fill):
+        self.real, self.fill = REAL_RNG(seed), fill
+
+    def normal(self, *args, **kwargs):
+        return self.real.normal(*args, **kwargs)
+
+    def standard_normal(self, n):
+        if self.fill == 'step':                                            # +1 for half the line, -1 for the rest: no mean to take away
+            return np.where(np.arange(n) < n // 2, 1.0, -1.0)
+        return np.full(n, self.fill)
+
+
+def drawn(fill):
+    """The voice's noise draws held at `fill` while it is open (numpy.random.default_rng wrapped)."""
+    return mock.patch.object(np.random, 'default_rng', lambda seed=None: _Draws(seed, fill))
+
+
+def db(x):
+    return 20 * np.log10(np.sqrt(np.mean(np.asarray(x, dtype=float) ** 2)) + 1e-30)
+
+
+def inside_and_vowel(x, e, start_in=0.005, end_before=0.005):
+    """A syllable's consonant inside (from start_in after its start to end_before before its vowel's onset) and its vowel's middle 40 ms, dB."""
+    mid = (e['onset'] + e['end']) / 2
+    return (db(x[int((e['start'] + start_in) * RATE):int((e['onset'] - end_before) * RATE)]),
+            db(x[int((mid - 0.02) * RATE):int((mid + 0.02) * RATE)]))
+
+
+def peak_over_neighbours(d, f0, count=5, half=2.0):
+    """The strongest of f0 to count times f0 in d: the mean power within `half` Hz against its neighbours' (from 3 halves to f0 / 2 away), dB."""
+    spec = np.abs(np.fft.rfft(d * np.hanning(len(d)))) ** 2
+    f = np.fft.rfftfreq(len(d), 1 / RATE)
+    worst = -np.inf
+    for k in range(1, count + 1):
+        peak = np.abs(f - k * f0) <= half
+        side = (np.abs(f - k * f0) > 3 * half) & (np.abs(f - k * f0) <= f0 / 2)
+        worst = max(worst, 10 * np.log10(spec[peak].mean() / spec[side].mean()))
+    return worst
+
+
+class NoNoiseInAConsonant(unittest.TestCase):
+    """0.5.2: no consonant makes noise in any voice, and the breath is held steady instead of riding the glottal cycle: both were the
+    crackle of large, low voices. Each bound below was set from the numbers of 0.5.1 and of the change before the change was made."""
+
+    def test_a_breathless_voices_consonants_make_no_noise(self):
+        """Every consonant before every vowel, in a breathless person, critter and robot: the line is the same with the noise draws zeroed."""
+        line = [c + vowel for c in voice.CONSONANTS for vowel in 'aeiou']
+        for kind in ('human', 'critter', 'robot'):
+            with self.subTest(kind=kind):
+                v = voice.settings({'kind': kind, 'breath': 0.0, 'range': 0.0})
+                events, end = voice.schedule(line, v, [0.0] * len(line))
+                real = voice._synthesize(events, end, v, 1)
+                with drawn(0.0):
+                    zeroed = voice._synthesize(events, end, v, 1)
+                self.assertTrue(np.array_equal(real, zeroed), float(np.max(np.abs(real - zeroed))))
+
+    def test_a_breathy_voices_voiceless_consonants_are_silent_inside(self):
+        """No voicing inside a voiceless consonant, so no breath there, and no noise of its own: at least 60 dB under the vowel at breath 0.5."""
+        v = voice.settings({'kind': 'human', 'breath': 0.5, 'range': 0.0})
+        for c in ('p', 't', 'k', 'f', 's', 'sh', 'h'):
+            with self.subTest(consonant=c):
+                events, end = voice.schedule([c + 'a'], v, [0.0])
+                inside, vowel = inside_and_vowel(voice._synthesize(events, end, v, 1), events[0])
+                self.assertLess(inside - vowel, -60.0)
+
+    def test_a_whispers_consonants_make_no_noise(self):
+        """A whisper is all breath: its voiceless consonants are silent inside (each alone, line-initial) while its vowels sound; its voiced
+        fricatives carry their voicing's breath and no frication (between -40 and -26.5 dB under the vowel; 0.5.1's z -24.1, v -21.9; built
+        -28.9 and -30.4); and its voiced stops' release to 6 ms before their vowel stays at least 45 dB under it (built -52 to -56; a burst of
+        a millisecond put back at the release -31 to -37)."""
+        v = voice.settings({'kind': 'whisper'})
+        for c in ('p', 't', 'k', 'f', 's', 'sh', 'h'):
+            with self.subTest(consonant=c):
+                events, end = voice.schedule([c + 'a'], v, [0.0])
+                inside, vowel = inside_and_vowel(voice._synthesize(events, end, v, 3), events[0])
+                self.assertLess(inside - vowel, -60.0)
+                self.assertGreater(vowel, -200.0)
+        for c in ('z', 'v'):
+            with self.subTest(consonant=c):
+                events, end = voice.schedule([c + 'a'], v, [0.0])
+                inside, vowel = inside_and_vowel(voice._synthesize(events, end, v, 3), events[0], start_in=0.008)
+                self.assertLessEqual(inside - vowel, -26.5)
+                self.assertGreaterEqual(inside - vowel, -40.0)
+        for c in ('b', 'd', 'g'):
+            with self.subTest(consonant=c):
+                events, end = voice.schedule([c + 'a'], v, [0.0])
+                e = events[0]
+                a, o = int(round(e['start'] * 1000)), int(round(e['onset'] * 1000))
+                release = min(a + max(int(round((o - a) * 0.55)), 1), o) / 1000          # where voice._consonant ends the closure, in whole ms
+                x = voice._synthesize(events, end, v, 3)
+                inside, vowel = inside_and_vowel(x, dict(e, start=release), start_in=0.0, end_before=0.006)
+                self.assertLess(inside - vowel, -45.0)
+                closure = db(x[int((e['start'] + 0.005) * RATE):int((release - 0.003) * RATE)])
+                self.assertGreater(closure - vowel, -50.0)                # the voice bar's breath (built -39)
+
+    def test_the_breath_does_not_ride_the_glottal_cycle_and_keeps_its_level(self):
+        """With the noise draws all ones and all zeros, the difference is the breath driven by its envelope alone: no harmonic of the voice
+        stands 10 dB over its neighbours (0.5.1's ride: 36.5 to 42.6). And the breath keeps 0.5.1's level against the dry vowel within 1 dB
+        (its mean power while it rode), so that a breathy voice stays as breathy and a muted breath fails."""
+        cases = (({'kind': 'human', 'size': 1.6, 'pitch': 80}, -2.86), ({'kind': 'human', 'size': 1.0, 'pitch': 130}, -5.40),
+                 ({'kind': 'critter', 'pitch': 300}, -10.33), ({'kind': 'robot', 'pitch': 150}, -18.74))
+        for settings, level in cases:
+            with self.subTest(**settings):
+                v, dry = voice.settings(dict(settings, breath=0.5, range=0.0)), voice.settings(dict(settings, breath=0.0, range=0.0))
+                events, end = voice.schedule(['a'] * 4, v, [0.0] * 4)
+                with drawn(1.0):
+                    ones = voice._synthesize(events, end, v, 1)
+                with drawn(0.0):
+                    zeros = voice._synthesize(events, end, v, 1)
+                self.assertLess(peak_over_neighbours(ones - zeros, float(v['pitch'])), 10.0)       # the robot's ride: 41.4
+                with drawn('step'):                                        # a probe of no mean: the ride shows (13.5 to 19.0) with its noise
+                    step = voice._synthesize(events, end, v, 1)            # centred too (steady -0.1 to 1.3)
+                self.assertLess(peak_over_neighbours(step - zeros, float(v['pitch'])), 10.0)
+                plain = voice._synthesize(events, end, dry, 1)
+                self.assertAlmostEqual(db(voice._synthesize(events, end, v, 1) - plain) - db(plain), level, delta=1.0)
+
+    def test_a_voice_bar_and_a_voiced_fricative_keep_their_voicing(self):
+        """A guard that T1 cannot be: a breathless ba's closure and za's inside keep their voiced level against the vowel, 0.5.1's within 1 dB."""
+        reference = {'human': (-23.2, -17.8), 'size 1.6': (-17.2, -14.4), 'critter': (-29.1, -19.1)}
+        for name, settings in (('human', {}), ('size 1.6', {'size': 1.6, 'pitch': 80}), ('critter', {'kind': 'critter'})):
+            v = voice.settings(dict(settings, breath=0.0))
+            for syllable, want in zip(('ba', 'za'), reference[name]):
+                with self.subTest(voice=name, syllable=syllable):
+                    events, end = voice.schedule(['a', syllable], v, [0.0, 0.0])
+                    e = events[1]
+                    with drawn(0.0):
+                        x = voice._synthesize(events, end, v, 1)
+                    if syllable == 'ba':
+                        a, b = e['start'] + 0.005, e['start'] + (e['onset'] - e['start']) * 0.55 - 0.003
+                    else:
+                        a, b = e['start'] + 0.008, e['onset'] - 0.005
+                    mid = (e['onset'] + e['end']) / 2
+                    got = db(x[int(a * RATE):int(b * RATE)]) - db(x[int((mid - 0.02) * RATE):int((mid + 0.02) * RATE)])
+                    self.assertAlmostEqual(got, want, delta=1.0)
+
+    def test_nothing_before_a_lines_first_sound(self):
+        """A line that opens with a pause is exactly silent until its first sound: no FFT round-off from the breath's integral, which a level
+        step would raise to the ceiling were the line's own sound gated away."""
+        v = voice.settings({'kind': 'human', 'breath': 0.3})
+        events, end = voice.schedule([',', 'ma'], v, [0.0])
+        first = int(np.flatnonzero(voice._excitation(events, end, v, 1)[0])[0])      # the first sample that goes into the tract
+        quiet = voice._synthesize(events, end, v, 1)[:first]
+        self.assertGreater(first, RATE // 10)
+        self.assertTrue(np.all(quiet == 0.0), float(np.max(np.abs(quiet))))
+
+    def test_a_layer_gated_before_its_voicing_is_silent_even_driven(self):
+        """A voice layer whose envelope closes inside its voiceless first consonant, then driven: what the envelope leaves is the drive's FFT
+        round-off or its filter's pre-ringing of the line after it (-298 dB, and a critter's closing at 52 ms -185 dB, of the layer's own peak),
+        under -150 dB, and the layer is silent instead of residue that a level step would raise to its ceiling; a quiet layer of real sound
+        (an oscillator at -110 dB) is not."""
+        critter = {'mira': {'kind': 'critter'}}
+        p = proj([{'id': 'gated', 'category': 'ui', 'layers': [{'source': {'type': 'voice', 'voice': 'mira', 'syllables': ['sa']}}]}],
+                 voices=critter)
+        first = int(np.flatnonzero(synth.layer_signal(variants.spec_for(p['sounds'][0], p['seed'], 0)[0]['layers'][0], p['seed'], 0))[0])
+        cases = (({}, [[0.010, 0.0]], None), ({'drive': 0.5}, [[0.010, 0.0]], None),
+                 ({'drive': 0.5, 'filter': {'type': 'lowpass', 'cutoff': 3000}}, [[0.010, 0.0]], None),
+                 ({'drive': 0.5}, [[0.052, 0.0]], critter),
+                 ({'drive': 0.5}, [[(first - 2) / RATE, 1.0], [(first - 1) / RATE, 0.0]], critter))      # closed a sample before: -143 dB left
+        for extra, close, voices in cases:
+            with self.subTest(close=close[-1][0], **{k: str(val) for k, val in extra.items()}):
+                layer = dict({'source': {'type': 'voice', 'voice': 'mira', 'syllables': ['sa']},
+                              'env': [[0.0, 0.0], [0.002, 1.0]] + close}, **extra)
+                p = proj([{'id': 'gated', 'category': 'ui', 'layers': [layer]}], voices=voices)
+                sig = synth.layer_signal(variants.spec_for(p['sounds'][0], p['seed'], 0)[0]['layers'][0], p['seed'], 0)
+                self.assertTrue(np.all(sig == 0.0), float(np.max(np.abs(sig))))
+        def oscillator(**layer):
+            p = proj([{'id': 'quiet', 'category': 'ui', 'layers': [dict({'source': {'type': 'osc', 'wave': 'sine'}, 'pitch': 440,
+                                                                         'length': 0.2}, **layer)]}])
+            return synth.layer_signal(variants.spec_for(p['sounds'][0], p['seed'], 0)[0]['layers'][0], p['seed'], 0)
+        self.assertAlmostEqual(20 * np.log10(float(np.max(np.abs(oscillator(gain_db=-110))))), -110.0, delta=0.5)
+        held = lambda level: [[0.0, 0.0], [0.01, level], [0.19, level], [0.2, 0.0]]
+        self.assertAlmostEqual(20 * np.log10(float(np.max(np.abs(oscillator(env=held(1e-5)))))), -100.0, delta=0.5)   # -100 dB of itself: kept
+        self.assertTrue(np.all(oscillator(env=held(1e-8)) == 0.0))                                                     # -160 dB: silent
+
+    def test_the_breaths_integral_is_nothing_before_its_first_input(self):
+        """The breath's leaky integral is exactly zero before its input's first nonzero sample, as a causal filter's output is: the FFT that
+        computes it leaves no round-off there."""
+        x = np.concatenate([np.zeros(5000), np.random.default_rng(2).standard_normal(20000)])
+        y = voice._integrate(x)
+        self.assertTrue(np.all(y[:5000] == 0.0), float(np.max(np.abs(y[:5000]))))
+        self.assertNotEqual(float(y[5000]), 0.0)
 
 
 class NoClicksWhereVowelsJoin(unittest.TestCase):
@@ -842,7 +978,11 @@ class TheKeyOfAnEffectTake(unittest.TestCase):
         with mock.patch.object(voice, 'ENGINE', voice.ENGINE + 1):
             self.assertNotEqual(surgefx.key_of(voiced, 1, 5, 0, {}), keys[0])
             self.assertEqual(surgefx.key_of(blips, 1, 5, 0, {}), keys[1])
-        self.assertGreaterEqual(voice.ENGINE, 3)            # 2 was an earlier build of 0.5.1, whose consonants moved with the voice's range
+        self.assertGreaterEqual(voice.ENGINE, 4)            # 3 was 0.5.1's (its consonants' noise, its breath riding the glottal cycle)
+        seen, real = [], surgefx._sha
+        with mock.patch.object(surgefx, '_sha', lambda data: seen.append(json.loads(data.decode('utf-8'))) or real(data)):
+            surgefx.key_of(voiced, 1, 5, 0, {})
+        self.assertEqual(seen[-1]['engine'], voice.ENGINE)  # the key holds the engine's own number: a 0.5.1 take (3) is never found
 
     def test_a_take_of_an_older_engine_is_not_played(self):
         """After the engine changes, a voice's stored take is not found: rendering without recording names the missing take instead of

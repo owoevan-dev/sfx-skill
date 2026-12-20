@@ -234,7 +234,8 @@ class InAGame(unittest.TestCase):
     @unittest.skipUnless(godot_or_none(), 'no Godot (SFX_TEST_GODOT, or work/godot/bin)')
     def test_godot_reveals_a_timed_line_with_the_guides_script(self):
         """The guide's node for a timed line, as written in references/voices.md: at each frame the label shows what the timing file says up to
-        the playback's position (within 50 ms), and the whole line once the file has ended."""
+        the furthest the playback has come (within 50 ms), never fewer characters than the frame before, and the whole line once the file has
+        ended. Between two mixes the position can step back a little; here it goes back to the start, and the label keeps what it showed."""
         guide = (helpers.REPO / 'skills' / 'sound-effects' / 'references' / 'voices.md').read_text(encoding='utf-8')
         script = next(s for s in re.findall(r'```gdscript\n(.*?)```', guide, re.S) if 'timing' in s and 'syllable_played' not in s)
         proj_dir = self.folder / 'godot_line'
@@ -259,6 +260,15 @@ class InAGame(unittest.TestCase):
             '\t\tif not player.playing and k > 5:\n\t\t\tbreak\n'
             '\tawait process_frame\n'
             '\tprint("END ", label.visible_characters, " ", label.get_total_character_count(), " ", label.text.length())\n'
+            '\tnode.say()\n'
+            '\tprint("AGAIN ", label.visible_characters)\n'
+            '\tfor k in 2000:\n'
+            '\t\tawait process_frame\n'
+            '\t\tif label.visible_characters >= 3:\n\t\t\tbreak\n'
+            '\tvar reached: int = label.visible_characters\n'
+            '\tplayer.seek(0.0)\n'
+            '\tnode._process(0.0)\n'
+            '\tprint("BACK ", reached, " ", label.visible_characters, " ", player.playing, " ", player.get_playback_position())\n'
             '\tquit()\n', encoding='utf-8')
         godot = str(godot_or_none())
         helpers.godot_import(godot, proj_dir)
@@ -278,18 +288,23 @@ class InAGame(unittest.TestCase):
         self.assertGreater(len(playing), 20, result.stdout[-2000:] + result.stderr[-2000:])
         # the label was set at a moment between the last frame's reading and this one's; the position (playback and time since the last mix) can
         # step back by a mix when the audio thread is held up (a loaded machine), so a few frames may stray, never by more than 0.3 s
-        previous, strays = None, []
+        furthest, strays = 0.0, []
         for at, n in playing:
-            low = at if previous is None else min(previous, at)
-            high = at if previous is None else max(previous, at)
-            if not shown(low - 0.05) <= n <= shown(high + 0.05):
-                strays.append((low, high, n))
-                self.assertTrue(shown(low - 0.3) <= n <= shown(high + 0.3), (low, high, n, shown(at)))
-            previous = at
+            low, furthest = furthest, max(furthest, at)
+            if not shown(low - 0.05) <= n <= shown(furthest + 0.05):
+                strays.append((low, furthest, n))
+                self.assertTrue(shown(low - 0.3) <= n <= shown(furthest + 0.3), (low, furthest, n, shown(at)))
+        self.assertEqual([n for _, n in playing], sorted(n for _, n in playing))                 # no character is taken back
         self.assertLessEqual(len(strays), max(2, len(playing) // 20), strays)
         self.assertTrue(any(0 < n < len(table) for _, n in playing))
         end = next(l.split()[1:] for l in result.stdout.splitlines() if l.startswith('END '))
         self.assertEqual(end[0], '-1')                                  # the whole line once the file has ended
+        self.assertIn('AGAIN 0\n', result.stdout)                       # the next line begins with nothing shown
+        reached, after, on, at = next(l.split()[1:] for l in result.stdout.splitlines() if l.startswith('BACK '))
+        self.assertGreaterEqual(int(reached), 3)
+        self.assertEqual(on, 'true')
+        self.assertLess(shown(float(at)), int(reached), 'the position went back')
+        self.assertEqual(after, reached)
 
     @unittest.skipUnless(shutil.which('node'), 'no Node')
     def test_the_guides_javascript_plays_letters_and_digits_only(self):
@@ -362,14 +377,17 @@ console.log(JSON.stringify(delays));
         self.assertEqual(json.loads(result.stdout), [20, 20, 20, 30, 20])
         advance = self.folder / 'say_advance.mjs'                  # a new line said while the last is under way stops the last
         advance.write_text(js + '''
-const queue = [], played = [];
-let stopped = 0;
+const queue = [], sources = [];
 globalThis.setTimeout = (done) => { queue.push(done); return 0; };
-const context = { destination: {}, createBufferSource: () => ({ connect() {}, start() { played.push(1); }, stop() { stopped++; } }) };
+const context = { destination: {}, createBufferSource: () => {
+  const source = { stops: 0, onended: null, connect() {}, start() { sources.push(source); }, stop() { source.stops++; } };
+  return source;
+} };
 const turn = () => new Promise((r) => setImmediate(r));
 let shown = '';
 const first = say(context, [{}, {}], 50, { space: 0.01, pause: 0.02, end: 0.03 }, 'HELLO', (s) => { shown = s; });
 queue.shift()(); await turn();
+if (sources[0].onended) sources[0].onended();                   // HELLO's H is over by itself, its E still sounding
 const second = say(context, [{}, {}], 50, { space: 0.01, pause: 0.02, end: 0.03 }, 'OK', (s) => { shown = s; });
 while (queue.length) { queue.shift()(); await turn(); }
 await first; await second;
@@ -378,13 +396,13 @@ await turn();
 const fourth = say(context, [{}, {}], 50, { space: 0.01, pause: 0.02, end: 0.03 }, '', (s) => { shown = s; });
 while (queue.length) { queue.shift()(); await turn(); }
 await third; await fourth;
-console.log(JSON.stringify({ shown: shown, played: played.length, stopped: stopped }));
+console.log(JSON.stringify({ shown: shown, stops: sources.map((source) => source.stops) }));
 ''', encoding='utf-8')
         result = subprocess.run(['node', str(advance)], capture_output=True, text=True, encoding='utf-8', timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
         out = json.loads(result.stdout)
-        self.assertEqual((out['shown'], out['played']), ('', 5))       # HELLO's H and E, OK's two, HI's H; the empty line empties the text
-        self.assertGreaterEqual(out['stopped'], 2)                       # the syllable under way, at OK and at the empty line
+        # HELLO's H, over before OK began, and its E; OK's two, both still sounding as HI begins; HI's H. The empty line empties the text.
+        self.assertEqual((out['shown'], out['stops']), ('', [0, 1, 1, 1, 1]))
 
 
 if __name__ == '__main__':

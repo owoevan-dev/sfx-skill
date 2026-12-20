@@ -95,6 +95,25 @@ class CircularEffects(unittest.TestCase):
         self.check_steady(lambda s: fx.drive(s, 0.6, loop=True), lambda s: fx.drive(s, 0.6), 3, 1e-9)
 
 
+class ABedsTail(unittest.TestCase):
+    def test_a_bed_keeps_the_ringing_its_filter_brings_round(self):
+        """Drops so sparse that the period's first falls after the envelope has closed: what the envelope lets through is the last period's drops,
+        still ringing in the filter. The layer is that, as the same source filtered period after period has it, and not silence."""
+        layer = {'length': 1.0, 'source': {'type': 'drops', 'rate': 3}, 'filter': {'type': 'lowpass', 'cutoff': 160, 'q': 10},
+                 'env': [[0, 0], [0.01, 1], [0.25, 0], [1, 0]]}
+        raw = synth.layer_signal({'length': 1.0, 'source': layer['source']}, 48, 0, loop=True)
+        self.assertFalse(np.any(raw[:RATE // 4]), 'the first drop falls after the envelope has closed')
+        rung = settled_period(lambda x: filters.filter(x, 'lowpass', 160, 10), raw, 4)
+        want = rung * curves.evaluate(layer['env'], RATE)
+        self.assertGreater(np.max(np.abs(want)), 0.1 * np.max(np.abs(rung)))                  # within 20 dB of the ringing at its loudest
+        self.assertLess(np.max(np.abs(synth.layer_signal(layer, 48, 0, loop=True) - want)), 1e-9)
+
+    def test_a_bed_its_envelope_all_but_closes_is_silent_under_150_db(self):
+        for db, kept in ((-140, True), (-160, False)):
+            layer = {'length': 1.0, 'source': {'type': 'osc', 'wave': 'sine'}, 'pitch': 220.0, 'env': [[0, 10 ** (db / 20)], [1, 10 ** (db / 20)]]}
+            self.assertEqual(bool(np.any(synth.layer_signal(layer, 1, 0, loop=True))), kept, db)
+
+
 class WholeCycles(unittest.TestCase):
     def test_a_period_holds_whole_cycles_and_the_pitch_barely_moves(self):
         n = 10 * RATE
