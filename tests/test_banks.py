@@ -377,14 +377,17 @@ console.log(JSON.stringify(delays));
         self.assertEqual(json.loads(result.stdout), [20, 20, 20, 30, 20])
         advance = self.folder / 'say_advance.mjs'                  # a new line said while the last is under way stops the last
         advance.write_text(js + '''
-const queue = [], played = [];
-let stopped = 0;
+const queue = [], sources = [];
 globalThis.setTimeout = (done) => { queue.push(done); return 0; };
-const context = { destination: {}, createBufferSource: () => ({ connect() {}, start() { played.push(1); }, stop() { stopped++; } }) };
+const context = { destination: {}, createBufferSource: () => {
+  const source = { stops: 0, onended: null, connect() {}, start() { sources.push(source); }, stop() { source.stops++; } };
+  return source;
+} };
 const turn = () => new Promise((r) => setImmediate(r));
 let shown = '';
 const first = say(context, [{}, {}], 50, { space: 0.01, pause: 0.02, end: 0.03 }, 'HELLO', (s) => { shown = s; });
 queue.shift()(); await turn();
+if (sources[0].onended) sources[0].onended();                   // HELLO's H is over by itself, its E still sounding
 const second = say(context, [{}, {}], 50, { space: 0.01, pause: 0.02, end: 0.03 }, 'OK', (s) => { shown = s; });
 while (queue.length) { queue.shift()(); await turn(); }
 await first; await second;
@@ -393,13 +396,13 @@ await turn();
 const fourth = say(context, [{}, {}], 50, { space: 0.01, pause: 0.02, end: 0.03 }, '', (s) => { shown = s; });
 while (queue.length) { queue.shift()(); await turn(); }
 await third; await fourth;
-console.log(JSON.stringify({ shown: shown, played: played.length, stopped: stopped }));
+console.log(JSON.stringify({ shown: shown, stops: sources.map((source) => source.stops) }));
 ''', encoding='utf-8')
         result = subprocess.run(['node', str(advance)], capture_output=True, text=True, encoding='utf-8', timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
         out = json.loads(result.stdout)
-        self.assertEqual((out['shown'], out['played']), ('', 5))       # HELLO's H and E, OK's two, HI's H; the empty line empties the text
-        self.assertGreaterEqual(out['stopped'], 2)                       # the syllable under way, at OK and at the empty line
+        # HELLO's H, over before OK began, and its E; OK's two, both still sounding as HI begins; HI's H. The empty line empties the text.
+        self.assertEqual((out['shown'], out['stops']), ('', [0, 1, 1, 1, 1]))
 
 
 if __name__ == '__main__':

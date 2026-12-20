@@ -23,7 +23,8 @@
   file (a final pause) follows the file's new end. The guide's Godot script for a timed line no longer takes a character back when the
   playback's position steps back for a moment: if you copied it, its last line is new.
 - A bank's file whose syllable begins with a voiceless consonant opens with that consonant's gap: import it without trimming silence, or the
-  vowels come unevenly.
+  vowels come unevenly. The guide's web player for a bank now stops every syllable still sounding when the next line begins; it stopped the
+  last one alone, so that others rang on in a bank with a `room` or a `delay`. If you copied it, copy it again.
 - Let a voice layer's envelope reach its first vowel: one that closes inside a voiceless first consonant, before its voicing begins,
   leaves the layer silent; in a sound with nothing else audible that stops the render, and a silent layer's effects cannot be recorded (nor
   those of a layer whose envelope closes at the very start of its voicing, too quiet for them). A

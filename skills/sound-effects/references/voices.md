@@ -340,10 +340,12 @@ public async void Say(string text)
 And on the web, with the bank's files decoded into `AudioBuffer`s (`bank`), a random one each letter and never the same twice running:
 
 ```js
-let speaking = 0, sounding = null;                      // the line being said and its syllable: a new line stops both
+let speaking = 0;                                       // the line being said: a new one stops the last
+const sounding = new Set();                             // the syllables still sounding, which a new line stops too
 async function say(context, bank, rate, pauses, text, show) {
   const mine = ++speaking;
-  if (sounding) { try { sounding.stop(); } catch (e) { /* over already */ } sounding = null; }
+  for (const source of sounding) source.stop();
+  sounding.clear();
   const wait = (s) => new Promise((done) => setTimeout(done, s * 1000));
   let shown = '', last = -1;
   show(shown);                                          // a line starts empty, and an empty one stays so
@@ -361,8 +363,9 @@ async function say(context, bank, rate, pauses, text, show) {
     const source = context.createBufferSource();
     source.buffer = bank[k];
     source.connect(context.destination);
+    source.onended = () => sounding.delete(source);
     source.start();
-    sounding = source;
+    sounding.add(source);
     await wait(1 / rate);
   }
 }
@@ -378,8 +381,8 @@ their own time, and an accent or tone mark that combines with its letter, fracti
 symbols show at once and say nothing. Each counts a character as Godot's `visible_characters` does, a code point. The marks that wait are
 the commas, semicolons and colons, and the sentence ends, of Latin, Chinese and Japanese (their halfwidth and full-width forms too), Arabic
 and Urdu, and Devanagari writing; babble pauses at every punctuation mark of any script, so for a game in another script add its marks to
-the two strings. A line said while another is under way (the player moves the dialogue on) stops the other where it is, its syllable too,
-and an empty line leaves the text empty.
+the two strings. A line said while another is under way (the player moves the dialogue on) stops the other where it is, every syllable still
+sounding too, and an empty line leaves the text empty.
 
 What games do about a sound for every letter (practice, not a rule): skip spaces and punctuation, play a syllable every second letter when
 the text runs fast, and vary the pitch a little.
