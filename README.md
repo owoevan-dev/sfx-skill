@@ -19,11 +19,11 @@
   <img src="https://img.shields.io/badge/python-3.10%2B-111111" alt="Python 3.10 or newer">
 </p>
 
-<p align="center"><strong>Don't generate it. Design it.</strong></p>
+<p align="center"><strong>Design the whole set. Change any sound, any time.</strong></p>
 
-sfx-skill is an [Agent Skill](https://agentskills.io) for making a game's sound effects the way a sound designer would. The agent builds each sound from layers (an attack, a body, low weight, a tail) out of synthesis and real field recordings. The skill renders it, brings the whole set to one loudness, makes loops that join cleanly and exports the files for your engine.
+sfx-skill is an [Agent Skill](https://agentskills.io) with which an AI agent designs a game's sound effects as a whole set. It settles a style for the set, builds each sound in layers (an attack, a body, low weight, a tail), makes variants and loops, brings everything to one loudness and exports the files for your engine.
 
-No audio-generation model is involved. Every sound is a readable entry in a project file: change one layer and render again.
+The material can be synthesis, real field recordings or files you already have. Every sound is a readable entry in a project file: when a door should be heavier three weeks later, the agent changes that layer instead of starting over.
 
 ## Listen
 
@@ -58,37 +58,50 @@ These sounds and their project files are CC0. They are on the release [examples-
    ```
 
    For Codex and other agents: `npx skills add owoevan-dev/sfx-skill`.
-2. Ask for sounds in plain words:
+2. Ask for sounds in plain words, or hand over sounds you have:
 
    > Make the sound effects for my Godot RPG: footsteps on stone and grass, a sword swing and hit, a heavy door, coins, menu sounds and a village ambience loop.
 
+   > These are footsteps I recorded. Take the noise out, separate the steps and turn them into a giant's.
+
 3. Open the audition page the agent gives you. Play each sound and its variants, mark it keep, change or drop, leave a note, and paste the feedback back to the agent.
 
-Synthesis works as soon as the skill is installed. For real recordings, the agent asks you once before it downloads the library: 2.9 GB to fetch, and about 7.2 GB on disk until you remove the downloaded archives.
+## From a request to a whole set
 
-**Need music too?** [music-skill](https://github.com/owoevan-dev/music-skill) writes original instrumental music and game loops as editable notes. With both installed, the agent can read your music's tempo, sections and harmony and quote its theme in a sound, and you hear the sounds over the track on the audition page. Music made with anything else can be quoted from a MIDI file. music-skill's setup also brings [Surge XT](https://surge-synthesizer.github.io), whose patches suit magic and sci-fi sounds that move and ring by themselves, and whose effects a layer can go through. Each skill works without the other.
+If an agent is already building your game, it knows what each sound has to go with: what happens on screen, how often it repeats, what plays over it. The skill takes it through these steps:
 
-## Why not just generate it?
+1. **Settle the style.** The game's world and materials, which events need sounds and which of them loop, and the style and space the whole set shares.
+2. **Design in layers.** Each layer has its own source, length, pitch, filter and envelope. The guide gives rules for material, size and force, with their sources. Forty-three recipes are starting points to adapt.
+3. **Level the set.** Every sound comes out with its variants as 48 kHz 24-bit WAV, the set at one loudness under a true-peak ceiling.
+4. **Check what the agent cannot hear.** The skill measures each file for it: clicks, cut endings, the joins of loops, the loudest moment, and how each band changes over time.
+5. **Listen.** The audition page is a single file. It plays every variant, rapid repeats and loops, also over your game's music. You mark each sound keep, change or drop, and paste your notes back to the agent.
+6. **Change what you point out.** Each changed sound can be heard against the version before.
+7. **Put them in the game.** Files and a manifest of suggested settings for Godot, Unity, Unreal, Roblox and the web. The Godot and Unity exports have been imported into those engines; the Unreal and Roblox ones follow their documentation, and [reports](https://github.com/owoevan-dev/sfx-skill/issues) from either are welcome.
 
-| | A text-to-sound model | sfx-skill |
+**Characters can talk too, without words.** A line of text is spoken as the syllables of a made-up language, timed for the dialogue box. There are also blips, a bank of syllables for any text, and creature calls. The voices are stylized for the character and imitate no one.
+
+## Change any sound
+
+Say what is wrong in plain words. The agent changes those layers and renders again:
+
+> The door is too bright and the slam comes too late. Fix those two things and render again.
+
+> Give me three versions of the sword hit: heavier, brighter and shorter.
+
+One iron gate, changed twice: [a plain close](https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-1.mp3) → [much heavier, no bell-like ring](https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-2.mp3) → [pushed open slowly, then slammed](https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-3.mp3). Sounds you already have can be changed the same way: cut apart, cleaned of noise, made lower and larger, stretched, placed in a space, looped, and brought to the level of the set.
+
+## Where the sounds come from
+
+| Source | Good for | What it takes |
 |---|---|---|
-| Changing one part | generate again | change one layer and render |
-| Variants of a sound | separate generations | one design with its pitch, timing or take varied, at one loudness |
-| Loops | a seam to hide | built as a loop, with its join measured |
-| Fitting the game | roughly | exact lengths and hit points, in files set up for your engine |
-| Where the sound comes from | inside the model | synthesis and recordings, each with its licence named |
-| The same sound again | a new take | the same audio from the same project |
+| Synthesis | interface, retro, sci-fi, magic | nothing more to install |
+| Field recordings | doors, footsteps, metal, water, animals | 6,718 CC0 recordings, downloaded once the agent has asked you |
+| Your files | sounds you recorded, bought, downloaded or made with another tool | hand the agent a folder or a zip |
+| Surge XT and sampled instruments | sounds that move and ring by themselves, and melodies | [music-skill](https://github.com/owoevan-dev/music-skill) installed |
 
-If an agent is already building your game, it knows what each sound has to do: what happens on screen, how often it repeats, what plays over it. It can design for that, put the files in your project and wire them up.
+They can be layered: a heavy door can be a recording of a real one with a synthesized low layer under it. The recordings are 2.9 GB to download, and take about 7.2 GB on disk until you remove the downloaded archives.
 
-## How it works
-
-1. **Brief and palette.** The agent settles the game's world, materials and style, which events need sounds and which of them loop, and turns that into a palette the whole set shares.
-2. **Design.** Each sound is written as layers: oscillators, FM, chip voices, noise, struck modes, rain, wind, recordings and, with music-skill, Surge XT patches, each with its own envelope, pitch and filter. Forty-three recipes for interface, retro, sci-fi, magic, impact and ambience sounds are starting points to adapt. Characters can talk without words, in voices stylized for them rather than imitating anyone: a line of text in any language spoken as the syllables of a made-up one, from a model of the vocal tract, timed for the dialogue box; or blips, a bank of syllables for any text, and creature calls.
-3. **Render.** Every sound comes out with its variants, the set at one loudness under a true-peak ceiling, as 48 kHz 24-bit WAV.
-4. **Measure.** The agent cannot hear, so the skill reads each file for it: clicks, cut endings, offsets, the loudest moment against the intended one, how bright, dense and long the sound is; then its bands over time, its steady pitches and its sudden rises, as numbers it can read exactly, beside a picture of its spectrum. When a question is left, it can zoom into a moment, read how each band rises and fades, or check what an edit changed against the version before.
-5. **Listen.** You hear the sounds on a single-file audition page: each variant, random variants without repeats, rapid repeats, loops across their join, and sequences such as hover, select and confirm, also over your game's music. After a revision, each changed sound can be heard as it was and as it is now. A line's text appears in a dialogue box as it plays, and a bank can be tried on any line you type. The page speaks your language. Your notes go back to the agent.
-6. **Export.** Files and a manifest of suggested settings for Godot, Unity, Unreal, Roblox and the web. The Godot and Unity exports have been imported into those engines; the Unreal and Roblox ones follow their documentation, and [reports](https://github.com/owoevan-dev/sfx-skill/issues) from either are welcome.
+**Need music too?** [music-skill](https://github.com/owoevan-dev/music-skill) writes original instrumental music and game loops as editable notes. With both installed, the agent can read your music's tempo, sections and harmony and quote its theme in a sound, and you hear the sounds over the track on the audition page. Music made with anything else can be quoted from a MIDI file. Its setup also brings [Surge XT](https://surge-synthesizer.github.io), whose effects a layer can go through. Each skill works without the other.
 
 ## More
 
@@ -144,12 +157,6 @@ Ask your agent in plain words:
 
 > Make a seamless rain loop for a night scene, twelve seconds, in stereo.
 
-> Use the footsteps in this folder and make them sound like a giant.
-
-> The door is too bright and the slam comes too late. Fix those two things and render again.
-
-> Give me three versions of the sword hit: heavier, brighter and shorter.
-
 </details>
 
 <details>
@@ -192,6 +199,10 @@ Whether a sound is good is another matter, and only listening can tell.
 
 **Can I use my own sounds?** Yes: hand the agent a folder or a zip of WAV, FLAC, Ogg, MP3 or AIFF files.
 
+**My agent can already make sounds. Do I need this?** For one or two simple sounds, probably not. It helps when you need a whole set, when you will keep changing it, or when you have to account for the licence of every recording.
+
+**Does it generate sounds with AI?** The skill contains no audio-generation model. Its sounds come from synthesis, recordings and the files you give it. It can also edit sounds made with other tools, as long as you may use them.
+
 **Do I need the recordings?** No. Interface, retro, sci-fi and many other sounds are synthesized. Recordings help most with what is hard to synthesize convincingly: doors, footsteps, metal, engines, water.
 
 </details>
@@ -200,6 +211,7 @@ Whether a sound is good is another matter, and only listening can tell.
 <summary><b>Limits</b></summary>
 
 - The agent cannot listen. The checks locate faults; a person has to hear the result, and the skill tells the agent never to claim it listened.
+- It is not a waveform editor: there is no timeline to drag. You say what to change, and the agent changes it.
 - It makes files, offline. It is not a runtime audio engine and adds nothing to your game at run time.
 - FSD50K was recorded by a community, so its quality varies, and it is not a commercial foley library. Up close, the best paid libraries are still ahead.
 - Synthesized metal, engines and other complex physical sounds are less convincing than recordings of them.
