@@ -1,5 +1,69 @@
 # Changelog
 
+## 0.5.3
+
+- **What exists in the real world starts from a recording.** The guide has the agent ask of every sound whether anything in the world makes
+  it. People, animals, steps, doors, metal, wood, glass, water, weather and engines do, and their sounds are built on recordings, cut, shaped and
+  layered; a monster starts from recordings of what it is like. Interface tones, chip sounds, magic, energy weapons and characters' talk
+  without words are synthesized as before. The agent asks you once for the whole set before it fetches anything; if you say no it synthesizes
+  those sounds too, says which, and does not ask again in that project. The recipes for real things (`impact.*`, `ambience.*` and
+  `scifi.explosion`) say that they stand in for one and name the words to search, in `recipes --json` too (`stands_for`).
+- **Recordings come one at a time.** The list of the 6,718 recordings on this project's release now comes with the skill, so `samples --find` and
+  `--labels` search them with nothing downloaded and show the size of each and who recorded it. `samples --fetch PACK/FILE ...` brings only those you
+  name, most of them under 1 MB, and `--fetch-project PROJECT` those a project plays and the computer lacks, each checked against its SHA-256; what
+  the usual library holds is copied into another one, not fetched again. A fetch that is interrupted keeps what arrived, and the same command goes on
+  from there; given again while the first still runs, it waits for that one, so that nothing is fetched twice. With `--json`, `samples --find` lists
+  them under `to_fetch`, and `--labels` counts the library's own as before. The whole selection (2.9 GB) can still be downloaded with
+  `--download-fsd50k`.
+- **What is missing is named with the command that fetches it.** A render says at once how many recordings it lacks and how large they are, instead of
+  stopping at the first; `--events`, `--map` and `--spectrogram` name the command too, and `doctor` says how many recordings are here and how many
+  more can be fetched.
+- **One character, one voice.** The guide builds a character's cries from recordings of one person or one animal, as far as one has them; a search for
+  cries ends with the authors who have several, first those whose titles say what was searched for, to choose that one from; and a render notes sounds
+  named alike (`wolf_attack`, `wolf_hurt`) whose cries are by different authors, a sound of the `voice` category in which recordings of different
+  people or animals are heard at once, and, in a render of the whole project, sounds whose only cry is a synthesized `call` in a voice nobody in the
+  project talks in. It also notes a layer that plays nothing because its `offset` lies before the sound begins, and says where it begins, one whose
+  envelope leaves a recording 10 dB or more under its loudest moment, and a sound of something real whose recordings lie 3 LU or more under what is
+  synthesized beside them. Notes are not flags. A layer cut from plain silence alone is silent now, stretched or moved in pitch too: what rounding
+  left there, or a stretch's long frames brought in from beside the cut, was brought up to full level.
+- **A mono sound plays the side of a stereo recording that sounds in it.** It took the louder channel of the recording from the cut on, so that a knock
+  beside the cut, or one under a closed envelope, could leave the step in the other channel out. What the layer plays while its envelope is open
+  decides now. A layer with Surge XT effects keeps the take it has until the layer changes.
+- **A recording loops as one layer.** A recording for a loop's whole length was refused with a word about two crossfaded takes; the message now gives
+  the `length` and `env` to write, with which it plays on past the loop's end and fades into its own start.
+- An import that is stopped in the middle, by a full disk or by being closed, no longer leaves a cut file that every later import refuses, and
+  importing a sound, or a whole set, again brings back its files that are gone. `--events`, `--map` and `--spectrogram` refuse a recording that was
+  changed since it came in, as a render does. A download is no longer followed from an https address to one without it, and two downloads into one
+  folder take turns instead of writing into the same partial file. A download of a whole set on a bad line stops after six tries that came no further
+  than one before them, and says so, instead of starting over without end. A library whose index is damaged is said to be, and a download whose list of
+  the files arrives cut short, or with a network's sign-in page in its place, says so, where the commands stopped with a traceback.
+- **A search puts what a title or a class says before what only tags say.** Asked for a wolf's howl it listed barks that somebody had tagged "wolf" and
+  "howl" before "Howling wolves". A word finds its irregular plural too (wolf, wolves; leaf, leaves), and two words what is written as one (gun shot,
+  gunshot).
+- The two takes that a loop of up to about 5 seconds is crossfaded from are no longer flagged as events its bed drowns (`buried_event`): raising one,
+  as the flag asks, made the loop swell. A project, or a round's notes, that begins with a byte order mark, as Windows PowerShell saves files, is
+  read.
+- **Voices rise and fall as they talk.** A `babble` line, and a `voice` layer without `notes`, was one level note a syllable, stepping a
+  little and falling at every pause. Now accents rise from a slowly falling line at speech's rhythm, one every 0.3 to 0.7 s at all but the
+  slowest paces, mostly on the first syllables of the longer words; the pitch glides between them, each move in the time a voice needs for
+  it; and each phrase ends as its mark asks: down at a full stop, down from higher accents at `!`, up at a question, held up where the line
+  goes on (a comma, a dash), level where it trails off (an ellipsis). The rule names no language and works in every script a line may be
+  written in. A line that closes on a quotation mark or a bracket ends as a sentence does, and every script's question mark is heard as one,
+  Greek's semicolon and the mark Armenian writes in the word that asks among them.
+- **`stress` names the word that matters**: `"stress": ["not"]` on a babble line gives that word its phrase's highest pitch (a question's end
+  still rises over it) and a quarter more time, and makes the accents after it smaller. **`contour` draws the whole line's pitch** instead: a
+  list of 1 to 32 numbers, semitones from the voice's pitch, spread evenly over the line. `sfxkit.babble` takes both.
+- **The default voices move more.** `range` is 12 semitones for a person (it was 7) and 14 for a critter (it was 8), so that a line varies about
+  as much as lively speech does. A voice that names its `range` keeps it, and the new rule moves within it. The guide's roles and the example
+  widen with the defaults.
+- **Render your voices again.** What changes: the pitch of babble lines and of `voice` layers without `notes`, at any `range`, and with such a layer
+  its Surge XT effects, recorded again with `--record-takes --config CONFIG` where music-production and Surge XT's effects are; and, where a voice
+  names no `range`, the steps of its blips and of its bank's syllables, which widen with the default (`"range": 7`, or 8 for a critter, keeps them).
+  What stays: when every syllable and character starts and ends (a time held to the end of the file follows the file's new end); `notes` you wrote and
+  calls, with their recorded effects; and every sound that is not a voice (but a layer cut from plain silence, and one that plays the other side
+  of its stereo recording now), up to the level step: in a project levelled to `match`, where a voice sets the set's level, its new peaks can move
+  the whole set, and `level.target_lufs` holds it where you put it as far as its peaks allow.
+
 ## 0.5.2
 
 - **Large, low voices no longer crackle where one sound meets the next.** 0.5.1 did not remove that crackle: it had two causes, and both

@@ -39,25 +39,43 @@ project is a program: read it and say what it does before running it.
 
 ## Starting stacks
 
-Where to begin for sounds no recipe covers. These are this skill's starting points, to change for the game and by what
-the check and the listener say:
+Where to begin. These are this skill's starting points, to change for the game and by what the check and the listener say:
 
 | Sound | Stack |
 |---|---|
 | Footsteps | one recorded walk as takes (`samples --events PACK/FILE --min-gap 0.3 --even`: one take per step, evened) over a short `thump` for weight; `vary` pitch a little |
-| Sword swing | a `whoosh` sweeping up and back, with a thin high layer for the blade; a recording of a swish if one fits |
-| Blade on a body | a `crack`, a short band-passed noise for flesh and a `thump`, with a thin metallic ring from `modal` kept far under them |
-| Hurt voice | a recording of a person (`samples --find grunt`, `breathing`, `scream`), pitched a little; check the voice suits the character |
+| Sword swing | a recorded swish (`samples --find swish`) over a `whoosh` sweeping up and back, with a thin high layer for the blade |
+| Blade on a body | a recorded punch or knife (`samples --find knife`), a short band-passed noise for flesh and a `thump`, with a recorded blade's ring far under them |
+| Cries (attack, hurt, death) | see below |
 | Drinking | a few recorded gulps as takes, or band-passed `noise` bursts at a swallow's pace, then a short breath |
 | Chest or crate | a recorded wood creak and a latch as separate events, a `thump` where the lid lands |
-| Coins | several short `modal` hits with long `t_d` and high, inharmonic `ratios`, or recorded coins as takes |
+| Coins | recorded coins as takes (`samples --find coin`), or several short `modal` hits with long `t_d` and high, inharmonic `ratios` |
 | Door | the recorded creak and the slam as separate layers at their own times, a `thump` and a `rumble` under the slam, a `room`; give the slam's time as `peak_at` |
-| Heavy metal hit | a recorded strike or `modal` with a long `t_d` over a `thump`, with a `crack` at the contact |
-| Engine or machine (loop) | a bed of a `saw` or `pulse` tone at its firing rate through a low-pass, a bed of brown noise, a slow `tremolo`, and a recorded engine `looped` over them; harmonics carry it on small speakers |
+| Heavy metal hit | a recorded strike (or `modal` with a long `t_d`) over a `thump`, with a `crack` at the contact |
+| Engine or machine (loop) | a recorded engine, `looped`, over a bed of a `saw` or `pulse` tone at its firing rate through a low-pass and a bed of brown noise with a slow `tremolo`; harmonics carry it on small speakers |
 | Electrical hum or flicker (loop) | a bed of tones at the mains frequency and its multiples (50 or 60 Hz), with short noise events for the flicker and `vary.scatter_s` so variants differ |
-| Long ambience (loop) | a synthesized bed (`noise`, `wind`) for the whole loop, with short recordings placed as events at their own times and `vary.scatter_s`; two takes of one recording (`looped`) need `seconds / 2 + fade` of it each. The check flags an event the bed drowns (`buried_event`) |
+| Long ambience (loop) | a recorded bed, `looped` (its two takes need `seconds / 2 + fade` of the recording each), or a synthesized one (`noise`, `wind`), with short recordings placed as events at their own times and `vary.scatter_s`. The check flags an event the bed drowns (`buried_event`) |
 | Breathing | a recording pitched down, or band-passed `noise` under an in-and-out envelope, with a gap between breaths |
-| Explosion | a `crack`, a noise burst falling in cut-off, a `thump` and a long `rumble`, in a `room` |
+| Explosion | a recorded blast (`samples --find explosion`) with a `crack` in front, a `thump` and a long `rumble` under it, in a `room` |
+
+**Cries.** A listener hears one character while one voice sounds at a time:
+
+- Every cry is a recording, and the right one for its event: a bark is no howl, however low.
+- As many of a character's cries as can be come from one person or one animal, moved by the same `cents`: several takes of one recording
+  (`samples --events`), or recordings of one author whose titles go together ("Dog Howl 1", "Dog Whine 3"). `samples --find "dog howl"`, or
+  `"man scream"`, ends with the authors who have several: search with the cry that is hardest to find, and take the one whose titles name the most of
+  what you need. An animal that was recorded in one kind of cry only (a wolf's long howls) has relatives with the others (a dog that growls, whines
+  and howls), lower.
+- What that one lacks comes from another recording of its kind, moved to the same height. That no one has them all is no reason to synthesize them; for
+  a person you can also ask the user for half a minute of one.
+- What lies under the voice has no pitch of its own (an impact, cloth, the same recording's breath) or is the voice's own copy an octave lower and in
+  step, for size: the same `rec(...)` with 1200 taken from its `cents`, `stretch={'factor': 0.5}` and `gain=-6` (a dog lowered to a wolf with
+  `cents=-400` gets a copy with `cents=-1600`; a voice that is itself stretched, half its
+  factor, and no `keep_attack_ms` in either).
+- Two voices at once are heard as two, their separate attacks above all; two animals become one creature only when they start and end together and
+  the smooth one takes the rough one's bumps (Thom 2025, in sound-design.md's sources). The render notes voices that sound at once, and
+  cries by several authors in sounds named alike (`wolf_attack`, `wolf_hurt`), so name a character's sounds so.
+- A voice that breaks (a jump of about an octave inside a scream) reads as someone else too: start after the jump (`offset`), or end before it.
 
 ## Recordings
 
@@ -84,9 +102,9 @@ the check and the listener say:
 | `crack(start, gain=-6, cutoff=2500, length=0.008)` | the contact at the front of a hit |
 | `whoosh(start, length, low, high, gain=0, q=1.5, color='pink', peak=0.6)` | air moving past: noise through a band-pass that sweeps up and back |
 | `voice(name, syllables, start=0, notes=None, gain=0, pan=None)` | a voice of the project (`save(..., voices={...})`) saying syllables (`['ma', 'ri', 'o', ',', 'ta']`); its length is theirs |
-| `babble(name, text, emotion='neutral', question='rise', start=0, gain=0, pan=None)` | a voice speaking a line of text in any language in its dialect, with its timing table; give it a sound of the `voice` category |
+| `babble(name, text, emotion='neutral', question=None, start=0, gain=0, pan=None, stress=None, contour=None)` | a voice speaking a line of text in any language in its dialect, with its timing table; `stress` lists the words that matter, `contour` writes the line's whole pitch; give it a sound of the `voice` category |
 | `blips(name, text, emotion='neutral', wave='square', start=0, gain=0, pan=None)` | the same line as one short tone a character, with the same timing table |
-| `call(name, kind, start=0, gain=0, pan=None)` | a creature's call in a voice: `idle`, `alert`, `attack`, `hurt` or `death` |
+| `call(name, kind, start=0, gain=0, pan=None)` | a short cry of a character who talks in that voice: `idle`, `alert`, `attack`, `hurt` or `death` |
 | `bank(sid, name, notes='', count=None, emotion='neutral', **extra)` | a whole sound: the voice's bank of syllables, one a variant, for a game to play while text appears |
 
 ## Shapes and filters

@@ -30,6 +30,7 @@ import difflib
 import hashlib
 import json
 import lzma
+import math
 import os
 import re
 import struct
@@ -48,6 +49,7 @@ from .record import is_link
 
 RATE = 48000
 PEAK = 0.5                       # a recording comes at this peak before the layer's gain, as an instrument layer does
+SILENT = 10 ** (-150 / 20)       # a file's frame is plain silence this far under its peak
 INDEX = 'index.json'
 SCHEMA = 'sound-effects-samples/1'
 AUDIO = ('.wav', '.flac', '.ogg', '.mp3', '.aif', '.aiff')
@@ -91,6 +93,14 @@ MUSIC_WORDS = frozenset(('music', 'musical', 'instrument', 'song', 'melody', 'ac
                          'fiddle', 'flute', 'glockenspiel', 'gong', 'guitar', 'harmonica', 'harp', 'hihat', 'kalimba', 'keyboard', 'mallet', 'marimba', 'organ',
                          'percussion', 'piano', 'saxophone', 'snare', 'strum', 'tabla', 'tambourine', 'trombone', 'trumpet', 'tuba', 'ukulele', 'viola',
                          'violin', 'woodwind', 'xylophone'))
+# The library's classes of what comes out of a throat, a person's or an animal's: two recordings that carry one are two voices. 'Animal' and its groups say only
+# which animal it is: where no class of a recording names a cry, a title that names wings, feet or a meal says that it is none.
+CRY_LABELS = frozenset(('Human_voice', 'Respiratory_sounds', 'Burping_and_eructation', 'Bird_vocalization_and_bird_call_and_bird_song', 'Chirp_and_tweet', 'Crow',
+                        'Gull_and_seagull', 'Chicken_and_rooster', 'Bark', 'Growling', 'Meow', 'Purr', 'Frog'))
+VOICE_LABELS = CRY_LABELS | {'Animal'}
+NO_CRY = ('wing', 'wingbeat', 'flap', 'flutter', 'flight', 'footstep', 'step', 'hoof', 'hooves', 'gallop', 'trot', 'clop', 'eat', 'chew', 'nibble', 'gnaw', 'drink',
+          'lap', 'peck', 'lick', 'scratch', 'dig', 'splash', 'hoofbeat', 'carriage', 'bell')
+HOOFS = ('hoof', 'hooves', 'clop', 'gallop', 'trample', 'ride')             # ... or one of its tags, which are too many and too loose for the rest
 DEFAULT_LIBRARY_ENV = 'SFX_SKILL_LIBRARY'
 
 
@@ -128,10 +138,28 @@ def load_index(library):
     if not path.is_file():
         raise SampleError(f'no sample library at {library} (it has no {INDEX}); fill it with sfx.py samples '
                           '--download-fsd50k or --add')
-    data = json.loads(path.read_text(encoding='utf-8'))
-    if data.get('schema') != SCHEMA:
+    def damaged(why):
+        return SampleError(f'{path} is damaged ({why}): put back a copy of it, or move it away and import again, which keeps the recordings that are there')
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except OSError as error:
+        raise SampleError(f'{path} cannot be read ({error.strerror})') from None
+    except ValueError as error:
+        raise damaged(error) from None
+    if not isinstance(data, dict) or data.get('schema') != SCHEMA:
         raise SampleError(f'{path} is not a sample library index ({SCHEMA})')
+    packs, files = data.get('packs'), data.get('files')
+    if not isinstance(packs, dict) or not isinstance(files, list) or not all(isinstance(f, dict) and isinstance(f.get('library'), str) and isinstance(f.get('file'), str) for f in files):
+        raise damaged('it holds no list of packs and recordings')
+    lost = {f['library'] for f in files} - packs.keys()
+    if lost:
+        raise damaged(f'it names recordings of {min(lost)} and no such pack')
     return data
+
+
+def index_or_none(library):
+    """The library's index; one that holds nothing where the folder has none, as before the first recording comes into it."""
+    return load_index(library) if (Path(library) / INDEX).is_file() else new_index()
 
 
 def offered(index):
@@ -163,6 +191,17 @@ def _write_new(path, data):
         f.write(data)
 
 
+def _write_whole(path, data):
+    """Write a recording into a library whole or not at all, inside `locked`: beside its place under a name nothing has (.NAME.part), then moved there.
+    Never over another file, never through a link; what a write that was cut left behind stays, and is not written into."""
+    path = Path(path)
+    if os.path.lexists(path):
+        raise FileExistsError(f'{path} is there already')
+    part = _free(path.parent, f'.{path.name}', '.part')
+    _write_new(part, data)
+    os.rename(part, path)
+
+
 def _write_index(library, index):
     """Replace the index whole: readers and a crash see the old one or the new one, never part of it."""
     text = json.dumps(index, indent=1, ensure_ascii=False) + '\n'
@@ -188,12 +227,14 @@ def made(library):
 
 
 @contextlib.contextmanager
-def locked(library):
-    """One import at a time per library: an operating-system lock on the file .lock (kept, never removed), which ends
-    with the process even if it is killed."""
+def locked(library, waiting=None, name='.lock'):
+    """One import at a time per library, and one download per folder: an operating-system lock on the file `name` there (kept, never removed), which
+    ends with the process even if it is killed. `waiting()` is called once where another holds it."""
     library = Path(library)
     library.mkdir(parents=True, exist_ok=True)
-    with open(library / '.lock', 'a+b') as f:
+    if is_link(library / name):
+        raise SampleError(f"{library / name} is a link, and a library's lock is not opened through one: move it away")
+    with open(library / name, 'a+b') as f:
         if os.name == 'nt':
             import msvcrt
             while True:
@@ -202,6 +243,9 @@ def locked(library):
                     msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
                     break
                 except OSError:
+                    if waiting:
+                        waiting()
+                        waiting = None
                     time.sleep(0.05)
             try:
                 yield
@@ -210,7 +254,12 @@ def locked(library):
                 msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
         else:
             import fcntl
-            fcntl.flock(f, fcntl.LOCK_EX)
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                if waiting:
+                    waiting()
+                fcntl.flock(f, fcntl.LOCK_EX)
             try:
                 yield
             finally:
@@ -218,15 +267,14 @@ def locked(library):
 
 
 def inside(library, path):
-    """`path`, after checking that with its links followed it still lies in the library."""
-    root, real = os.path.realpath(library), os.path.realpath(path)
-    try:
-        ok = os.path.commonpath([root, real]) == root
-    except ValueError:                                   # another drive
-        ok = False
-    if not ok:
-        raise SampleError(f'{path} leads outside the library (it is a link); import under another --pack name')
-    return Path(path)
+    """`path`, a folder of the library, after checking that no link is on the way to it from there, wherever that leads: outside, or to another pack."""
+    library, path = Path(library), Path(path)
+    for part in (path, *path.parents):
+        if part == library:
+            return path
+        if is_link(part):
+            raise SampleError(f'{part} is a link, and nothing is written into the library through one: move it away, or import under another --pack name')
+    raise SampleError(f'{path} is not in the library at {library}')
 
 
 def _slug(text, pattern, lower=False, limit=64):
@@ -481,11 +529,27 @@ def _place(folder, stem, ext, names, digest):
         k += 1
 
 
+def _put_back(library, row, blob):
+    """Write a recording of the index, whose very bytes are `blob`, back to its place where its file is gone; whether it was. SampleError where something else is
+    there, or where the index has no such place."""
+    parts = _parts(row['path'])
+    if parts is None or len(parts) != 2 or parts[0] != row['library'] or not LIBRARY_RE.match(parts[0]):
+        raise SampleError(f"the library's index has it at {row['path']}, which is no place in the pack {row['library']}")
+    path = inside(library, library / parts[0]) / parts[1]
+    if path.is_file() and _sha256(path.read_bytes()) == row['sha256']:
+        return False
+    if os.path.lexists(path):
+        raise SampleError(f'{path} has changed since it was imported: move it away, then import it again')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _write_whole(path, blob)
+    return True
+
+
 def add(source, library, licence=None, pack=None, title=None, author=None, page=None, ffmpeg=None,
         confirm_licence=False):
     """Import the audio of a folder or zip a person has into the library as one pack (a new one, or more files for
-    the same pack); returns a report {'pack', 'licence', 'conditions', 'licence_status', 'added', 'duplicates',
-    'skipped' [(path, why)], 'files' (now in the pack), 'passing', 'reasons', 'folder'}. Nothing is written when the
+    the same pack); returns a report {'pack', 'licence', 'conditions', 'licence_status', 'added', 'duplicates', 'restored' (recordings the
+    library knew whose files were gone), 'skipped' [(path, why)], 'files' (now in the pack), 'passing', 'reasons', 'folder'}. Nothing is written when the
     source or its licence is refused, or no licence is named. `confirm_licence` says the person has seen what the files
     say and holds to the licence named."""
     source = Path(source)
@@ -534,7 +598,8 @@ def _add_locked(source, library, members, audio, licence, status, pack, title, a
     staging = inside(library, library / '.staging' / pack_id)
     seen = {f['sha256']: f for f in index['files']}
     names = {f['file'] for f in index['files'] if f['library'] == pack_id}
-    rows, moves, skipped, duplicates = [], [], [], 0
+    rows, moves, skipped, duplicates, restored = [], [], [], 0, 0
+    fresh = set()                                        # the sums of what this import adds
     for rel, read in audio:
         blob = read()
         digest = _sha256(blob)
@@ -542,8 +607,14 @@ def _add_locked(source, library, members, audio, licence, status, pack, title, a
         if other is not None:
             same_terms = other.get('licence') == licence and (not licences.conditions(licence)
                                                               or other.get('author', '') == who)
-            if other['library'] == pack_id or same_terms:
+            if digest in fresh:                          # twice in what is imported
                 duplicates += 1
+            elif other['library'] == pack_id or same_terms:
+                try:
+                    back = _put_back(library, other, blob)
+                    duplicates, restored = duplicates + (not back), restored + back
+                except SampleError as error:
+                    skipped.append((rel, str(error)))
             else:
                 skipped.append((rel, f"the same audio is already in pack {other['library']} under "
                                      f"{other.get('licence')}: ask the person which is right"))
@@ -578,6 +649,7 @@ def _add_locked(source, library, members, audio, licence, status, pack, title, a
                'screen': fsd50k.screen(ms, None)}
         rows.append(row)
         seen[digest] = row
+        fresh.add(digest)
     if rows:
         folder.mkdir(parents=True, exist_ok=True)
         for at, path in moves:
@@ -601,8 +673,12 @@ def _add_locked(source, library, members, audio, licence, status, pack, title, a
         _write_index(library, index)
     reasons = Counter(r for f in rows for r in f['screen'])
     return {'pack': pack_id, 'licence': licence, 'conditions': licences.conditions(licence), 'licence_status': status,
-            'added': len(rows), 'duplicates': duplicates, 'skipped': skipped, 'files': len(files),
+            'added': len(rows), 'duplicates': duplicates, 'restored': restored, 'skipped': skipped, 'files': len(files),
             'passing': sum(1 for f in files if not f.get('screen')), 'reasons': dict(reasons), 'folder': str(folder)}
+
+
+PLURALS = (('man', 'men'), ('woman', 'women'), ('child', 'children'), ('foot', 'feet'), ('tooth', 'teeth'), ('goose', 'geese'), ('mouse', 'mice'), ('wolf', 'wolves'),
+           ('leaf', 'leaves'), ('knife', 'knives'), ('hoof', 'hooves'), ('calf', 'calves'), ('shelf', 'shelves'))       # no rule gives them ('caves' is no 'cafe')
 
 
 def _words(text):
@@ -618,8 +694,8 @@ def searchable(text):
 
 
 def _forms(word):
-    """A word and its regular forms, so that 'slam' finds 'slamming' and 'crow' finds 'crows' but not 'crowd'."""
-    forms = {word, word + 's', word + 'es', word + 'ed', word + 'ing', word + 'y'}
+    """A word and its regular forms, so that 'slam' finds 'slamming' and 'crow' finds 'crows' but not 'crowd'; and the plurals of PLURALS, either way."""
+    forms = {word, word + 's', word + 'es', word + 'ed', word + 'ing', word + 'y'} | {other for pair in PLURALS if word in pair for other in pair}
     if word.endswith('e'):
         forms |= {word + 'd', word[:-1] + 'ing'}
     if len(word) > 2 and word[-1] not in 'aeiouwxy' and word[-2] in 'aeiou':
@@ -627,6 +703,27 @@ def _forms(word):
     if word.endswith('s') and len(word) > 3:
         forms.add(word[:-1])
     return forms
+
+
+def _holder(text):
+    """A function telling which words of `text`, by their place in it, a set of words holds: in any of their forms, two neighbours written as one too
+    ('gunshot' for 'gun shot')."""
+    words = _words(text)
+    wanted = [({i}, _forms(word)) for i, word in enumerate(words)]
+    wanted += [({i, i + 1}, {words[i] + form for form in _forms(words[i + 1])}) for i in range(len(words) - 1)]
+    return lambda said: {i for places, forms in wanted if forms & said for i in places}
+
+
+def titled(entry, text):
+    """How many words of `text` a recording's title holds."""
+    return len(_holder(text)(set(_words(entry.get('title', '')))))
+
+
+def is_cry(entry):
+    """Whether a recording's labels, and its title and tags where they name no cry, say that a person's or an animal's throat makes it."""
+    labels = set(entry.get('labels') or ())
+    said, tagged = ({re.sub('[0-9]', '', word) for word in _words(text)} for text in (entry.get('title', ''), ' '.join(entry.get('tags') or ())))
+    return bool(labels & CRY_LABELS or labels & VOICE_LABELS and not (any(said & _forms(word) for word in NO_CRY) or any(tagged & _forms(word) for word in HOOFS)))
 
 
 def _only_music(entry):
@@ -649,21 +746,21 @@ def _banded(rows, project):
 
 
 def find(index, text, passing=False, exclude=(), min_seconds=None, max_seconds=None, project=''):
-    """The files that hold every word of `text` (or a regular form of it, as a whole word) in their name, pack id or
+    """The files that hold every word of `text` (or a form of it, as a whole word; `_holder`) in their name, pack id or
     pack title or, for libraries that record them (FSD50K), their title, tags or labels. Best first: those that pass
     their library's screens; then, unless a word asks for music, all but those labelled only as music or instruments; then
-    those whose labels and title name every word, a match in both before one in the title, the labels or only the tags; then
+    those whose labels and title name every word, a match in both before one in the title or the labels; then those with the
+    fewest words that only their tags hold, since people tag a recording with whatever goes with it; then
     the cleanest (the range between body and noise floor) in bands of CLEAN_BAND_DB, in an order of this `project`'s own
     within each band, so that two games do not start from the same recordings. `passing` keeps only files that passed the
     screens (files without screens always pass), `exclude` rules out files holding any of its words, and `min_seconds` and
     `max_seconds` bound the length. When fewer than FULL_MATCHES files hold every word, the list goes on with those holding
     some of them, most words first, each carrying `matched_words`."""
-    words = _words(text)
-    wanted = [_forms(w) for w in words]
-    if not wanted:                                       # no word it can read: nothing matches, rather than everything
+    words, holds = _words(text), _holder(text)
+    if not words:                                        # no word it can read: nothing matches, rather than everything
         return []
     ruled_out = set().union(*[_forms(w) for e in exclude for w in _words(e)]) if exclude else set()
-    asks_for_music = any(forms & MUSIC_WORDS for forms in wanted)
+    asks_for_music = any(_forms(word) & MUSIC_WORDS for word in words)
     full, some = [], []
     for f in index['files']:
         if passing and f.get('screen'):
@@ -676,11 +773,11 @@ def find(index, text, passing=False, exclude=(), min_seconds=None, max_seconds=N
         for field in (f['file'], f['library'], pack.get('title', ''), f.get('title', ''), *f.get('tags', []),
                       *f.get('labels', [])):
             held.update(_words(field))
-        matched = [i for i, forms in enumerate(wanted) if forms & held]
+        matched = holds(held)
         if not matched:
             continue
-        # a class such as Chicken_and_rooster names two things: leaving out one must not leave out the other
-        plain = [label for label in f.get('labels', []) if '_and_' not in label]
+        # a class such as Chicken_and_rooster names two things: leaving out one must not leave out the other, and leaving out both does
+        plain = [label for label in f.get('labels', []) if '_and_' not in label or all(ruled_out & set(_words(part)) for part in label.split('_and_'))]
         its_pack = () if f['library'].startswith('fsd50k-') else (f['library'], pack.get('title', ''))  # a dataset's title
         whole = {w for field in (f['file'], *its_pack, f.get('title', ''), *f.get('tags', []), *plain)     # is not about the sound
                  for w in _words(field)}
@@ -688,14 +785,14 @@ def find(index, text, passing=False, exclude=(), min_seconds=None, max_seconds=N
             continue
         labels = {w for label in f.get('labels', []) for w in _words(label)}
         named = set(_words(f.get('title', ''))) | set(_words(f['file']))
-        in_title, in_labels = all(wanted[i] & named for i in matched), all(wanted[i] & labels for i in matched)
-        place = 0 if in_title and in_labels else 1 if in_title else 2 if in_labels else 3
+        in_title, in_labels = holds(named), holds(labels)
+        place = 0 if in_title == in_labels == matched else 1 if in_title == matched else 2 if in_labels == matched else 3 + len(matched - in_title - in_labels)
         rank = (bool(f.get('screen')), not asks_for_music and _only_music(f), place)
         clean = min(float((f.get('measures') or {}).get('range_db') or 0.0), CLEAN_RANGE_DB)
-        if len(matched) == len(wanted):
+        if len(matched) == len(words):
             full.append((rank, clean, f))
         else:
-            some.append(((len(wanted) - len(matched), *rank), clean, dict(f, matched_words=[words[i] for i in matched])))
+            some.append(((len(words) - len(matched), *rank), clean, dict(f, matched_words=[words[i] for i in sorted(matched)])))
     found = _banded(full, project)
     return found + _banded(some, project) if len(found) < FULL_MATCHES else found
 
@@ -709,7 +806,8 @@ def labels(index, passing=False):
 def matched_tags(entry, text):
     """The tags that brought a recording into a search when its name, title and labels do not hold the word."""
     shown = {w for field in (entry['file'], entry.get('title', ''), *entry.get('labels', [])) for w in _words(field)}
-    wanted = [forms for forms in (_forms(w) for w in _words(text)) if not forms & shown]
+    held = _holder(text)(shown)
+    wanted = [_forms(word) for i, word in enumerate(_words(text)) if i not in held]
     return [t for t in entry.get('tags', []) if any(forms & set(_words(t)) for forms in wanted)]
 
 
@@ -752,7 +850,7 @@ def decode(path, ffmpeg=None):
 class Library:
     """The recordings of a library folder, or of several read as one, for sample layers; `ffmpeg` decodes files other
     than WAV. A pack id may be in only one of the folders. `option` is how the command that reads it names a library: render's
-    --samples, as many as it needs, or the samples command's one --library."""
+    --samples, as many as it needs, or the samples command's one --library. A folder with no index holds nothing yet."""
 
     def __init__(self, folders, ffmpeg=None, option='--samples'):
         self.option = option
@@ -761,7 +859,7 @@ class Library:
         self.index = {'packs': {}, 'files': []}
         self.home = {}
         for folder in self.folders:
-            index = load_index(folder)
+            index = index_or_none(folder)
             for name, pack in index['packs'].items():
                 if name in self.home:
                     raise SampleError(f"pack '{name}' is in two sample libraries ({self.home[name]} and {folder}): "
@@ -771,7 +869,7 @@ class Library:
             self.index['files'] += index['files']
         self.ffmpeg = ffmpeg
         self.files = {(f['library'], f['file']): f for f in self.index['files']}
-        self.done = {}
+        self.done, self.sounding = {}, {}
 
     def path(self, library, entry):
         """Where a file entry of the pack `library` lies."""
@@ -801,17 +899,31 @@ class Library:
             raise SampleError(f'{library}/{file} cannot be layered: {why}')
         return pack, entry
 
+    def checked(self, library, file):
+        """(path, file entry) of a recording that may be used, whose file is there and is the one that came into the library."""
+        _, entry = self.entry(library, file)
+        path = self.path(library, entry)
+        if not path.is_file():
+            raise SampleError(f"{path} is missing: fetch or import {library}/{file} again")
+        if _sha256(path.read_bytes()) != entry['sha256']:
+            raise SampleError(f"{path} has changed since it was imported: move it away, then fetch or import {library}/{file} again")
+        return path, entry
+
+    def voiced(self, library, file):
+        """Whether the recording is a cry (is_cry); a person's own recordings carry no labels, and nothing is said of them."""
+        return is_cry(self.files.get((library, file), {}))
+
     def recording(self, library, file, denoise=None):
         """The recording as frames (n x channels) at 48 kHz, scaled to a peak of PEAK; with `denoise` ({'noise':
         [start, end], 'reduce_db', 'over'}), its steady noise subtracted first (denoise.py)."""
-        pack, entry = self.entry(library, file)
+        self.entry(library, file)
         key = (library, file, json.dumps(denoise, sort_keys=True) if denoise else None)
         if key in self.done:
             return self.done[key]
-        path = self.path(library, entry)
-        if not path.is_file() or _sha256(path.read_bytes()) != entry['sha256']:
-            raise SampleError(f"{entry['path']} is missing or has changed since it was imported")
+        path, entry = self.checked(library, file)
         x, rate = decode(path, self.ffmpeg)
+        level = np.max(np.abs(x), axis=1, initial=0.0)
+        self.sounding[library, file] = level > SILENT * np.max(level, initial=0.0), rate
         if rate != RATE:
             x = instruments.resample(x, rate, RATE)
         if denoise:
@@ -826,6 +938,14 @@ class Library:
         x = x * (PEAK / peak)
         self.done[key] = x
         return x
+
+    def silent(self, library, file, first, last):
+        """Whether the file itself holds plain silence from `first` to `last`, two places in `recording`, in samples: a change of rate, pitch or length rings
+        what sounds beside them into that."""
+        if (library, file) not in self.sounding:
+            self.recording(library, file)
+        sounding, rate = self.sounding[library, file]
+        return not np.any(sounding[max(0, math.ceil(first * rate / RATE)):max(0, math.floor(last * rate / RATE) + 1)])
 
     def provenance(self, library, file):
         """Where a recording comes from: its pack, and its own author, page and title when the library records them

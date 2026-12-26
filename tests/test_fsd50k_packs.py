@@ -3,6 +3,7 @@ step and imported; and the dataset's downloads cleared only when they are known 
 import contextlib
 import csv
 import hashlib
+import http.client
 import io
 import json
 import re
@@ -17,7 +18,7 @@ import numpy as np
 import helpers
 import make_fsd50k_packs as maker
 import test_fsd50k as data
-from sfxlib import clean, fsd50k, samples
+from sfxlib import catalogue, clean, fsd50k, samples
 
 
 def setUpModule():
@@ -200,6 +201,14 @@ class Import(unittest.TestCase):
         self.assertEqual(r['added'], 0)
         self.assertEqual(json.loads((self.folder / 'library' / samples.INDEX).read_bytes()), json.loads(before))
 
+    def test_importing_again_brings_back_a_recording_whose_file_is_gone(self):
+        got = [fsd50k.add_packs(self.folder / 'packs', self.folder / 'library', log=lambda m: None)['restored']]
+        path = self.folder / 'library' / 'fsd50k-eval' / '100.wav'
+        blob = path.read_bytes()
+        path.rename(self.folder / '100.wav')
+        got += [fsd50k.add_packs(self.folder / 'packs', self.folder / 'library', log=lambda m: None)['restored'] for _ in range(2)]
+        self.assertEqual((got, path.read_bytes()), ([0, 1, 0], blob))
+
     def test_a_damaged_part_is_refused_before_anything_is_written(self):
         part = next((self.folder / 'packs').glob('fsd50k-cc0-*.zip'))
         blob = bytearray(part.read_bytes())
@@ -367,6 +376,23 @@ class Download(unittest.TestCase):
         self.fetch()
         self.assertFalse([n for n, _ in self.server.requests if n.endswith('.zip')])
 
+    def test_a_second_download_into_the_folder_waits_for_the_first(self):
+        """Both would write into the same partial file, and the second into the finished one, once checked, where a file that is open can be moved."""
+        def download(**how):
+            fsd50k.download_packs(self.folder / 'data', url='https://example.invalid/r', index_sha256='', sleep=lambda s: None, **how)
+        asked, said = data.twice_at_once(download, self.server, lambda url: url.endswith('.zip'))
+        self.assertEqual(asked, [])
+        self.assertRegex(said[0], 'another download.*waiting')
+        self.assertEqual(len(said), 1)
+        self.assertEqual(fsd50k.add_packs(self.folder / 'data', self.folder / 'library', log=lambda m: None)['added'], 2)
+
+    def test_a_lock_that_is_a_link_is_said(self):
+        (self.folder / 'data').mkdir()
+        with mock.patch.object(samples, 'is_link', lambda path: Path(path).name == '.lock'):
+            code, out = command('samples', '--library', self.folder / 'library', '--download-fsd50k', self.folder / 'data')
+        self.assertEqual(code, 1)
+        self.assertRegex(out, r'^samples: .*\.lock is a link')
+
     def test_an_index_that_is_not_the_one_expected_is_refused(self):
         with self.assertRaisesRegex(fsd50k.FSD50KError, 'expects'):
             self.fetch(index_sha256='0' * 64)
@@ -400,6 +426,14 @@ class Download(unittest.TestCase):
 
     def test_an_index_gone_from_the_release_is_said_at_once(self):
         self.gone_is_said_at_once(fsd50k.PACK_INDEX, 404)
+
+    def test_an_index_that_is_cut_short_on_the_way_says_so(self):
+        class Cut(data.Download.Response):
+            def read(self, n=-1):
+                raise http.client.IncompleteRead(b'{"parts"')
+        with self.assertRaisesRegex(fsd50k.FSD50KError, f'{fsd50k.PACK_INDEX}, did not arrive whole.*run the same command again'):
+            fsd50k.download_packs(self.folder / 'data', url='https://example.invalid/r', opener=lambda url, headers: Cut(200, b''), log=lambda m: None)
+        self.assertEqual([p.name for p in (self.folder / 'data').iterdir()], ['.lock'])
 
     def test_a_partial_file_stays_when_its_part_is_gone(self):
         name = 'fsd50k-cc0-01.zip'
@@ -622,7 +656,8 @@ class Withdrawn(unittest.TestCase):
         self.assertNotIn('100', names)
         self.assertNotIn('201', names)
         self.assertIn('102', names)
-        code, out = command('samples', '--library', self.library, '--labels', '--json')
+        with mock.patch.object(catalogue, 'absent', return_value=[]):                # what the release holds besides is not counted here
+            code, out = command('samples', '--library', self.library, '--labels', '--json')
         self.assertEqual(json.loads(out)['Door'], 10)
 
     def test_the_counts_leave_it_out(self):

@@ -1,6 +1,8 @@
 """Two rounds of one project (rounds.py and the audition page with `previous`): what counts as changed, what the page holds and
 plays, what it keeps of the listener's choice, and that the earlier render is only read."""
+import contextlib
 import hashlib
+import io
 import json
 import re
 import shutil
@@ -14,6 +16,7 @@ import numpy as np
 
 import helpers
 
+import sfx
 from sfxlib import audition, project, record, render, rounds, wav
 
 SFX = helpers.SCRIPTS / 'sfx.py'
@@ -281,6 +284,22 @@ class CommandLine(unittest.TestCase):
         proc = self.run_sfx('render', self.project, '--output', self.folder / 'render_2', '--round', self.folder / 'none.json')
         self.assertEqual(proc.returncode, 1)
         self.assertIn('--round goes with --previous', proc.stdout)
+
+    def test_a_project_and_notes_saved_with_a_byte_order_mark_are_read(self):
+        """As Windows PowerShell's Set-Content -Encoding utf8 saves them."""
+        notes = self.folder / 'notes.json'
+        notes.write_text(json.dumps({'sounds': {'a': {'said': 'too low', 'changed': 'a fifth up'}}}), encoding='utf-8-sig')
+        self.write(dict(TONE, pitch=550.0))
+        self.project.write_text(self.project.read_text(encoding='utf-8'), encoding='utf-8-sig')
+        def done(*args):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(sfx.main([str(a) for a in args]), 0, out.getvalue())
+        done('render', self.project, '--output', self.folder / 'render_2', '--previous', self.folder / 'render_1', '--round', notes)
+        self.assertEqual(data_of(self.folder / 'render_2')['sounds'][0]['said'], 'too low')
+        sketch = self.folder / 'sketch.json'
+        sketch.write_text(json.dumps({'schema': 'sound-effects/1', 'title': 'A sketch', 'sounds': [{'id': 'c', 'category': 'ui', 'recipe': 'ui.hover'}]}), encoding='utf-8-sig')
+        done('expand', sketch, '--output', self.folder / 'layers.json')
+        self.assertIn('layers', json.loads((self.folder / 'layers.json').read_text(encoding='utf-8'))['sounds'][0])
 
     def test_notes_that_are_not_notes(self):
         bad = self.folder / 'bad.json'

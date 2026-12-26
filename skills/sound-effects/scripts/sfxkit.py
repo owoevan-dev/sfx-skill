@@ -231,14 +231,20 @@ def voice(name, syllables, start=0.0, notes=None, gain=0.0, pan=None):
     return out
 
 
-def babble(name, text, emotion='neutral', question='rise', start=0.0, gain=0.0, pan=None):
+def babble(name, text, emotion='neutral', question=None, start=0.0, gain=0.0, pan=None, stress=None, contour=None):
     """A voice of the project speaking a line of text in any language in its dialect (`emotion`: neutral, happy, angry, sad, afraid,
-    tender; `question`: rise, fall or level), with a timing table for each character. Give it a sound of the `voice` category."""
+    tender; `question`: rise, fall or level, and one rises where this is not given; `stress`: a word of the text, or a list of them, said higher
+    and longer; `contour`: semitones from the voice's pitch spread over the line, in place of the pitch line the text gets), with a timing table
+    for each character. Give it a sound of the `voice` category."""
     source = {'type': 'babble', 'voice': name, 'text': text}
     if emotion != 'neutral':
         source['emotion'] = emotion
-    if question != 'rise':
+    if question is not None:
         source['question'] = question
+    if stress:
+        source['stress'] = [stress] if isinstance(stress, str) else list(stress)
+    if contour is not None:
+        source['contour'] = [contour] if isinstance(contour, (int, float)) else list(contour)
     out = {'source': source, 'start': start, 'gain_db': gain}
     if pan is not None:
         out['pan'] = pan
@@ -260,7 +266,7 @@ def blips(name, text, emotion='neutral', wave='square', start=0.0, gain=0.0, pan
 
 
 def call(name, kind, start=0.0, gain=0.0, pan=None):
-    """A creature's call in a voice of the project: `kind` idle, alert, attack, hurt or death."""
+    """A short cry of a character who talks in a voice of the project: `kind` idle, alert, attack, hurt or death."""
     out = {'source': {'type': 'call', 'voice': name, 'call': kind}, 'start': start, 'gain_db': gain}
     if pan is not None:
         out['pan'] = pan

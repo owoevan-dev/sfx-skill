@@ -3,9 +3,9 @@ readout."""
 import json
 from pathlib import Path
 
-from .. import (audition, check, dsp, export, ffmpeg, mpbridge, readout, recipes, record, render, rounds, samples, spectrogram,
+from .. import (audition, check, dsp, export, fetch, ffmpeg, mpbridge, readout, recipes, record, render, rounds, samples, spectrogram,
                 surge, surgefx, variants, wav)
-from .common import _configuration, _load_project, _print_flags, _print_level, _ffmpeg, _print_traits
+from .common import _at_the_default, _configuration, _load_project, _only, _print_flags, _print_level, _ffmpeg, _print_traits
 
 
 def _own_takes(proj, sound, j, takes):
@@ -15,14 +15,19 @@ def _own_takes(proj, sound, j, takes):
         return None
     for v in range(sound['variants']):
         layer = variants.spec_for(sound, proj['seed'], v)[0]['layers'][j]
-        key = surgefx.key_of(layer, sound['channels'], dsp.seed_for(proj['seed'], sound['id'], v), j, {})
-        try:
-            receipt = json.loads((takes / f'{key}.json').read_text(encoding='utf-8'))
-        except (OSError, ValueError):
-            return False
-        if not (isinstance(receipt, dict) and receipt.get('schema') == surgefx.SCHEMA and receipt.get('key') == key):
+        keys = surgefx.keys_of(layer, sound['channels'], dsp.seed_for(proj['seed'], sound['id'], v), j, {})
+        if not any(_kept(takes, key) for key in keys):
             return False
     return True
+
+
+def _kept(takes, key):
+    """Whether the folder `takes` has an effect take by this key."""
+    try:
+        receipt = json.loads((takes / f'{key}.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return False
+    return isinstance(receipt, dict) and receipt.get('schema') == surgefx.SCHEMA and receipt.get('key') == key
 
 
 def _effects_in_table(args, proj):
@@ -95,7 +100,7 @@ def _round(args):
     notes = {}
     try:
         if args.round is not None:
-            data = json.loads(Path(args.round).read_text(encoding='utf-8'))
+            data = json.loads(Path(args.round).read_text(encoding='utf-8-sig'))
             notes = data['sounds'] if isinstance(data, dict) and isinstance(data.get('sounds'), dict) else None
             if notes is None or not all(isinstance(v, dict) and all(isinstance(v.get(k, ''), str) and len(v.get(k, '')) <= 2000 for k in ('said', 'changed'))
                                         for v in notes.values()):
@@ -105,6 +110,43 @@ def _round(args):
         print(str(error))
         return False, None
     return True, notes
+
+
+def _fetching(args, rows):
+    """The commands that fetch what a render lacks into the library it was given: one for the project, so that both speak of the same recordings; with
+    several libraries one for each that gets some, naming them, since a pack may be in only one."""
+    folders = args.samples or []
+    if len(folders) < 2:
+        return ['sfx.py samples ' + (f'--library "{folders[0]}" ' if folders else '') + f'--fetch-project "{args.project}"'
+                + ''.join(f' --sound {name}' for name in args.sound or ())]
+    home = {pack: folder for folder in reversed(folders) for pack in samples.index_or_none(folder)['packs']}
+    into = {}
+    for row in rows:
+        into.setdefault(home.get(row['library'], folders[0]), []).append(fetch.name_of(row))
+    return [f'sfx.py samples --library "{folder}" --fetch ' + ' '.join(names) for folder, names in into.items()]
+
+
+def _without_fetching(args, proj, default):
+    """How to render with the default library, which holds all that the libraries the command named lack: by itself where it holds the very recordings that `proj`
+    plays from those too, under the same terms, else beside them; None where one pack is in both."""
+    there, given = samples.Library(default), samples.Library(args.samples)
+    if all(fetch.is_here(there, key) and (key not in given.files or there.provenance(*key) == given.provenance(*key)) for key in fetch.played(proj)):
+        return 'without --samples'
+    return None if there.home.keys() & given.home.keys() else f'with --samples "{default}" as well'
+
+
+def _missing(args, proj, error):
+    """What a render lacks (render.RecordingsMissing), and how to go on: with the default library where that holds it all, else by the commands that bring it."""
+    rows = error.rows
+    default, held = _at_the_default(args.samples, [(r['library'], r['file']) for r in rows], read=True) if args.samples else (None, ())
+    how = _without_fetching(args, proj, default) if len(held) == len(rows) else None
+    print(f'render: {error.told(held, None if how else default)}')
+    if how:
+        print(f'The library at {default} holds {"it" if len(rows) == 1 else "them"}, and nothing needs fetching: render again {how}')
+        return
+    print('Copy them and render again:' if len(held) == len(rows) else 'Ask the person first, saying how many and how large; then fetch them and render again:')
+    for command in _fetching(args, rows):
+        print(f'  {command}')
 
 
 def cmd_render(args):
@@ -125,19 +167,18 @@ def cmd_render(args):
     lib = args.samples
     if not lib and (samples.default_library() / samples.INDEX).is_file():
         lib = samples.default_library()
-    if args.sound:
-        unknown = sorted(set(args.sound) - {s['id'] for s in proj['sounds']})
-        if unknown:
-            print(f"render: no sound {', '.join(unknown)} in the project (it has: {', '.join(s['id'] for s in proj['sounds'])})")
-            return 1
-        proj = dict(proj, sounds=[s for s in proj['sounds'] if s['id'] in args.sound],
-                    flows=[f for f in proj['flows'] if set(f['sounds']) <= set(args.sound)])
+    proj = _only(proj, args.sound, 'render')
+    if proj is None:
+        return 1
     try:
         report = render.render(proj, args.output, config=config, samples=lib, ffmpeg=ff, page=not args.no_page,
                                takes=Path(args.project).absolute().parent / surge.FOLDER, record_takes=args.record_takes,
                                music_skill=args.music_skill, partial=bool(args.sound), previous=args.previous, notes=notes)
     except (render.RenderError, rounds.RoundError) as error:
-        print(f'render: {error}')
+        if isinstance(error, render.RecordingsMissing):
+            _missing(args, proj, error)
+        else:
+            print(f'render: {error}')
         return 1
     print(f"{report['title']}: {report['files']} files in {args.output} ({report['seconds']} s)")
     if 'surge_takes' in report:
@@ -208,7 +249,7 @@ def cmd_expand(args):
     if out.exists():
         print(f'expand: {out} exists; expand writes a new file')
         return 1
-    raw = json.loads(raw_path.read_text(encoding='utf-8'))
+    raw = json.loads(raw_path.read_text(encoding='utf-8-sig'))
     done = []
     for i, sound in enumerate(proj['sounds']):
         if 'recipe' not in sound or (args.sound and sound['id'] not in args.sound):

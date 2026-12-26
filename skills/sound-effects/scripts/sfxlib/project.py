@@ -120,7 +120,7 @@ TAKE_FIELDS = {'library', 'file', 'offset', 'gain_db', 'denoise'}
 MAX_TAKES = 16
 MAX_CENTS = 4800.0      # four octaves either way: this skill's choice (varispeed to 1/16 or 16 times)
 VOICE_SOURCE_FIELDS = {'voice', 'syllables', 'notes'}
-BABBLE_FIELDS = {'voice', 'text', 'emotion', 'question'}
+BABBLE_FIELDS = {'voice', 'text', 'emotion', 'question', 'stress', 'contour'}
 BLIPS_FIELDS = {'voice', 'text', 'emotion', 'wave'}
 CALL_FIELDS = {'voice', 'call'}
 BANK_FIELDS = {'voice', 'emotion', 'count'}
@@ -129,6 +129,9 @@ VOICE_FIELDS = {'kind', 'size', 'pitch', 'range', 'rate', 'breath', 'rough', 'di
 DIALECT_FIELDS = {'consonants', 'vowels', 'syllables', 'seed'}
 MAX_TEXT = 2000
 MAX_SYLLABLES = 400
+MAX_STRESS = 16
+MAX_CONTOUR = 32
+LEAST_HZ = 30.0                                    # under it single pulses are heard, the first up to a screen's frame after its text
 SOURCE_FIELDS = ({'type', 'wave', 'duty', 'phase', 'ratio', 'index', 'color', 'mode', 'step_hz', 'levels', 'quantize',
                   'material', 't_d', 'modes', 'hardness', 'detune_cents', 'shape', 'ratios'}
                  | DROPS_FIELDS | WIND_FIELDS | INSTRUMENT_FIELDS | SAMPLE_FIELDS | SURGE_FIELDS | VOICE_SOURCE_FIELDS | BABBLE_FIELDS
@@ -353,7 +356,8 @@ def _check_call(c, src, path, voices):
 
 
 def _check_babble(c, src, path, voices):
-    """A babble layer's source: a voice of the project, a line of text in any language with something to say, its emotion and its question."""
+    """A babble layer's source: a voice of the project, a line of text in any language with something to say, its emotion, its question and the
+    words it stresses, or the contour its pitch follows."""
     from . import babble
     _check_voice_name(c, src, path, voices)
     text = src.get('text')
@@ -364,6 +368,25 @@ def _check_babble(c, src, path, voices):
                                    'silent file would stop the level step')
     c.choice(src, 'emotion', path, tuple(babble.EMOTIONS))
     c.choice(src, 'question', path, babble.QUESTION_SHAPES)
+    if 'stress' in src:
+        words = src['stress']
+        if not isinstance(words, list) or not 1 <= len(words) <= MAX_STRESS or not all(isinstance(w, str) and w.strip() for w in words):
+            c.err(_join(path, 'stress'), f'expected a list of 1 to {MAX_STRESS} words of the text, written as they stand there')
+        elif isinstance(text, str) and 1 <= len(text) <= MAX_TEXT:
+            for i, word in enumerate(words):
+                try:
+                    babble.places(babble.pieces(text), word)
+                except babble.BabbleError as error:
+                    c.err(f"{_join(path, 'stress')}[{i}]", str(error))
+    if 'contour' in src:
+        contour = src['contour']
+        if not (isinstance(contour, list) and 1 <= len(contour) <= MAX_CONTOUR
+                and all(isinstance(n, (int, float)) and not isinstance(n, bool) and -24 <= n <= 24 for n in contour)):
+            c.err(_join(path, 'contour'), f"expected 1 to {MAX_CONTOUR} numbers of semitones from the voice's pitch (-24 to 24), spread evenly over "
+                                          'the line')
+        for other in ('question', 'stress'):
+            if other in src:
+                c.err(_join(path, other), "cannot go with a contour, which is the whole line's pitch: leave one of the two out")
 
 
 def _check_voice(c, src, path, voices):
@@ -462,9 +485,15 @@ def _resolve_voices(c, sound, path, voices, dialects=None):
                 name = voices[src['voice']].get('dialect', 'default')
                 syllables = babble.dialect_syllables((dialects or {}).get(name), name)
                 src['dialect'] = {'name': name, 'syllables': syllables}
-                items, _, moved = babble.plan(src['text'], settings, name, syllables, src.get('emotion', 'neutral'), src.get('question', 'rise'))
+                items, _, moved = babble.planned(dict(src, settings=settings))
+                down = float(sound.get('vary', {}).get('pitch_cents', 0.0)) if sound.get('variants', 1) > 1 else 0.0
+                lowest = moved['pitch'] * 2 ** (min(src.get('contour', [0])) / 12 - down / 1200)
+                if lowest < LEAST_HZ and 'contour' in src:
+                    counted = " with its variants' pitch_cents" if down else ''
+                    c.err(f'{path}.layers[{i}].source.contour', f'takes this voice down to {lowest:.0f} Hz{counted}, where single pulses are heard and no pitch: '
+                                                                f'keep it above {LEAST_HZ:.0f} Hz')
                 seconds = voice.lay_out(items, moved)[1] + voice.RELEASE_S
-        except (voice.VoiceError, babble.BabbleError, KeyError, TypeError, ValueError, ArithmeticError):
+        except (voice.VoiceError, babble.BabbleError, AttributeError, KeyError, TypeError, ValueError, ArithmeticError):
             continue                                    # its own problems (a voice of size 0 among them) are reported where it is checked
         src['settings'] = settings
         given = layer.get('length')
@@ -721,7 +750,28 @@ def _ends_agree(spec, seconds):
     return abs(float(values[0]) - float(values[-1])) <= 1e-6 * max(abs(float(values[0])), abs(float(values[-1])), 1e-6)
 
 
-def _check_loop_layer(c, layer, kind, path, seconds):
+def _on_past_the_end(seconds, src, up):
+    """What lets one recording be a loop of `seconds`: a layer that plays on past its end and wraps round, fading into its own start at equal power (its `length`
+    and `env`, as a project has them), or two layers where that would be longer than a layer can be. `src`: the layer's source, which sets its speed; `up`: the cents by which a variant of it may be
+    played higher, which uses the recording up sooner."""
+    from . import stretch
+    fade = round(min(2.0, seconds / 4), 2)
+    if seconds + fade > MAX_LOOP_S:
+        return 'play it as two takes, the second running over the loop\'s end into its start (`looped` in sfxkit, sound-design.md, section 6)'
+    points = [[0, 0], [fade / 2, 0.71], [fade, 1], [seconds, 1], [seconds + fade / 2, 0.71], [seconds + fade, 0]]
+    points = [[int(t) if t == int(t) else round(t, 4), v] for t, v in points]
+    held, speed = points[-1][0], ''
+    try:
+        highest = dict(src, cents=float(src.get('cents', 0.0)) + float(up))
+        reads = math.ceil(stretch.reads(highest, curves.samples(held)) / curves.samples(1.0) * 100 - 1e-6) / 100
+        held, speed = reads, '' if reads == held else ', at the speed this layer plays it' + (" with its variants' pitch_cents" if up else '')
+    except (TypeError, ValueError, KeyError, ArithmeticError):
+        pass                                             # a speed that is none is told of where it is checked
+    return (f'let it play on past the loop\'s end, where it wraps round and fades into its own start, with "length": {points[-1][0]}, "env": {json.dumps(points)} '
+            f'(it must hold {held:g} s after its `offset`{speed}; a shorter recording goes in as two takes: `looped` in sfxkit, sound-design.md, section 6)')
+
+
+def _check_loop_layer(c, layer, kind, path, seconds, up=0.0):
     """A layer of a loop: a bed (start 0, the loop's whole length) must be able to join its own start; any other layer
     is an event, folded onto the loop, and must start inside it. A loop's layers take no Surge effects."""
     if isinstance(layer, dict) and 'surge_fx' in layer:
@@ -740,9 +790,9 @@ def _check_loop_layer(c, layer, kind, path, seconds):
     if not (curves.samples(start) == 0 and max(1, curves.samples(length)) == period):
         return
     if isinstance(layer.get('source'), dict) and layer['source'].get('type') == 'sample':
-        c.err(_join(path, 'source'), 'a recording cannot run through a whole loop (its end would not meet its start): '
-              'play it as a shorter event, or as two crossfaded takes (`looped` in sfxkit, sound-design.md, section 6)')
-    elif kind is not None and kind.split('_')[0] not in BED_KINDS:
+        c.err(_join(path, 'source'), 'a recording cannot run through a whole loop (its end would not meet its start): ' + _on_past_the_end(seconds, layer['source'], up))
+        return                                        # as an event, its curves need not join
+    if kind is not None and kind.split('_')[0] not in BED_KINDS:
         c.err(_join(path, 'source'), f"a {kind.split('_')[0]} source cannot run through a whole loop (it has no "
               "steady state); give the layer a shorter length to play it as an event")
     for key in ('pitch', 'env'):
@@ -994,7 +1044,7 @@ def _check_sound(c, sound, path, defaults):
                 if loop and kind in VOICED:
                     c.err(_join(lpath, 'source'), 'a voice is not looped: give it a one-shot sound of its own')
                 elif loop:
-                    _check_loop_layer(c, layer, kind, lpath, loop['seconds'])
+                    _check_loop_layer(c, layer, kind, lpath, loop['seconds'], vary.get('pitch_cents', 0.0) if (out['variants'] or 1) > 1 else 0.0)
             _check_doubled_takes(c, layers, path)
             timed = [i for i, layer in enumerate(layers) if isinstance(layer, dict) and isinstance(layer.get('source'), dict)
                      and layer['source'].get('type') in TIMED]
@@ -1137,7 +1187,7 @@ def load(path):
     """Read and validate a project file."""
     path = Path(path)
     try:
-        data = json.loads(path.read_text(encoding='utf-8'))
+        data = json.loads(path.read_text(encoding='utf-8-sig'))              # Windows PowerShell begins what it saves with a byte order mark
     except FileNotFoundError:
         raise ProjectError([f'project file not found: {path}']) from None
     except ValueError as error:

@@ -5,6 +5,8 @@ licence checked again at render and the recordings, and what their licences ask,
 import hashlib
 import io
 import json
+import subprocess
+import sys
 import unittest
 import zipfile
 
@@ -179,6 +181,49 @@ class Import(unittest.TestCase):
         (src / 'Audio' / 'woodKnock_light_000 copy.wav').write_bytes(wav_bytes(tone(450, 0.3)))
         more = samples.add(src, self.library, licence='CC0-1.0')
         self.assertEqual((more['added'], more['files']), (1, 4))
+
+    def test_the_same_sound_twice_in_what_is_imported_is_one_recording(self):
+        members = pack_members()
+        first = next(name for name in members if name.endswith('.wav'))
+        src = as_folder(self.folder / 'pack', dict(members, **{'Audio/a copy of it.wav': members[first]}))
+        r = samples.add(src, self.library, licence='CC0-1.0')
+        self.assertEqual((r['added'], r['duplicates'], r['restored'], r['files']), (3, 1, 0, 3))
+
+    def test_importing_again_brings_back_a_file_that_is_gone(self):
+        """What a render and the looking commands ask for when a recording's file is missing or was changed."""
+        src = as_folder(self.folder / 'pack', pack_members())
+        samples.add(src, self.library, licence='CC0-1.0')
+        rows = samples.load_index(self.library)['files']
+        gone, changed, whole = (self.library / r['path'] for r in rows)
+        held = [p.read_bytes() for p in (gone, changed, whole)]
+        gone.replace(self.folder / 'aside.wav')
+        changed.write_bytes(b'edited')
+        again = samples.add(src, self.library, licence='CC0-1.0')
+        self.assertEqual((again['added'], again['restored'], again['duplicates'], again['files']), (0, 1, 1, 3))
+        self.assertEqual([p.read_bytes() for p in (gone, changed, whole)], [held[0], b'edited', held[2]])
+        self.assertEqual(len(again['skipped']), 1)
+        self.assertRegex(again['skipped'][0][1], 'has changed since it was imported: move it away, then import it again')
+        changed.replace(self.folder / 'edited.wav')
+        proc = subprocess.run([sys.executable, str(helpers.SCRIPTS / 'sfx.py'), 'samples', '--library', str(self.library), '--add', str(src), '--licence', 'CC0-1.0'],
+                              capture_output=True, text=True, encoding='utf-8', errors='replace', env=helpers.child_env(), timeout=120)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertRegex(proc.stdout, '1 recording whose file was gone is back')
+        self.assertRegex(proc.stdout, '2 duplicates')
+        self.assertEqual([p.read_bytes() for p in (gone, changed, whole)], held)
+        self.assertEqual(samples.load_index(self.library)['files'], rows)
+
+    def test_a_file_is_brought_back_only_into_its_own_pack(self):
+        """Whatever an index that came from elsewhere says of its place."""
+        src = as_folder(self.folder / 'pack', pack_members())
+        samples.add(src, self.library, licence='CC0-1.0')
+        index = samples.load_index(self.library)
+        (self.library / index['files'][0]['path']).replace(self.folder / 'aside.wav')
+        for place in ('../out.wav', 'pack/../../out.wav', 'other/out.wav', str(self.folder / 'out.wav'), 'pack/deep/out.wav'):
+            index['files'][0]['path'] = place
+            samples._write_index(self.library, index)
+            again = samples.add(src, self.library, licence='CC0-1.0')
+            self.assertEqual((again['restored'], len(again['skipped'])), (0, 1), place)
+            self.assertEqual([p for p in self.folder.rglob('out.wav')], [], place)
 
     def test_a_file_that_needs_ffmpeg_is_left_out_with_its_reason(self):
         src = as_folder(self.folder / 'mixed', pack_members(extra={'Audio/extra.ogg': b'OggS not really'}))
@@ -473,7 +518,10 @@ class JsonWithoutALibrary(unittest.TestCase):
         self.assertEqual(listing.returncode, 0, listing.stdout + listing.stderr)
         self.assertEqual(json.loads(listing.stdout), {'packs': {}, 'files': [], 'matched': 0, 'some_words': []})
         self.assertIn('without --json', listing.stderr)                # the person still learns how to fill one
-        self.assertEqual(json.loads(run('--find', 'wood knock', '--json').stdout)['files'], [])
+        found = json.loads(run('--find', 'wood knock', '--json').stdout)
+        self.assertEqual((found['packs'], found['files'], found['matched'], found['some_words']), ({}, [], 0, []))
+        self.assertTrue(all(f['licence'] == 'CC0-1.0' and f['bytes_to_fetch'] > 0 for f in found['to_fetch']))        # the release's
+        self.assertGreater(len(found['to_fetch']), 50)
         self.assertEqual(json.loads(run('--labels', '--json').stdout), {})
 
 

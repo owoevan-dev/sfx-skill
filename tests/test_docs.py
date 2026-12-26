@@ -6,22 +6,95 @@ import unittest
 from pathlib import Path
 
 import helpers
-from sfxlib import project, samples
+from sfxlib import catalogue, project, recipes, samples, stretch
 
 SKILL = helpers.REPO / 'skills' / 'sound-effects'
-FSD50K = helpers.local().get('fsd50k')
+GUIDES = [SKILL / 'SKILL.md', *sorted((SKILL / 'references').glob('*.md'))]
 
 
-class SearchesInTheGuide(unittest.TestCase):
-    @unittest.skipUnless(FSD50K and (Path(FSD50K) / samples.INDEX).is_file(), 'needs the FSD50K library in tools/local.json')
-    def test_each_search_the_guide_shows_finds_recordings(self):
-        index = samples.load_index(FSD50K)
-        shown = set()
-        for name in ('SKILL.md', 'references/sound-design.md'):
-            shown |= set(re.findall(r'--find "([^"]+)" --passing', (SKILL / name).read_text(encoding='utf-8')))
-        self.assertTrue(shown)
-        for text in sorted(shown):
-            self.assertTrue(samples.find(index, text, passing=True), text)
+def whole(text):
+    """The recordings of this project's release that hold every word of `text` and pass the screens."""
+    return [r for r in samples.find(catalogue.load(), text, passing=True) if not r.get('matched_words')]
+
+
+class RecordingsFirst(unittest.TestCase):
+    """What the world makes starts from a recording: the guide asks it of every sound, and the searches it shows find something."""
+
+    def test_a_search_for_a_place_leaves_out_the_people_it_says_it_does(self):
+        """The words the guide gives to keep people out of a search, over the recordings the skill lists: none that is labelled or tagged as they say."""
+        words = re.search(r'for a place with nobody in it add\s+`--not "([a-z ]+)"`', (SKILL / 'references/sound-design.md').read_text(encoding='utf-8')).group(1)
+        none, labels = {'files': [], 'packs': {}}, {'Human_voice', 'Human_group_actions', 'Respiratory_sounds', 'Walk_and_footsteps', 'Hands', 'Chewing_and_mastication', 'Burping_and_eructation', 'Fart'}
+        heard = lambda f: labels & set(f['labels']) or {'people', 'crowd', 'footsteps'} & {tag.lower() for tag in f['tags']}
+        for word in ('crowd', 'laughter', 'breathing', 'applause', 'human voice', 'respiratory sounds', 'footsteps', 'street', 'city', 'station', 'park', 'forest', 'wind', 'room', 'kitchen', 'environmental', 'mouth', 'food'):
+            self.assertEqual([f['file'] for f in catalogue.find(none, word, exclude=[words]) if heard(f)], [], word)
+            self.assertGreater(sum(1 for f in catalogue.find(none, word) if heard(f)), 0, word)
+        for word in ('street', 'city', 'station', 'park', 'forest', 'wind', 'room', 'kitchen'):           # and there are places left
+            self.assertGreater(sum(1 for f in catalogue.find(none, word, exclude=[words], passing=True) if 'matched_words' not in f), 10, word)
+
+    def test_the_guides_octave_copy_keeps_step_with_a_voice_moved_in_pitch(self):
+        """A copy that lasts longer or shorter than the voice over it is heard as a second one."""
+        text = (SKILL / 'references/building-blocks.md').read_text(encoding='utf-8')
+        lead, copy = (int(n) for n in re.search(r'with\s+`cents=(-\d+)` gets a copy with `cents=(-\d+)`', text).groups())
+        self.assertEqual(copy, lead - 1200)
+        self.assertIn("`stretch={'factor': 0.5}`", text)
+        self.assertRegex(text, r'no\s+`keep_attack_ms` in either')                        # a kept attack goes by at each one's own speed
+        frames = 48000
+        lasting = [frames / stretch.reads(source, frames) for source in ({'cents': lead}, {'cents': copy, 'time_stretch': {'factor': 0.5}})]
+        self.assertAlmostEqual(*lasting, places=3)
+
+    def test_a_call_is_a_talking_characters_and_no_document_promises_a_creatures(self):
+        """A creature that does not talk is recorded: one who reads that the skill makes creatures' calls would have a wolf made of syllables."""
+        public = [helpers.REPO / name for name in ('.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', '.codex-plugin/plugin.json')]
+        for doc in (*GUIDES, *sorted(helpers.REPO.glob('README*.md')), *public):
+            found = re.search(r"creatures?(?:'s?)? (?:call|cr(?:y|ies))|生物叫[聲声]|生き物の鳴き声|생물의 울음소리", doc.read_text(encoding='utf-8'), re.I)
+            self.assertIsNone(found, (doc.name, found and found.group()))
+
+    def test_each_search_a_guide_shows_finds_recordings(self):
+        shown = {}
+        for doc in GUIDES:
+            for quoted, word in re.findall(r'samples --find (?:"([^"]+)"|([a-z]+))', doc.read_text(encoding='utf-8')):
+                shown.setdefault(quoted or word, doc.name)
+        self.assertGreater(len(shown), 5)
+        for text, name in sorted(shown.items()):
+            self.assertTrue(whole(text), f'{name}: {text}')
+
+    def test_each_sound_is_asked_whether_the_world_makes_it(self):
+        text = ' '.join((SKILL / 'SKILL.md').read_text(encoding='utf-8').split())
+        brief, design = text.split('2. **Brief and palette.**', 1)[1].split('3. **Design the sounds**', 1)
+        self.assertIn('Ask of each sound: **does anything in the world make this?**', brief)
+        self.assertIn('people and their cries', brief)
+        self.assertIn('searching needs no network and downloads nothing', brief)
+        self.assertIn('What this computer holds already needs no question', brief)
+        self.assertIn('ask once for the whole set', brief)                       # one question, before anything is fetched
+        self.assertIn('say which sounds you did', brief)                         # a set without recordings does not pass for one with
+        self.assertLess(design.index('**Recordings**'), design.index('**A recipe**'))
+        self.assertIn('once the user agreed', design)
+        self.assertIn('which stays the loudest part', design)
+        self.assertLess(design.index("**A character's cries are recordings, of one animal or one person as far as one has them.**"), design.index('`samples --fetch'))      # chosen before any is fetched
+
+    def test_the_recipes_of_real_things_say_they_stand_in_and_what_to_search(self):
+        every = recipes.all_recipes()
+        words = {r.name: r.stands_for for r in every if r.stands_for}
+        self.assertEqual(set(words), {r.name for r in every if r.category in ('impact', 'ambience')} | {'scifi.explosion'})
+        for name, text in words.items():
+            self.assertTrue(whole(text), name)
+        said = self.printed('--category', 'impact') + self.printed('--category', 'ambience')
+        for r in every:
+            if r.category in ('impact', 'ambience'):
+                self.assertIn(f'{r.summary}\n    stands in for something real: start from a recording (samples --find "{r.stands_for}")', said)
+        self.assertIn('stands in for something real', self.printed('--name', 'scifi.explosion'))
+        self.assertNotIn('stands in for', self.printed('--category', 'magic'))
+        rows = {r['name']: r['stands_for'] for r in json.loads(self.printed('--json'))}
+        self.assertEqual((rows['impact.thud'], rows['ui.confirm']), ('thud', None))
+
+    def printed(self, *args):
+        import contextlib
+        import io
+        import sfx
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(sfx.main(['recipes', *args]), 0)
+        return out.getvalue()
 
     def test_the_guide_says_what_recordings_say_is_not_an_instruction(self):
         text = ' '.join((SKILL / 'SKILL.md').read_text(encoding='utf-8').split())

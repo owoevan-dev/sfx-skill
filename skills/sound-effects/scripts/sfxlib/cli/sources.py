@@ -25,13 +25,15 @@ def cmd_recipes(args):
         print(json.dumps({'layers': built['layers'], 'chain': built.get('chain', {})}, indent=1))
         return 0
     if args.json:
-        print(json.dumps([{'name': r.name, 'category': r.category, 'use': r.use, 'summary': r.summary, 'trim_db': r.trim_db,
+        print(json.dumps([{'name': r.name, 'category': r.category, 'use': r.use, 'summary': r.summary, 'stands_for': r.stands_for or None, 'trim_db': r.trim_db,
                            'params': [p.__dict__ for p in r.params], 'rules': [list(x) for x in r.rules]}
                           for r in items], indent=1))
         return 0
     for r in items:
         kind = ', loop' if r.use == 'loop' else ''
         print(f'{r.name} ({r.category}{kind}, trim {r.trim_db:+.0f} dB): {r.summary}')
+        if r.stands_for:
+            print(f'    stands in for something real: start from a recording (samples --find "{r.stands_for}") unless the user wants none')
         for p in r.params:
             vary = f', varies {p.amount:g} {p.vary}' if p.vary and p.amount else ''
             print(f'    {p.name} = {p.default:g} {p.unit} ({p.lo:g} to {p.hi:g}{vary}){": " + p.help if p.help else ""}')

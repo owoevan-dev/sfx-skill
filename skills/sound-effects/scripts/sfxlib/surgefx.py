@@ -80,7 +80,13 @@ def job_frames(length, spec):
     return int(round(float(length) * RATE)) + tail_frames(spec)
 
 
+OLD_RANGES = {'human': 7.0, 'critter': 8.0}      # the default voices' before 0.5.3
 ENGINE_SOURCES = ('voice', 'babble', 'call')     # the sources the voice engine renders: their takes carry its version (0.5.0's did not)
+
+
+def _by_rule(source):
+    """Whether the pitch of a voice's or a call's source is the rule's (intonation.py): a line of syllables without notes."""
+    return source['type'] == 'voice' and source.get('notes') is None
 
 
 def key_of(layer, channels, seed, place, feeds):
@@ -97,11 +103,26 @@ def key_of(layer, channels, seed, place, feeds):
     body = {'format': 1, 'channels': channels, 'effects': _canonical(spec['effects']), 'tail_frames': tail_frames(spec),
             'layer': _canonical(dict(own, source=source)), 'feeds': _canonical(feeds)}
     if source['type'] in ENGINE_SOURCES:
-        from . import voice
+        from . import intonation, voice
         body['engine'] = voice.ENGINE                   # what the voice engine renders is in the take: a new engine records it again
+        if _by_rule(source):
+            body['intonation'] = intonation.VERSION     # and so does another rule, where the rule writes the pitch
     if uses_seed(layer):
         body['seed'], body['place'] = seed, place
     return _sha(json.dumps(body, sort_keys=True, separators=(',', ':')).encode('utf-8'))
+
+
+def keys_of(layer, channels, seed, place, feeds):
+    """The keys the take of `layer` may be kept by, a new one's first. Where the pitch is written (notes, a call) no range is heard, so a take
+    recorded when the default range was another plays on."""
+    keys, source = [key_of(layer, channels, seed, place, feeds)], layer['source']
+    if source['type'] in ('voice', 'call') and not _by_rule(source):
+        from .voice import DEFAULTS
+        own = source['settings']
+        if own['kind'] in OLD_RANGES and own['range'] == DEFAULTS[own['kind']]['range']:
+            older = dict(source, settings=dict(own, range=OLD_RANGES[own['kind']]))
+            keys.append(key_of(dict(layer, source=older), channels, seed, place, feeds))
+    return keys
 
 
 def load_table(skill):
@@ -288,7 +309,10 @@ class Effects(surge.Provider):
         self._no_link(self.folder)
 
     def key(self, layer, channels, seed, place, feeds):
-        return key_of(layer, channels, seed, place, feeds)
+        """The key the layer's take is kept by, or the one a new take gets."""
+        keys = keys_of(layer, channels, seed, place, feeds)
+        kept = [key for key in keys[1:] if self._receipt(key) is not None]
+        return kept[0] if kept and self._receipt(keys[0]) is None else keys[0]
 
     def check(self, layer, key):
         """Before a render makes its folder: this take is there, or may be recorded."""

@@ -1,7 +1,8 @@
 """Shared test helpers: repository paths, the local settings file and scratch folders that are never deleted.
 
 Tests write only into work/tests/<run>/..., a new folder per test run; nothing here removes files (the project's
-rule: files are deleted only through a clean command, so scratch output is left for the user to clear)."""
+rule: files are deleted only through a clean command, so scratch output is left for the user to clear). None reaches past
+this computer: what one asks for elsewhere, by its own mistake or the program's, goes to a proxy that is not there."""
 import json
 import os
 import subprocess
@@ -16,6 +17,10 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 if str(REPO / 'tools') not in sys.path:
     sys.path.insert(0, str(REPO / 'tools'))
+
+for _name in ('http_proxy', 'https_proxy'):
+    os.environ[_name] = os.environ[_name.upper()] = 'http://127.0.0.1:9'
+os.environ['no_proxy'] = os.environ['NO_PROXY'] = 'localhost,127.0.0.1,::1'
 
 _RUN = time.strftime('%Y%m%d-%H%M%S') + f'-{os.getpid()}'
 QUICK = os.environ.get('SFX_QUICK') == '1'                # check_all.py --quick: no FFmpeg, no Godot

@@ -158,7 +158,7 @@ the row says so. A band that never falls 10 dB is held. A loop has no decay. The
 | `variant_level` | a sound's variants spread by more than 0.5 dB | after the level step they should sit at one loudness |
 | `variant_timing` | a struck sound's variants (those that land in their first 150 ms and reach their loudest within 50 ms after) land more than 20 ms apart | played one after another, steps and hits fall unevenly; line them up with each take's `offset` |
 | `loop_halves` | a loop's second half is more than 20 dB louder or quieter than its first, or one half holds next to nothing | a swell or a gap heard every time round, often a whole-loop layer with a fading envelope |
-| `buried_event` | an event of a loop (a layer of at most 3 s) stands less than 3 dB over the rest of the loop, over its loudest 50 ms in the octave around its own centre of energy | a crow under the wind will not be heard; each event's figure is `over_rest_db` in `resolved.json` |
+| `buried_event` | an event of a loop (a layer of at most 3 s, and shorter than half the loop) stands less than 3 dB over the rest of the loop, over its loudest 50 ms in the octave around its own centre of energy | a crow under the wind will not be heard; each event's figure is `over_rest_db` in `resolved.json` |
 | `loop_level` | a loop's integrated loudness is less than 3 dB under the loudest 200 ms of the set's loudest one-shot | the level step matches a loop by its integrated loudness and a one-shot by its loudest 200 ms, so an untrimmed bed reads as loud as the hits and sits on top of them. Give it a negative `trim_db`, or leave it if the loop is meant to lead (the loops of this skill's own test games sat 7 to 21 dB under) |
 | `short_recording` | a sample layer's recording ends at least 10 ms before the layer does, still sounding: its envelope there, times the recording's last 10 ms against its level over the part played, is within 20 dB of full (a recording that has died away by its end leaves no hole) | the layer falls silent there: a hole in a loop, a sound cut short (the offset, pitch and stretch all count) |
 | `stray_attack` | an instrument layer's own performance holds an attack no note explains: between two note starts, the one millisecond whose energy above 3 kHz stands at least 18 dB over the loudest of the 50 ms before it, within 12 dB of that interval's loudest and more than 250 ms after the note started, while the layer still plays it (its envelope at -20 dB or more there) | a tick left inside a sample rings on like a small hit, so the click test passes it and it reads as part of the sound. The flag states a fact about the sample, not about the mix: look at it and listen |
@@ -166,6 +166,22 @@ the row says so. A band that never falls 10 dB is held. A loop has no decay. The
 
 The 1 ms, -40 dB, twice the step, 3 dB, 6 dB, 0.001, 0.5 dB, -0.2, "more than half", 12 dB, 20 ms, 50 ms and 150 ms
 and the 3 dB of `buried_event` and `loop_level`, 20 dB of `loop_halves` and the thresholds of `stray_attack` are this skill's choices, set to catch faults rather than to grade sounds.
+
+## Notes
+
+A note (`check.json`, `notes`, printed after the flags) points at a choice worth a second look; no flag counts it.
+
+| Note | When |
+|---|---|
+| `recipe_defaults` | a sound has every parameter of its recipe at the default |
+| `voices_apart` | sounds whose names start with the same word (`wolf_attack`, `wolf_hurt`), ambience aside, play recordings of people or animals (by the recordings' labels; one titled after wings, hooves or a meal, or tagged after hooves, is no cry unless a label names one) by different authors, so most likely not of one animal or person; nothing is wrong where they are different characters |
+| `synthesized_cries` | a sound plays a `call`, and no recorded cry, in a voice in which nothing else of the project talks (no `babble`, `blips` or `voice` layer and no `bank`): an animal's, a person's or a monster's cries start from recordings. A render of some of the sounds (`--sound`) does not say it |
+| `voices_together` | in a sound of the `voice` category, layers playing different recordings of people or animals (by the recordings' labels) are heard at once for 0.08 s or longer, neither more than 15 dB under the other (moments 30 dB or more under the loudest of these voices do not count): a listener hears two characters, not one |
+| `silent_take` | the stretch of a recording a layer plays while its envelope is open stays 35 dB or more under that recording's loudest 10 ms (`samples --events` offers no take more than 30 dB under it): most likely an `offset` before the sound; the note says where the sound begins. A cut of plain silence is silent, stretched too, though a stretch's long frames reach what sounds close beside it |
+| `faded_take` | after its envelope, the loudest 10 ms of what a layer plays of a recording lie 10 dB or more (about half as loud) under the loudest before it, as when a decay meets a cry that is loudest late; the note says when that moment comes |
+| `recordings_under` | a sound of the `impact`, `foley` or `ambience` category, or a `voice` with a recorded cry, plays recordings beside synthesized layers, and the recordings together lie 3 LU or more under those, by the loudest 200 ms of each and by the whole of each: what the world makes stands on its recording. Nothing is wrong where the synthesis is meant to lead. Not said of a sound in which somebody talks or an instrument plays; `resolved.json` has the figure of every other (`recordings_over_lu`) |
+
+The last four read the layers before the chain, the first three of them in steps of 10 ms; the figures are this skill's choices.
 
 ## A voice
 

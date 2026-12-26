@@ -47,7 +47,7 @@ def _rain_light(p):
 
 
 register(Recipe(
-    name='ambience.rain_light', category='ambience', use='loop',
+    name='ambience.rain_light', category='ambience', stands_for='light rain', use='loop',
     summary='light rain on water and wet ground: single drops over a soft wash',
     params=(Param('rate', 1500.0, 200.0, 8000.0, '/s', vary='pct', amount=10.0, help='bubbles per second'),
             Param('drop_mm', 3.0, 1.0, 6.0, 'mm', vary='pct', amount=5.0, help='largest bubble radius'),
@@ -68,7 +68,7 @@ def _rain_heavy(p):
 
 
 register(Recipe(
-    name='ambience.rain_heavy', category='ambience', use='loop',
+    name='ambience.rain_heavy', category='ambience', stands_for='heavy rain', use='loop',
     summary='heavy rain: a dense, blended downpour with a low rumble',
     params=(Param('rate', 30000.0, 8000.0, 100000.0, '/s', vary='pct', amount=10.0, help='bubbles per second'),
             Param('drop_mm', 4.0, 1.5, 8.0, 'mm', vary='pct', amount=5.0, help='largest bubble radius'),
@@ -88,7 +88,7 @@ def _breeze(p):
 
 
 register(Recipe(
-    name='ambience.breeze', category='ambience', use='loop',
+    name='ambience.breeze', category='ambience', stands_for='breeze', use='loop',
     summary='a breeze: soft, wide air that rises and falls gently',
     params=(Param('band_hz', 250.0, 80.0, 1000.0, 'Hz', vary='cents', amount=100.0,
                   help='where the wake noise starts at the mean speed (smaller obstacles: higher)'),
@@ -107,7 +107,7 @@ def _wind_gusty(p):
 
 
 register(Recipe(
-    name='ambience.wind_gusty', category='ambience', use='loop',
+    name='ambience.wind_gusty', category='ambience', stands_for='wind gust', use='loop',
     summary='gusty wind: strong air in gusts, with a whistle that rises with each gust',
     params=(Param('band_hz', 120.0, 50.0, 600.0, 'Hz', vary='cents', amount=100.0,
                   help='where the wake noise starts at the mean speed (smaller obstacles: higher)'),

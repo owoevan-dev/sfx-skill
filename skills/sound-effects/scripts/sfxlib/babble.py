@@ -14,12 +14,15 @@ found on the text normalized to NFC (the same text typed two ways sounds the sam
 written, in code points and in UTF-16 units, so that a game indexes its own string.
 
 A unit's syllable is drawn from its dialect's syllables by SHA-256 of the dialect and the unit's text (casefolded), so a word always sounds the
-same in one dialect, and a doubled character repeats its syllable. The line's prosody - its pace, its pitch line, its pauses and its emotion -
-is this skill's choice, its directions from the sources named in references/voices.md."""
+same in one dialect, and a doubled character repeats its syllable. The line's pitch rises and falls by the rule in intonation.py, each phrase
+ending as its mark asks; its pace, its pauses and its emotion are this skill's choice, their directions from the sources named in
+references/voices.md."""
 import hashlib
+import re
 import unicodedata
+from itertools import accumulate
 
-from . import voice
+from . import intonation, voice
 
 # Unicode 15.1, PropList.txt, Sentence_Terminal (the version of Python's unicodedata here). Data of the Unicode Character Database,
 # Copyright (c) 1991-2026 Unicode, Inc., under the Unicode License v3 (LICENSES/Unicode-3.0.txt)
@@ -37,13 +40,32 @@ SENTENCE_TERMINALS = (
     (0x16B37, 0x16B38), (0x16B44, 0x16B44), (0x16E98, 0x16E98), (0x1BC9F, 0x1BC9F), (0x1DA88, 0x1DA88))
 ELLIPSES = {'\u2026', '\u2025', '\u22ef', '\ufe19', '\ufe30'}     # ..., .., the midline ellipsis, the vertical forms of the first two:
                                                                    # a sentence's end here too (this skill's choice)
-QUESTIONS = {'?', '？', '؟', '⁇', '⁈', '⁉', '‽', '﹖', '⸮', '՞', '፧', '܉'}
-EXCLAMATIONS = {'!', '！', '‼', '﹗', '⁈', '⁉', '‽', '՜', '߹'}
+DOTS = {'.', '\u3002', '\uff0e', '\uff61', '\u00b7', '\u30fb', '\uff65'}     # full stops and middle dots: two or more together are an ellipsis
+# What stands inside a word or a number, by Unicode's UAX #29 (WB6, WB7, WB7b, WB7c, WB11 to WB13b): the middle dot of Catalan, a hyphenation point and
+# Hebrew's gershayim between two letters (but no full stop, after which a space is often left out); between two digits a point, a comma and the
+# spaces that part a number's thousands
+WORD_MARKS = {'\u00b7', '\u2027', '\u05f4'}
+NUMBER_MARKS = {'.', ',', '\uff0e', '\uff0c', '\u066b', '\u066c', '\u00a0', '\u2007', '\u2009', '\u202f'}
+COMMAS, POINTS = {',', '\uff0c'}, {'.', '\uff0e', '\u066b'}
+FROM_TO = set('~\u223c\uff5e|\u2044\u2215\u2236')   # signs of mathematics by their Unicode category that lead from one number to another, as a hyphen, a slash or a colon does
+TIMES = set('*\u00b7')                      # multiplication signs that are none by theirs
+BEHIND = set('%\u2030\u2031\u066a\uff05\ufe6a\u2032\u2033\u2034')              # percent, minutes, seconds: signs that stand behind their number
+# How a number is written with commas in it, each digit as 0: parted in thousands (1,000), in India by twos before them (12,34,567), and before its decimals
+GROUPED = re.compile(r'(?<![0.])0{1,3}(?:,000)+(?!0)(?:\.0+)?')
+BY_TWOS, DECIMAL_COMMA = re.compile(r'0{1,2}(?:,00)+,000(?:\.0+)?'), re.compile(r'0{1,3}(?:[.\s\u066c]000)+,0+|0+,0+')
+NUMBER = re.compile(r'[0.,\u066b\u066c\xa0\u2007\u2009\u202f]+')     # what may be one number: its digits and its marks (NUMBER_MARKS)
+CLOSED_BY = {'\u201c': '\u201e\u201d', '\u2018': '\u201a', '\u00ab': '\u00bb', '\u2039': '\u203a'}     # a mark that opens a quotation: those it closes
+ARMENIAN_MARKS = {'\u055b', '\u055c', '\u055e'}     # emphasis, exclamation and question, which stand over a word's vowel
 SMALL_KANA = set('ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿｧｨｩｪｫｬｭｮｯ')
 LONG_MARKS = {'ー', 'ｰ'}                         # the long-vowel marks of katakana, full and half width
 JOINERS = {"'", '\u2019', '\u02bc', '-', '\u2010', '\u2011',    # inside a word they join, they do not pause: apostrophes, hyphens,
            '\u055b', '\u055c', '\u055e'}                          # and Armenian's emphasis, exclamation and question marks, which stand
-                                                                   # over a vowel inside the word (its phrase is not made a question)
+                                                                   # over a vowel inside the word (_ending reads them there)
+# Unicode 15.1, LineBreak.txt, class SA: the scripts whose words are written with no space between them (Thai and Lao, Myanmar, Khmer, Tai Le and
+# New Tai Lue, Tai Tham, Myanmar's extensions and Tai Viet, Ahom), as the blocks their letters stand in. Data of the Unicode Character Database,
+# Copyright (c) 1991-2026 Unicode, Inc., under the Unicode License v3 (LICENSES/Unicode-3.0.txt)
+UNSPACED = ((0x0E01, 0x0EDF), (0x1000, 0x109F), (0x1780, 0x17DD), (0x1950, 0x19DF), (0x1A20, 0x1AAD), (0xA9E0, 0xA9FE), (0xAA60, 0xAADF),
+            (0x11700, 0x11746))
 LETTERS_PER_UNIT = 2.5
 LONG_FACTOR = 0.8                  # a long mark adds this much of a syllable
 GAP, PAUSE, END = 0.3, 1.5, 3.0    # a space, a pause and a sentence's end, in syllables of the voice's rate (this skill's choice)
@@ -180,8 +202,9 @@ def kind(grapheme):
 
 def pieces(text, each=False):
     """The line as pieces in order: a unit {'unit': its NFC casefolded text, 'graphemes': [i...], 'long': marks}, a gap {'gap'}, a pause
-    {'pause': its strongest mark, 'end': bool}; each with the indices of the graphemes it covers ('graphemes') and of silent ones it carries
-    ('silent'). With `each` (blips), every letter is a unit of its own and a joiner inside a word a gap. Returns (graphemes, pieces)."""
+    {'pause': True, 'end': whether one of its marks ends a sentence}; each with the indices of the graphemes it covers ('graphemes') and of
+    silent ones it carries ('silent'). With `each` (blips), every letter is a unit of its own and a joiner inside a word a gap. Returns
+    (graphemes, pieces)."""
     gs = graphemes(text)
     kinds = [kind(g) for g in gs]
     out, word = [], []
@@ -231,19 +254,14 @@ def pieces(text, each=False):
                 out.append({'gap': True, 'graphemes': [i], 'silent': []})
         elif k in ('end', 'pause'):
             end = k == 'end'
-            mark = unicodedata.normalize('NFC', g)[:1]                     # its base character: an emoji's variation selector set aside
             if out and 'gap' in out[-1]:                                   # "word ." : the space before the mark joins its pause
                 gap = out.pop()
-                out.append({'pause': mark, 'end': end, 'graphemes': gap['graphemes'] + [i], 'silent': gap['silent']})
+                out.append({'pause': True, 'end': end, 'graphemes': gap['graphemes'] + [i], 'silent': gap['silent']})
             elif out and 'pause' in out[-1]:
-                prev = out[-1]
-                prev['graphemes'].append(i)
-                if end or not prev['end']:
-                    if end and not prev['end'] or _stronger(mark, prev['pause']):
-                        prev['pause'] = mark
-                    prev['end'] = prev['end'] or end
+                out[-1]['graphemes'].append(i)
+                out[-1]['end'] = out[-1]['end'] or end
             else:
-                out.append({'pause': mark, 'end': end, 'graphemes': [i], 'silent': []})
+                out.append({'pause': True, 'end': end, 'graphemes': [i], 'silent': []})
         else:                                                              # silent, or a long mark with nothing before it
             if out:
                 out[-1]['silent'].append(i)
@@ -253,10 +271,16 @@ def pieces(text, each=False):
     return gs, out
 
 
-def _stronger(mark, than):
-    """Of two sentence ends, a question or an exclamation marks the phrase more than a full stop does."""
-    rank = lambda m: 2 if m in QUESTIONS else 1 if m in EXCLAMATIONS else 0
-    return rank(mark) > rank(than)
+OPENING = ('INVERTED', 'INITIAL')            # in the names of marks that open a sentence, Spanish's and Adlam's: they say nothing of the one before
+
+
+def _asks(mark):
+    """Whether a mark asks: any script's question mark, as its Unicode name says, an interrobang, and Syriac's, whose name says how it looks."""
+    return _named(mark, 'QUESTION', 'INTERROBANG', 'SYRIAC SUBLINEAR COLON SKEWED RIGHT') and not _named(mark, *OPENING)
+
+
+def _exclaims(mark):
+    return _named(mark, 'EXCLAMATION', 'INTERROBANG') and not _named(mark, *OPENING)
 
 
 def sounding(text):
@@ -299,55 +323,230 @@ def _unit_draw(*parts):
     return int.from_bytes(digest[:8], 'big') / 2 ** 64
 
 
-def plan(text, settings, dialect_name, syllables, emotion='neutral', question='rise'):
+def _named(grapheme, *words):
+    """Whether the Unicode name of a grapheme's base character holds one of these words."""
+    return any(w in unicodedata.name(unicodedata.normalize('NFC', grapheme)[0], '') for w in words)
+
+
+def _category(grapheme):
+    """The Unicode category of a grapheme, by its first character."""
+    return unicodedata.category(grapheme[0])
+
+
+def _shuts(gs, i):
+    """Whether the mark at i closes a bracket or a quotation; a straight one does after a word or a mark, not after a space or what opens something."""
+    if gs[i] not in '"\'':
+        return _category(gs[i]) in ('Pe', 'Pf') or _closes(gs, i)
+    return i > 0 and (_shuts(gs, i - 1) if gs[i - 1] in '"\'' else not (gs[i - 1].isspace() or _category(gs[i - 1]) in ('Ps', 'Pi', 'Pd')))
+
+
+def _leads(gs, i):
+    """Whether the mark at i is the point a number starts with, as in ".5" or "$.50": no letter, digit, other point, sign that stands behind a number ("50%",
+    "20\u00b0") or mark that closes something stands before it."""
+    return i >= 0 and gs[i] in POINTS and [kind(g) for g in gs[i + 1:i + 2]] == ['digit'] and \
+        not (i and (kind(gs[i - 1]) in ('letter', 'digit', 'wide') or gs[i - 1] in DOTS or gs[i - 1] in BEHIND or _category(gs[i - 1]) == 'So' or _shuts(gs, i - 1)))
+
+
+def _listed(gs, i):
+    """Whether the comma at i, between two digits, parts the numbers of a list, a countdown's for one ("5,4,3,2,1", "30,20,10", "0.5,1.0,1.5"), and is not one
+    number's: what the digits around it write, with single marks between them, is no one number, and no number of it is parted in thousands there. Where both
+    kinds of comma stand, the full-width ones part the numbers; a full-width one parts no decimals. Another mark leads from one number to the next ("3,5-4,5"),
+    unless it stands inside what a list holds ("1-2,3-4", "12:30,13:45"), where neither the first nor the last number has a comma. A sign that reckons with
+    numbers ("2\u00d73,5\u00d74") stands between two, and in no list."""
+    if gs[i] not in COMMAS:
+        return False
+    digit = lambda k: 0 <= k < len(gs) and kind(gs[k]) == 'digit'
+    parts = lambda g, stop: g in stop or g in TIMES or _category(g) == 'Sm' and g not in FROM_TO or kind(g) in ('letter', 'wide')
+
+    def around(stop):
+        a, b = i, i
+        while digit(a - 1) or digit(a) and digit(a - 2) and not parts(gs[a - 1], stop):
+            a -= 1
+        while digit(b + 1) or digit(b) and digit(b + 2) and not parts(gs[b + 1], stop):
+            b += 1
+        return a, ''.join('0' if digit(k) else gs[k][0] for k in range(a, b + 1))        # one character for each
+    a, run = around(())
+    wide = '\uff0c' in run
+    if set(run) >= COMMAS:                               # 1,000 and 2,000 with a full-width one between them, which parts them
+        if gs[i] != ',':
+            return True
+        a, run = around(('\uff0c',))
+        wide = False
+    run = run.replace('\uff0c', ',')
+    numbers = list(NUMBER.finditer(run))
+    if ',' in numbers[0].group() + numbers[-1].group():
+        its = next(m for m in numbers if m.start() <= i - a < m.end())
+        a, run = a + its.start(), its.group()
+    if BY_TWOS.fullmatch(run) or not wide and DECIMAL_COMMA.fullmatch(run):
+        return False
+    return bool(re.search(r'(?<![0.])0000', run)) or not any(m.start() < i - a < m.end() for m in GROUPED.finditer(run))
+
+
+def _closes(gs, i):
+    """Whether the mark at i, which opens a quotation by its Unicode category, closes one here: the low marks of German and Czech are closed by it, as the
+    ones that point at the word are (Danish, German books), which open one where they stand before a word and not after it."""
+    for j in range(i - 1, -1, -1):
+        if gs[j] == gs[i]:
+            return False
+        if gs[j] in CLOSED_BY.get(gs[i], ''):
+            return _category(gs[j]) == 'Ps' or not gs[j + 1].isspace() and (not j or gs[j - 1].isspace() or _category(gs[j - 1]) in ('Ps', 'Pi', 'Pd'))
+    return False
+
+
+def _own_marks(gs, ps, k):
+    """What stands between the phrase before the pause ps[k], or before the line's end, and the next unit, as far as it is that phrase's: a space, or
+    an opening quotation mark or bracket, after a mark that says how the phrase ends starts what opens the next one ("I see. ...Thank you."), but
+    a space before a mark that asks or exclaims, or closes a quotation, parts nothing (French sets one there), unless the next word follows that mark at
+    once. The point a number starts with is the number's. And the indices of the characters it stands between."""
+    left = next((p['graphemes'][-1] for p in reversed(ps[:k]) if 'unit' in p), -1)
+    right = next((p['graphemes'][0] for p in ps[k:] if 'unit' in p), len(gs))
+    right -= right < len(gs) and _leads(gs, right - 1)
+    run = ''.join('\u201d' if _closes(gs, i) else gs[i] for i in range(left + 1, right))
+    run = re.sub(r'(?<=[.])\s(?=[.](?![.]))', '', run)                                 # the dots of an ellipsis may stand apart
+    said, cries = False, lambda c: _asks(c) or _exclaims(c)
+    ends = lambda c: cries(c) or unicodedata.category(c) in ('Pf', 'Pe')
+    for i, c in enumerate(run):
+        if said and (c.isspace() or unicodedata.category(c) in ('Ps', 'Pi')):
+            rest = run[i:].lstrip()
+            if not (any(map(ends, rest[:1])) and (right == len(gs) or not all(map(ends, rest)))):
+                return run[:i], left, right
+        said = said or cries(c) or _terminal(c) or c in DOTS or unicodedata.category(c) == 'Pd' or _named(c, 'COMMA', 'COLON')
+    return run, left, right
+
+
+def _ending(gs, ps, k, question):
+    """How the phrase before the pause ps[k], or before the line's end, ends (intonation.ENDINGS): by `question` at a question mark, from higher at
+    an exclamation, level where an ellipsis lets it trail off, down where a sentence ends or the line does; held up where more is said after the
+    pause, a number's decimals too, and at the line's end by a mark that leaves it unfinished, a comma, a colon, a semicolon or a dash of any
+    script. Greek asks with a semicolon (a line is Greek where two of its letters stand together: one alone is a symbol), Armenian with a mark in
+    the word that asks, which holds for the rest of its phrase where it stands at the word's end and is a pause by itself."""
+    marks, left, right = _own_marks(gs, ps, k)
+    alone = lambda p: set(''.join(gs[i] for i in p['graphemes'])) <= ARMENIAN_MARKS | {' '}
+    first = next((j + 1 for j in range(k - 1, -1, -1) if 'pause' in ps[j] and not alone(ps[j])), 0)
+    inside = {c for p in ps[first:k] for i in p['graphemes'] for c in gs[i] if c in ('\u055e', '\u055c')}
+    greek = lambda: any(_named(a, 'GREEK') and _named(b, 'GREEK') for a, b in zip(gs, gs[1:]))
+    if any(map(_asks, marks)) or '\u055e' in inside or '\u037e' in marks or ';' in marks and greek():
+        return question
+    if any(map(_exclaims, marks)) or inside:
+        return 'exclaim'
+    if marks in NUMBER_MARKS and right == left + 2 < len(gs) and kind(gs[left]) == kind(gs[right]) == 'digit':
+        return 'held'
+    for c, after in zip(marks, marks[1:] + ' '):                                      # the first that says it: a full stop, or an ellipsis
+        if c in ELLIPSES or c in DOTS and after in DOTS:
+            return 'level'
+        if _terminal(c):
+            return 'fall'
+    return 'held' if right < len(gs) or any(unicodedata.category(c) == 'Pd' or _named(c, 'COMMA', 'COLON') for c in marks) else 'fall'
+
+
+def _weights(gs, ps, at):
+    """How much each of a phrase's units ps[k], k in `at`, asks for an accent (intonation.accents): the first of a written word as much as the word
+    has units, its others nothing (a longer word is a rarer one, in every language counted: Bentz and Ferrer-i-Cancho 2016, and a rarer one says
+    more and is accented more often: Pan and McKeown 1999); a character that is a syllable or a word by itself 1, a hiragana, which writes
+    particles and endings, nothing."""
+    first = lambda k: gs[ps[k]['graphemes'][0]]
+    spelled = lambda k: 0 <= k < len(ps) and 'unit' in ps[k] and (kind(first(k)) in ('letter', 'digit') or _named(first(k), 'HANGUL'))
+    out = []
+    for k in at:
+        units = 0 if _named(first(k), 'HIRAGANA') else 1
+        if spelled(k):
+            units = 0 if spelled(k - 1) else next(n for n in range(1, len(ps) + 1) if not spelled(k + n))
+        out.append(units)
+    return out
+
+
+def places(line, word):
+    """Where a word of a line (what pieces() made of its text) stands, as it is written there: for each place, the units that say it. A run of
+    several words is one place. A part of a longer word, or of a number, is refused by its name, but in writing that sets no space between words
+    (wide characters, half-width katakana and the scripts of UNSPACED), where any run of characters may be one."""
+    gs, ps = line
+    written, wanted = ([unicodedata.normalize('NFC', g) for g in run] for run in (gs, graphemes(word.strip())))
+    found = [i for i in range(len(gs) - len(wanted) + 1) if wanted and written[i:i + len(wanted)] == wanted]
+    if not found:
+        raise BabbleError(f'{word!r} is not in the text: write it as it stands there, capitals and accents too')
+    kinds = [kind(g) for g in gs]
+    spelled = {i for i, k in enumerate(kinds) if k in ('letter', 'digit')}
+
+    def joins(i):
+        """Whether the mark at i writes one word, or one number, with what stands on both its sides (Hebrew's geresh: before it; the point a number
+        starts with: after it)."""
+        a, b = kinds[i - 1:i], kinds[i + 1:i + 2]
+        if written[i] == '\u05f3':
+            return a == ['letter']
+        if _leads(gs, i):
+            return True
+        if not (a and b and {*a, *b} <= {'letter', 'digit'}):
+            return False
+        if kinds[i] == 'joiner' or _named(gs[i], 'HYPHEN', 'MAQAF', 'LOW LINE'):                    # room A-1 is a word too, and 3-4 two numbers
+            return not (a == b == ['digit'] and _named(gs[i], 'HYPHEN'))
+        if written[i] == '"':
+            return _named(gs[i - 1], 'HEBREW') and _named(gs[i + 1], 'HEBREW')
+        return written[i] in NUMBER_MARKS and a == b == ['digit'] and not _listed(gs, i) or written[i] in WORD_MARKS and a == b == ['letter']           # $3.14 has no 14
+    spelled |= {i for i in range(len(gs)) if joins(i)}
+    unspaced = lambda i: kinds[i] != 'digit' and any(lo <= ord(written[i][0]) <= hi for lo, hi in UNSPACED) or _named(written[i], 'KATAKANA')
+    inside = lambda i: {i - 1, i} <= spelled and (not (unspaced(i - 1) or unspaced(i)) or _named(written[i], 'VOICED SOUND MARK'))        # one word
+    whole = [i for i in found if not inside(i) and not inside(i + len(wanted))]
+    if not whole:
+        a, b = found[0], found[0] + len(wanted)
+        while inside(a):
+            a -= 1
+        while inside(b):
+            b += 1
+        raise BabbleError(f"{word!r} stands in the text only as a part of {''.join(gs[a:b])!r}: give the whole word")
+    out = []
+    for i in whole:
+        share = {k: sum(i <= g < i + len(wanted) for g in p['graphemes']) / len(p['graphemes']) for k, p in enumerate(ps) if 'unit' in p}
+        most = max(share.values(), default=0.0)
+        if most:                                           # a unit is of the place it lies in by half, or, where none does, by the most
+            out.append([k for k, part in share.items() if part >= min(most, 0.5)])
+    if not out:
+        raise BabbleError(f'{word!r} says nothing: it holds no letter, character or digit to speak')
+    return out
+
+
+def planned(src):
+    """plan() of a babble layer's source as the project resolved it: the one plan its length, its sound and its table come from."""
+    return plan(src['text'], src['settings'], src['dialect']['name'], src['dialect']['syllables'], src.get('emotion', 'neutral'),
+                src.get('question', 'rise'), src.get('stress', ()))
+
+
+def plan(text, settings, dialect_name, syllables, emotion='neutral', question='rise', stress=()):
     """(items for voice.lay_out, the pieces they come from, the voice as the emotion moves it): each unit's syllable, its length (a little
-    longer or shorter by a draw from its text and place, longer for a long mark and before a phrase's end) and its note, a pitch line falling
-    slowly over each phrase, stepping within the range, falling at a statement's end and rising at a question's (by `question`), an exclamation
-    higher and wider; pauses by their kind, longer or shorter by the emotion."""
+    longer or shorter by a draw from its text and place, longer for a long mark and before a phrase's end), its note and the one it moves to
+    (intonation.phrase: accents within the voice's range, the ending the phrase's mark asks for, a question's by `question`); pauses by their
+    kind, longer or shorter by the emotion. Each word of `stress` is said higher and longer wherever it stands (places)."""
     gs, ps = pieces(text)
     if not any('unit' in p for p in ps):
         raise BabbleError('the line says nothing: it holds no letter, character or digit to speak (only punctuation, spaces or symbols)')
     v = with_emotion(settings, emotion)
     e = EMOTIONS[emotion]
-    spread = float(v['range'])
-    items, phrase = [], []
-
-    def close(mark, end):
-        if not phrase:
-            return
-        shape = 'question' if mark in QUESTIONS and end else 'exclaim' if mark in EXCLAMATIONS and end else 'statement'
-        wide = 1.3 if shape == 'exclaim' else 1.0
-        lift = 0.2 * spread if shape == 'exclaim' else 0.0
-        n = len(phrase)
-        for j, item in enumerate(phrase):
-            fall = spread * 0.3 * (1 - 2 * j / max(n - 1, 1))
-            step = spread * 0.4 * wide * (_unit_draw('note', dialect_name, item['_unit'], j) - 0.5)
-            item['note'] = fall + step + lift
-        last = phrase[-1]
-        if shape == 'question' and question != 'level':
-            last['note'] += (0.6 if question == 'rise' else -0.45) * spread
-            if question == 'rise' and n > 1:              # in a short phrase the declination is as wide as the rise
-                last['note'] = max(last['note'], phrase[-2]['note'] + 0.25 * spread)
-        elif shape != 'question':
-            last['note'] -= 0.45 * spread
-        last['length'] *= voice.FINAL_LENGTHENING
-        phrase.clear()
-
+    spots = [place for word in stress for place in places((gs, ps), word)]
+    items, phrases, endings = [], [[]], []               # each phrase the places of its syllables in items
     for k, p in enumerate(ps):
         spoken = any('syllable' in i for i in items)       # before the first unit, a mark or a space takes no time: the voice starts at once
         if 'unit' in p:
             length = (1.0 + 0.16 * (_unit_draw('length', dialect_name, p['unit'], k) - 0.5)) * (1 + LONG_FACTOR * p['long'])
-            item = {'syllable': syllable_of(p['unit'], dialect_name, syllables), 'length': length, 'note': 0.0, '_unit': p['unit'], '_piece': k}
-            items.append(item)
-            phrase.append(item)
+            if any(k in place for place in spots):
+                length *= intonation.LONGER
+            phrases[-1].append(len(items))
+            items.append({'syllable': syllable_of(p['unit'], dialect_name, syllables), 'length': length, '_piece': k})
         elif 'pause' in p:
-            close(p['pause'], p['end'])
+            phrases.append([])
+            endings.append(_ending(gs, ps, k, question))
             items.append({'pause': ',' if not p['end'] else '.', 'length': (END if p['end'] else PAUSE) * e['pause'] if spoken else 0.0, '_piece': k})
         elif p.get('graphemes'):
             items.append({'pause': ' ', 'length': GAP if spoken else 0.0, '_piece': k})
-    close('.', True)
-    for item in items:
-        item.pop('_unit', None)
+    endings.append(_ending(gs, ps, len(ps), question))
+    said = [(phrase, ending) for phrase, ending in zip(phrases, endings) if phrase]                     # a mark that opens a line ends none
+    for phrase, _ in said:
+        items[phrase[-1]]['length'] *= voice.FINAL_LENGTHENING
+    times = [0.0, *accumulate(item['length'] / v['rate'] for item in items)]
+    for n, (phrase, ending) in enumerate(said):
+        at = [items[i]['_piece'] for i in phrase]
+        draw = lambda what, j: _unit_draw(what, dialect_name, n, j, ps[at[j]]['unit'])
+        peaks = {min(at.index(k) for k in place if k in at) for place in spots if set(place) & set(at)}       # its first syllable in the phrase
+        for i, moves in zip(phrase, intonation.phrase(_weights(gs, ps, at), [times[i] for i in phrase], ending, v['range'], draw, peaks)):
+            items[i].update(moves)
     return items, (gs, ps), v
 
 

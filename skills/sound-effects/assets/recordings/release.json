@@ -1,0 +1,51 @@
+{
+ "schema": "sound-effects-recordings/1",
+ "about": "The recordings of this project's release, as a list: selected from FSD50K, by Eduardo Fonseca, Xavier Favory, Jordi Pons, Frederic Font and Xavier Serra (Music Technology Group, Universitat Pompeu Fabra), https://doi.org/10.5281/zenodo.4060432, whose labels and metadata are licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), without warranties. What was changed: the metadata of the recordings selected was reorganised, this project's measurements and each recording's place in the release's files were added, and an author whose Freesound name is an email address is credited through the recording's page. The recordings themselves are CC0 1.0.",
+ "url": "https://github.com/owoevan-dev/sfx-skill/releases/download/v0.1.3",
+ "index_sha256": "3911bb1cd0c39305afc721ab028dea018d0cd18fa3edd7da33ebbe6f010c3b6e",
+ "recordings": 6718,
+ "packs": {
+  "fsd50k-eval": {
+   "title": "FSD50K evaluation set, CC0 recordings",
+   "author": "Freesound authors (each file names its own); compiled by Fonseca et al. (FSD50K, CC BY 4.0)",
+   "licence": "CC0-1.0",
+   "page": "https://zenodo.org/records/4060432",
+   "status": "release pack",
+   "files": 1670,
+   "passing": 1668
+  },
+  "fsd50k-dev": {
+   "title": "FSD50K development set, CC0 recordings",
+   "author": "Freesound authors (each file names its own); compiled by Fonseca et al. (FSD50K, CC BY 4.0)",
+   "licence": "CC0-1.0",
+   "page": "https://zenodo.org/records/4060432",
+   "status": "release pack",
+   "files": 5048,
+   "passing": 5048
+  }
+ },
+ "parts": [
+  {
+   "name": "fsd50k-cc0-01.zip",
+   "bytes": 1276887894
+  },
+  {
+   "name": "fsd50k-cc0-02.zip",
+   "bytes": 1268647587
+  },
+  {
+   "name": "fsd50k-cc0-03.zip",
+   "bytes": 322677709
+  }
+ ],
+ "tables": [
+  "fsd50k-eval-1.csv",
+  "fsd50k-eval-2.csv",
+  "fsd50k-dev-1.csv",
+  "fsd50k-dev-2.csv",
+  "fsd50k-dev-3.csv",
+  "fsd50k-dev-4.csv",
+  "fsd50k-dev-5.csv",
+  "fsd50k-dev-6.csv"
+ ]
+}

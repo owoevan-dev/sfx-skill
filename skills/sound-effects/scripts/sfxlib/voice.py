@@ -21,10 +21,11 @@ fifth formant at a uniform tube's 4500 Hz; consonant loci and bandwidths are Kla
 Patterson (2005) made their voices of other sizes. Durations, pitch movement and the levels of the kinds are this skill's choices."""
 import hashlib
 import math
+from itertools import accumulate
 
 import numpy as np
 
-from . import dsp
+from . import dsp, intonation
 
 RATE = 48000
 CONTROL = 48                       # samples between the targets that are laid out and smoothed (1 ms)
@@ -36,8 +37,8 @@ KINDS = ('human', 'critter', 'robot', 'whisper')
 # The skill's choices, for stylized game characters rather than people: quicker than reading aloud, a lively pitch line, a light default
 # person; a critter smaller and quicker, a robot level, a whisper all breath (references/voices.md says why)
 DEFAULTS = {
-    'human': {'size': 0.8, 'range': 7.0, 'rate': 9.0, 'breath': 0.05, 'rough': 0.0},
-    'critter': {'size': 0.5, 'range': 8.0, 'rate': 10.0, 'breath': 0.1, 'rough': 0.0},
+    'human': {'size': 0.8, 'range': 12.0, 'rate': 9.0, 'breath': 0.05, 'rough': 0.0},
+    'critter': {'size': 0.5, 'range': 14.0, 'rate': 10.0, 'breath': 0.1, 'rough': 0.0},
     'robot': {'size': 1.0, 'range': 0.0, 'rate': 8.0, 'breath': 0.0, 'rough': 0.0},
     'whisper': {'size': 1.0, 'range': 3.0, 'rate': 7.0, 'breath': 1.0, 'rough': 0.0},
 }
@@ -128,33 +129,49 @@ def _unit(*parts):
 
 
 def schedule(syllables, voice, notes=None, time=1.0):
-    """The line laid out in seconds: [{'syllable', 'consonant', 'vowel', 'start', 'onset', 'end', 'note'}] and pauses {'pause', 'start', 'end'},
-    and the line's length. Each syllable lasts 1/rate, a little longer or shorter by a draw from its own text and place (so a line always sounds
-    the same), longer before a phrase's end; its consonant takes a share by its class (this skill's choice). `notes` are semitones from the
-    voice's pitch, one for each syllable (pauses take none); without them the line falls slowly, moves within the voice's range and falls at
-    each phrase's end (this skill's choice; babble writes its own)."""
-    spoken = [s for s in syllables if s not in PAUSES]
-    if notes is not None and len(notes) != len(spoken):
-        raise VoiceError(f'{len(notes)} notes for {len(spoken)} syllables: give one a syllable')
-    if notes is None:
-        notes = _melody(syllables, voice)
-    items, k = [], 0
+    """A line of syllables and pauses laid out in seconds: [{'syllable', 'consonant', 'vowel', 'start', 'onset', 'end', 'note'}] and pauses
+    {'pause', 'start', 'end'}, and the line's length (spoken's items through lay_out)."""
+    return lay_out(spoken(syllables, voice, notes), voice, time)
+
+
+def spoken(syllables, voice, notes=None):
+    """A line of syllables and pauses as items for lay_out. Each syllable lasts 1/rate, a little longer or shorter by a draw from its own text
+    and place (so a line always sounds the same), longer before a phrase's end; its consonant takes a share by its class (this skill's choice).
+    `notes` are semitones from the voice's pitch, one for each syllable (pauses take none), each held over its syllable; without them the line
+    rises and falls by the rule babble's lines have (intonation.phrase), a comma holding it up and a full stop or the line's end letting it down."""
+    said = sum(s not in PAUSES for s in syllables)
+    if notes is not None and len(notes) != said:
+        raise VoiceError(f'{len(notes)} notes for {said} syllables: give one a syllable')
+    items, phrases = [], [[]]                        # each phrase the indices of its syllables
     for i, s in enumerate(syllables):
         if s in PAUSES:
             items.append({'pause': s, 'length': PAUSES[s]})
+            phrases.append([])
             continue
         length = 1.0 + 0.16 * (_unit('length', i, s, *syllables) - 0.5)
         if i + 1 == len(syllables) or syllables[i + 1] in PAUSES:
             length *= FINAL_LENGTHENING
-        items.append({'syllable': s, 'length': length, 'note': float(notes[k])})
-        k += 1
-    return lay_out(items, voice, time)
+        items.append({'syllable': s, 'length': length})
+        phrases[-1].append(i)
+    if notes is not None:
+        for i, note in zip(sum(phrases, []), notes):
+            items[i]['note'] = float(note)
+        return items
+    times = [0.0, *accumulate(item['length'] / float(voice['rate']) for item in items)]
+    for at, end in zip(phrases, [s for s in syllables if s in PAUSES] + ['.']):
+        if at:
+            weights = [1] + [0] * (len(at) - 1)
+            draw = lambda what, j: _unit(what, at[j], syllables[at[j]])
+            for i, moves in zip(at, intonation.phrase(weights, [times[i] for i in at], 'held' if end == ',' else 'fall', float(voice['range']), draw)):
+                items[i].update(moves)
+    return items
 
 
 def lay_out(items, voice, time=1.0):
-    """Items laid out in seconds: a syllable {'syllable', 'length' (in syllables of the voice's rate), 'note', and maybe 'level', 0 to 1, the
-    height of its voicing and its consonant's, 1 unless given} or a pause {'pause', 'length'}; each syllable's consonant takes a share of it by
-    its class (this skill's choice). Returns the events and the line's length."""
+    """Items laid out in seconds: a syllable {'syllable', 'length' (in syllables of the voice's rate), 'note', and maybe 'to' and 'peak', in a line
+    that glides as speech does (_glides), and 'level', 0 to 1, the height of its voicing and its consonant's, 1 unless given} or a pause
+    {'pause', 'length'}; each syllable's consonant takes a share of it by its class (this skill's choice). Returns the events and the line's
+    length."""
     rate = float(voice['rate'])
     events, t = [], 0.0
     for item in items:
@@ -166,8 +183,9 @@ def lay_out(items, voice, time=1.0):
             share = 0.0 if not consonant else 0.42 if consonant in FRICATIVES else 0.38 if consonant in STOPS else 0.3
             events.append({'syllable': item['syllable'], 'consonant': consonant, 'vowel': vowel, 'start': t, 'onset': t + share * length,
                            'end': t + length, 'note': float(item['note'])})
-            if 'level' in item:
-                events[-1]['level'] = float(item['level'])
+            for key in ('to', 'peak', 'level'):
+                if key in item:
+                    events[-1][key] = float(item[key])
         t += length
     return events, t
 
@@ -175,20 +193,6 @@ def lay_out(items, voice, time=1.0):
 def sounds_from(event):
     """When a syllable laid out starts to sound: with its vowel after a voiceless consonant, which has no sound of its own, else at its start."""
     return event['onset'] if event.get('consonant') in VOICELESS else event['start']
-
-
-def _melody(syllables, voice):
-    """Semitones for each syllable: a slow fall over the line, a step within the range drawn from the syllable's text and place, and a fall on
-    the last syllable before a phrase's end (this skill's choice)."""
-    spread = float(voice['range'])
-    spoken = [i for i, s in enumerate(syllables) if s not in PAUSES]
-    out = []
-    for j, i in enumerate(spoken):
-        fall = spread * 0.25 * (1 - 2 * j / max(len(spoken) - 1, 1))
-        step = spread * 0.5 * (_unit('note', i, syllables[i], *syllables) - 0.5)
-        final = -spread * 0.35 if i + 1 == len(syllables) or syllables[i + 1] in PAUSES else 0.0
-        out.append(fall + step + final)
-    return out
 
 
 RELEASE_S = 0.08                   # the voice rings out after the last syllable
@@ -461,15 +465,15 @@ ASPIRATION_GAIN = 0.05             # the breath's noise against the voicing (thi
 
 
 def render(source, voice, seed, n=None):
-    """A voice layer's samples (mono, peak 1), `source` holding 'syllables' and maybe 'notes', or the 'items' lay_out takes, and maybe 'cents'
-    (from a variant) and 'time'."""
+    """A voice layer's samples (mono, peak 1), `source` holding 'syllables' and maybe 'notes', or the 'items' lay_out takes and maybe the
+    'contour' their pitch follows in place of their notes, and maybe 'cents' (from a variant) and 'time'."""
     time = float(source.get('time', 1.0))
     if 'items' in source:
         events, end = lay_out(source['items'], voice, time)
     else:
         events, end = schedule(source['syllables'], voice, source.get('notes'), time)
-    out = _synthesize(events, end, voice, seed, float(source.get('cents', 0.0)), time)       # the whole line, cut or padded to n at the end,
-    if not len(out):                                                                         # never levelled again
+    out = _synthesize(events, end, voice, seed, float(source.get('cents', 0.0)), time, source.get('contour'))     # the whole line, cut or
+    if not len(out):                                                                         # padded to n at the end, never levelled again
         return np.zeros(0 if n is None else int(n))
     peak = float(np.max(np.abs(out)))
     out = out / peak if peak > 0 else out
@@ -479,7 +483,7 @@ def render(source, voice, seed, n=None):
     return out
 
 
-def _excitation(events, end, voice, seed, cents=0.0, time=1.0):
+def _excitation(events, end, voice, seed, cents=0.0, time=1.0, contour=None):
     """(what goes into the tract, the tracks F, B and fnz, blocks, total samples) of a laid-out line, or None for an empty one: the glottal
     pulses and the breath, steady (0.5.2). The tract is causal and starts at rest, so the line is exactly silent before this first sounds."""
     total = int(round((end + RELEASE_S * time) * RATE))
@@ -490,16 +494,16 @@ def _excitation(events, end, voice, seed, cents=0.0, time=1.0):
     F, B, av, ah, fnz = _tracks(events, voice, blocks + 2)
     rng = np.random.default_rng(seed)
     pitch = float(voice['pitch']) * 2 ** (float(cents) / 1200)
-    f0 = _per_sample(pitch * 2 ** (_notes(events, end, blocks + 2, voice) / 12), padded)
+    f0 = _per_sample(pitch * 2 ** (_notes(events, end, blocks + 2, voice, contour) / 12), padded)
     flow, _ = _pulses(f0, voice, rng)
     noise = rng.standard_normal(padded)
     x = flow * _per_sample(av, padded) + _integrate(noise * _per_sample(ah, padded)) * ASPIRATION_GAIN
     return x, F, B, fnz, blocks, total
 
 
-def _synthesize(events, end, voice, seed, cents=0.0, time=1.0):
+def _synthesize(events, end, voice, seed, cents=0.0, time=1.0, contour=None):
     """A laid-out line through the source and the tract, before it is normalised."""
-    made = _excitation(events, end, voice, seed, cents, time)
+    made = _excitation(events, end, voice, seed, cents, time, contour)
     if made is None:
         return np.zeros(0)
     x, F, B, fnz, blocks, total = made
@@ -519,21 +523,124 @@ def _synthesize(events, end, voice, seed, cents=0.0, time=1.0):
     return out
 
 
-def _notes(events, end, n_control, voice):
-    """Semitones a millisecond apart: each syllable's note, a pause holding the note before it, the line starting on its first; glided, except a
-    robot's, which steps."""
-    notes = np.zeros(n_control)
-    spoken = [e for e in events if 'note' in e]
-    if not spoken:
-        return notes
-    cur = spoken[0]['note']
-    notes[:int(round(spoken[0]['start'] * 1000))] = cur
-    for e in events:
-        a, b = int(round(e['start'] * 1000)), int(round(e['end'] * 1000))
-        cur = e.get('note', cur)
-        notes[a:b] = cur
-    notes[int(round(end * 1000)):] = cur
-    return notes if voice['kind'] == 'robot' else _smooth(notes, 40)
+def _notes(events, end, n_control, voice, contour=None):
+    """Semitones a millisecond apart. Notes written for a line (a voice layer's, a call's, a bank's syllable): each held over its syllable, a pause
+    holding the one before it, the line starting on its first; glided over 40 ms. A line whose syllables say where they move `to` glides as a
+    voice does (_glides). A `contour` is the line's whole pitch instead: its numbers spread evenly from the first syllable's start to the last
+    one's end, by straight lines, their corners rounded by the same 40 ms. A robot steps, each syllable on the note it moves to, a stressed one
+    (`peak` 2) on its highest, or on the contour's where the syllable is half-way."""
+    said = [e for e in events if 'note' in e]
+    if not said:
+        return np.zeros(n_control)
+    robot = voice['kind'] == 'robot'
+    at = lambda e: max(e['note'], e['to']) if e.get('peak') == 2 else e.get('to', e['note'])
+    if contour is not None:
+        written = lambda t: np.interp(t, np.linspace(said[0]['start'], said[-1]['end'], len(contour)), contour)
+        if not robot:
+            return _smooth(written(np.arange(n_control) / 1000.0), 40)
+        at = lambda e: float(written((e['start'] + e['end']) / 2))
+    elif 'to' in said[0] and not robot:
+        return _glides(events, n_control)
+    notes = np.full(n_control, at(said[0]))
+    for e in said:                                # held until the next one starts
+        notes[int(round(e['start'] * 1000)):] = at(e)
+    return notes if robot else _smooth(notes, 40)
+
+
+def _turning(events):
+    """A line's events, the syllables from a stressed word to the end of its question no lower than the voice can come down to and go up from in
+    the time between them (intonation.valley): in a quick voice it turns round sooner, or goes straight up from the word. `rise_s`: how long
+    the last syllable's rise takes. From an accent it goes straight up where there is not even time for that. Before an end that stays level it
+    comes down from an accent no further than it can by that syllable's vowel."""
+    out = [dict(e) for e in events]
+    since, raised = [], []                        # the phrase's last stressed syllable, and its last accented one, stressed or not, and what follows each
+    for e, after in zip(out, [*out[1:], {'pause': '.'}]):
+        if 'note' not in e:
+            since, raised = (since, raised) if e['pause'] == ' ' else ([], [])
+        elif since and e['to'] > since[0]['to']:  # a question's end, stressed or not: no other stands over the stressed word
+            top, seconds = since[0]['to'], e['end'] - since[0]['onset']
+            low = intonation.valley(top, e['to'], seconds)
+            for s in [*since[1:], e]:
+                s['note'] = max(s['note'], low)
+                s['to'] = max(s['to'], low)
+            least = intonation.least_time(e['to'] - e['note'])
+            left = seconds - (intonation.least_time(e['note'] - top) if e['note'] < top else 0.0)
+            e['rise_s'] = max(least, min(e['end'] - e['onset'], left))
+        else:
+            since = [e] if e.get('peak') == 2 else since and [*since, e]
+            if raised and e['to'] > max(raised[0]['to'], e['note']):             # and from an accent no other: the rise is heard in the last vowel, not over before it
+                low = intonation.valley(raised[0]['to'], e['to'], e['end'] - raised[0]['onset'])
+                for s in [*raised[1:], e]:
+                    s['note'], s['to'] = max(s['note'], low), max(s['to'], low)
+            raised = [e] if e.get('peak') else raised and [*raised, e]
+            if raised[1:] and e['to'] == e['note'] and after.get('pause', ' ') != ' ':
+                low = intonation.lowest(raised[0]['to'], e['onset'] - raised[0]['onset'])
+                for s in raised[1:]:
+                    s['note'] = s['to'] = max(s['note'], low)
+    return out
+
+
+def _glides(events, n_control):
+    """Semitones a millisecond apart of a line whose syllables each stand at a `note` and move `to` another by their end, every move a half cosine
+    no quicker than a voice makes one of its size (intonation.least_time). From one syllable to the next it is half-way where the next vowel
+    starts, and at a slow pace takes the way from the one's middle to the other's; across a pause it is over while the voice is silent; a
+    syllable's own ends with it. An accented syllable (`peak`) is reached in its own vowel, where what follows stands no higher: its fall waits for
+    that vowel, and the rise to it starts as early as it needs. A last syllable that stays level in a phrase with an accent is reached by its vowel. From a
+    stressed one to a last syllable that rises, the fall is over when the rise starts, as far as its own vowel lets it, and before a question's
+    end it goes no lower than there is time for (_turning). Moves that overlap add up, but go past none of their phrase's targets."""
+    events = _turning(events)
+    moves = []                                    # [semitones, its middle, its length], in seconds
+    before = into = None                          # the syllable before, and the move into the one at hand
+    since = []                                    # the phrase's moves from its last accent on, each with where the vowel it leaves starts and the move into that
+    paused = False
+    phrases = [[]]
+    own = lambda e: e.get('rise_s') or max(intonation.least_time(e['to'] - e['note']), e['end'] - e['onset'])           # how long a syllable's own move takes
+
+    def leaves(e, into, out):
+        if e.get('peak') and out[0] <= 0:
+            out[1] = max(out[1], e['onset'] + out[2] / 2)
+            if into and into[0] > 0:
+                into[1] = min(into[1], out[1] - (into[2] + out[2]) / 2)
+        moves.append(out)
+        return out
+
+    for e in [*events, {'pause': '.'}]:
+        if 'note' not in e:
+            if e['pause'] != ' ':                                     # a space between two words is no pause
+                paused = True
+                if before and before['to'] == before['note'] and any(s.get('peak') for s in phrases[-1]):
+                    for move, left, rise in since:
+                        move[2] = max(intonation.least_time(move[0]), min(move[2], before['onset'] - left))
+                        move[1] = min(move[1], before['onset'] - move[2] / 2)
+                        if rise and rise[0] > 0 > move[0]:
+                            rise[1] = min(rise[1], move[1] - (rise[2] + move[2]) / 2)
+                since = []
+                phrases.append([])
+            continue
+        if before is not None:
+            step = e['note'] - before['to']
+            if paused:
+                moves.append([step, (before['end'] + e['start']) / 2, max(e['start'] - before['end'], 1e-3)])
+                into = None
+            else:
+                length = max(intonation.least_time(step), (e['end'] - before['start']) / 2)
+                dips = before.get('peak') == 2 and e['to'] > e['note']
+                rise = into
+                into = leaves(before, into, [step, min(e['onset'], e['end'] - own(e) - length / 2) if dips else e['onset'], length])
+                since = [*([] if before.get('peak') else since), (into, before['onset'], rise if before.get('peak') else None)]
+        if e['to'] != e['note']:
+            leaves(e, into, [e['to'] - e['note'], e['end'] - own(e) / 2, own(e)])
+        phrases[-1].append(e)
+        before, paused = e, False
+    t = np.arange(n_control) / 1000.0
+    path = np.zeros(n_control)
+    for step, middle, length in moves:
+        path += step * (0.5 + 0.5 * np.sin(np.pi * np.clip((t - middle) / length, -0.5, 0.5)))
+    path += next(e['note'] for e in events if 'note' in e)
+    for said in filter(None, phrases):
+        at, targets = slice(int(said[0]['start'] * 1000), int(np.ceil(said[-1]['end'] * 1000))), [e[key] for e in said for key in ('note', 'to')]
+        path[at] = np.clip(path[at], min(targets), max(targets))
+    return path
 
 
 LEAK = 0.995

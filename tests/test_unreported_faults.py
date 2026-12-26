@@ -1,6 +1,8 @@
 """Faults that reach the delivered sound and that someone working without ears learns only from the check: a layer that
 runs out of its recording, a noise stretch read from the wrong recording, variants that land at different times, what
 holds a set's level down; and the settings that followed a sound's category when its length mattered more."""
+import contextlib
+import io
 import json
 import math
 import subprocess
@@ -556,6 +558,16 @@ class AnEventUnderTheBed(unittest.TestCase):
         _, resolved = rendered(helpers.scratch('unreported_long_take'), [s])
         self.assertNotIn('over_rest_db', resolved['sounds'][0]['variants'][0]['layers'][1])
 
+    def test_the_two_takes_of_a_short_loop_are_its_bed(self):
+        """Half the loop and a crossfade each, as sfxkit.looped cuts them: raising the softer one, as the flag asks of an event, would make the loop swell."""
+        s = self.sound(-40.0)
+        take = lambda start, gain: {'source': {'type': 'noise', 'color': 'pink'}, 'start': start, 'length': 2.5, 'gain_db': gain, 'env': [[0, 0], [0.5, 1], [2.0, 1], [2.5, 0]]}
+        s['layers'][:1] = [take(0.0, 0.0), take(2.0, -4.0)]
+        report, resolved = rendered(helpers.scratch('unreported_two_takes'), [s])
+        rows = resolved['sounds'][0]['variants'][0]['layers']
+        self.assertEqual(['over_rest_db' in row for row in rows], [False, False, True])
+        self.assertRegex(kinds(report, 'buried_event')[0]['message'], '^1 of its events .*layer 3 ')
+
 
 class WhatARenderLeavesBehind(unittest.TestCase):
     def test_a_godot_project_skips_a_render_folder(self):
@@ -604,14 +616,40 @@ class WhatARenderLeavesBehind(unittest.TestCase):
         knock = {'id': 'knock', 'category': 'impact', 'layers': [rec('knock')]}
         recording = library / 'pack' / 'knock.wav'
         recording.rename(folder / 'aside.wav')
-        with self.assertRaisesRegex(render.RenderError, 'pack/knock.wav is missing or has changed'):
+        with self.assertRaisesRegex(render.RenderError, r'knock\.wav is missing: fetch or import pack/knock again'):
             render.render(checked([self.BEEP, knock]), folder / 'r', samples=library, page=False)
         self.assertFalse((folder / 'r').exists())
         (folder / 'aside.wav').rename(recording)
         recording.write_bytes(recording.read_bytes()[:-2] + b'\x01\x01')
-        with self.assertRaisesRegex(render.RenderError, 'pack/knock.wav is missing or has changed'):
+        with self.assertRaisesRegex(render.RenderError, r'knock\.wav has changed since it was imported: move it away, then fetch or import pack/knock again'):
             render.render(checked([self.BEEP, knock]), folder / 'r', samples=library, page=False)
         self.assertFalse((folder / 'r').exists())
+
+    def test_a_recording_moved_or_changed_after_its_import_is_not_looked_at_either(self):
+        """The looking commands refuse what a render refuses, in its words: a map or the strikes of another file would mislead, and a cut one must not crash."""
+        import sfx
+
+        def in_process(*args):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                return sfx.main([str(a) for a in args]), out.getvalue()
+        folder = helpers.scratch('unreported_failed_claim_looked_at')
+        library = pack(folder, knock=noise_recording(0.5))
+        recording = library / 'pack' / 'knock.wav'
+        whole = recording.read_bytes()
+        asked = (('--events', 'pack/knock'), ('--map', 'pack/knock'), ('--spectrogram', 'pack/knock', '--output', folder / 'pictures'))
+        for blob in (whole[:-2] + b'\x01\x01', whole[:30], b''):
+            recording.write_bytes(blob)
+            for args in asked:
+                code, out = in_process('samples', '--library', library, *args)
+                self.assertEqual(code, 1, (len(blob), args))
+                self.assertRegex(out, r'knock\.wav has changed since it was imported: move it away, then fetch or import pack/knock again')
+        recording.rename(folder / 'aside.wav')
+        for args in asked:
+            code, out = in_process('samples', '--library', library, *args)
+            self.assertEqual(code, 1, args)
+            self.assertRegex(out, r'knock\.wav is missing: fetch or import pack/knock again')
+        self.assertFalse((folder / 'pictures').exists())
 
     def test_a_take_that_starts_past_the_end_of_its_recording_stops_the_render_before_its_folder(self):
         folder = helpers.scratch('unreported_failed_claim_offset')
@@ -810,6 +848,7 @@ class SearchingTheLibrary(unittest.TestCase):
         index = {'packs': {'p': {'title': 'P', 'licence': 'CC0-1.0', 'files': 2}},
                  'files': [self.row('1', 'hen clucking', ['Chicken_and_rooster']), self.row('2', 'rooster at dawn', ['Chicken_and_rooster'])]}
         self.assertEqual([f['file'] for f in samples.find(index, 'chicken', exclude=['rooster'])], ['1'])
+        self.assertEqual(samples.find(index, 'clucking', exclude=['rooster', 'chicken']), [])                 # both of them left out
 
     def test_leaving_out_voices_still_works(self):
         index = {'packs': {'p': {'title': 'P', 'licence': 'CC0-1.0', 'files': 2}},
