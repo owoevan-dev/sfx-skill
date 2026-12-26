@@ -64,7 +64,7 @@ def _punch(p):
 
 
 register(Recipe(
-    name='impact.punch', category='impact',
+    name='impact.punch', category='impact', stands_for='punch',
     summary='a punch landing: a low thump that swells for a moment, the flesh in the low mids and a slap on top',
     params=(_f1(95.0, 50.0, 200.0), Param('length', 0.45, 0.2, 0.9, 's', vary='pct', amount=8.0,
                                           help='time for the thump to die away'),
@@ -82,7 +82,7 @@ def _thud(p):
 
 
 register(Recipe(
-    name='impact.thud', category='impact', summary='something heavy landing on a soft floor: a low, dull thud',
+    name='impact.thud', category='impact', stands_for='thud', summary='something heavy landing on a soft floor: a low, dull thud',
     params=(_f1(90.0, 45.0, 250.0), Param('length', 0.25, 0.1, 0.6, 's', vary='pct', amount=6.0),
             Param('hardness', 0.3, 0.0, 1.0, '', vary='abs', amount=0.05, help='0 a soft fall, 1 a hard one')),
     build=_thud, rules=(DECAY_RULE, TD_RULE, BAR_RULE)))
@@ -102,7 +102,7 @@ def _wood(p):
 
 
 register(Recipe(
-    name='impact.wood_knock', category='impact',
+    name='impact.wood_knock', category='impact', stands_for='wood knock',
     summary='a knock on wood: the struck board, the hollow body behind it and the click of contact',
     params=(_f1(200.0, 80.0, 800.0, 30.0),
             Param('length', 0.3, 0.1, 0.6, 's', vary='pct', amount=6.0, help='where the last of the ring is cut'),
@@ -123,7 +123,7 @@ def _metal(p):
 
 
 register(Recipe(
-    name='impact.metal_clang', category='impact', summary='a strike on metal: bright, inharmonic and long ringing',
+    name='impact.metal_clang', category='impact', stands_for='metal clang', summary='a strike on metal: bright, inharmonic and long ringing',
     params=(_f1(420.0, 150.0, 2000.0, 30.0),
             Param('ring', 1.0, 0.25, 1.5, '', vary='pct', amount=8.0, help="decay against the study's steel value"),
             Param('hardness', 0.7, 0.0, 1.0, '', vary='abs', amount=0.05, help='0 a soft mallet, 1 a hard strike')),
@@ -142,7 +142,7 @@ def _metal_hit(p):
 
 
 register(Recipe(
-    name='impact.metal_hit', category='impact',
+    name='impact.metal_hit', category='impact', stands_for='metal hit',
     summary='a hit on a metal object (a pipe, a box, a tool): bright and inharmonic, quickly damped, with a faint ring',
     params=(_f1(450.0, 150.0, 2000.0, 30.0),
             Param('hit_td', 12.0, 3.0, 100.0, '', vary='pct', amount=8.0,
@@ -164,7 +164,7 @@ def _glass(p):
 
 
 register(Recipe(
-    name='impact.glass_tink', category='impact', summary='a light tap on glass: high, clear and short ringing',
+    name='impact.glass_tink', category='impact', stands_for='glass clink', summary='a light tap on glass: high, clear and short ringing',
     params=(_f1(2400.0, 1000.0, 6000.0, 30.0),
             Param('hardness', 0.85, 0.0, 1.0, '', vary='abs', amount=0.04, help='0 a soft tap, 1 a hard one')),
     build=_glass, rules=(DECAY_RULE, TD_RULE, BAR_RULE)))
@@ -189,7 +189,7 @@ def _swing(p):
 
 
 register(Recipe(
-    name='impact.swing', category='impact', summary='a swing through the air: a whoosh that rises and falls with speed',
+    name='impact.swing', category='impact', stands_for='swish', summary='a swing through the air: a whoosh that rises and falls with speed',
     params=(Param('peak_hz', 900.0, 300.0, 3000.0, 'Hz', vary='cents', amount=60.0,
                   help='centre of the whoosh at the fastest point (thin, fast objects higher)'),
             Param('length', 0.35, 0.15, 0.8, 's', vary='pct', amount=8.0),

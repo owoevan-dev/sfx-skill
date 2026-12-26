@@ -1,23 +1,41 @@
 """The doctor command and the lines it prints."""
+import os
 import platform
 from pathlib import Path
 import numpy
 
-from .. import mpbridge, samples, surge, surgefx
+from .. import catalogue, mpbridge, samples, surge, surgefx
 from .common import _ffmpeg
+
+
+def _there(folder, files):
+    """The library's recordings whose file is there, by one look into each of its folders."""
+    names = {}
+    for at in {Path(f['path']).parent for f in files}:
+        try:
+            names[at] = set(os.listdir(folder / at))
+        except OSError:
+            names[at] = set()
+    return [f for f in files if Path(f['path']).name in names[Path(f['path']).parent] or (folder / f['path']).is_file()]     # a disk may spell a name its own way
 
 
 def _library_line(named=None):
     folder = Path(named) if named else samples.default_library()
-    if not (folder / samples.INDEX).is_file():
-        return f'sample library: none yet at {folder} (needed only for recorded layers; sfx.py samples tells how to fill it)'
+    held = (folder / samples.INDEX).is_file()
     try:
-        index = samples.offered(samples.load_index(folder))
+        index = samples.offered(samples.load_index(folder)) if held else samples.new_index()
     except samples.SampleError as error:
         return f'sample library: {error}'
-    packs, files = len(index['packs']), len(index['files'])
-    clean = sum(1 for f in index['files'] if not f.get('screen'))
-    return f"sample library: {folder}: {packs} pack{'s' if packs != 1 else ''}, {files} recordings, {clean} pass every screen"
+    files = _there(folder, index['files'])
+    gone = len(index['files']) - len(files)
+    more = len(catalogue.listed().keys() - {(f['library'], f['file']) for f in files})
+    if not held:
+        return (f'sample library: none yet at {folder}; ' + (f"{more:,} recordings of this project's release can be searched now and fetched one at a time "
+                '(sfx.py samples tells how)' if more else 'sfx.py samples tells how to fill it'))
+    packs, clean = len(index['packs']), sum(1 for f in files if not f.get('screen'))
+    return (f"sample library: {folder}: {packs} pack{'s' if packs != 1 else ''}, {len(files)} recordings, {clean} pass every screen"
+            + (f"; the file{'s' if gone != 1 else ''} of {gone} more {'are' if gone != 1 else 'is'} gone" if gone else '')
+            + (f"; {more:,} more of this project's release can be fetched one at a time" if more else ''))
 
 
 def _ffmpeg_line(ff, missing):
@@ -61,7 +79,7 @@ def cmd_doctor(args):
     if not found:
         return 1
     if ff is None:
-        print('FFmpeg: not found (needed only for FLAC, Ogg and MP3 exports and recordings that are not WAV; pass '
+        print('FFmpeg: not found (needed only for FLAC, Ogg and MP3 exports and for recordings that are not WAV; pass '
               '--ffmpeg PATH or put ffmpeg on the PATH)')
     else:
         print(_ffmpeg_line(ff, mpbridge.missing_features(mpbridge.ffmpeg_features(ff, env=mpbridge.child_env(args.tmp)))))

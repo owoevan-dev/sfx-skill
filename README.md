@@ -78,7 +78,7 @@ If an agent is already building your game, it knows what each sound has to go wi
 6. **Change what you point out.** Each changed sound can be heard against the version before.
 7. **Put them in the game.** Files and a manifest of suggested settings for Godot, Unity, Unreal, Roblox and the web. The Godot and Unity exports have been imported into those engines; the Unreal and Roblox ones follow their documentation, and [reports](https://github.com/owoevan-dev/sfx-skill/issues) from either are welcome.
 
-**Characters can talk too, without words.** A line of text is spoken as the syllables of a made-up language, timed for the dialogue box. There are also blips, a bank of syllables for any text, and creature calls. The voices are stylized for the character and imitate no one.
+**Characters can talk too, without words.** A line of text is spoken as the syllables of a made-up language, its pitch rising and falling with its punctuation and the words you stress, timed for the dialogue box. There are also blips, a bank of syllables for any text, and the character's own grunts and cries. The voices are stylized for the character and imitate no one.
 
 ## Change any sound
 
@@ -94,12 +94,12 @@ One iron gate, changed twice: [a plain close](https://github.com/owoevan-dev/sfx
 
 | Source | Good for | What it takes |
 |---|---|---|
-| Synthesis | interface, retro, sci-fi, magic | nothing more to install |
-| Field recordings | doors, footsteps, metal, water, animals | 6,718 CC0 recordings, downloaded once the agent has asked you |
+| Field recordings | what the real world makes: people, animals, doors, footsteps, metal, water | only the ones your set needs, out of 6,718 CC0 recordings, once the agent has asked you |
+| Synthesis | what it does not: interface, retro, sci-fi, magic | nothing more to install |
 | Your files | sounds you recorded, bought, downloaded or made with another tool | hand the agent a folder or a zip |
 | Surge XT and sampled instruments | sounds that move and ring by themselves, and melodies | [music-skill](https://github.com/owoevan-dev/music-skill) installed |
 
-They can be layered: a heavy door can be a recording of a real one with a synthesized low layer under it. The recordings are 2.9 GB to download, and take about 7.2 GB on disk until you remove the downloaded archives.
+They can be layered: a heavy door can be a recording of a real one with a synthesized low layer under it. The list of the recordings comes with the skill, so the agent searches them offline; most are under 1 MB to download.
 
 **Need music too?** [music-skill](https://github.com/owoevan-dev/music-skill) writes original instrumental music and game loops as editable notes. With both installed, the agent can read your music's tempo, sections and harmony and quote its theme in a sound, and you hear the sounds over the track on the audition page. Music made with anything else can be quoted from a MIDI file. Its setup also brings [Surge XT](https://surge-synthesizer.github.io), whose effects a layer can go through. Each skill works without the other.
 
@@ -140,7 +140,7 @@ Or copy `skills/sound-effects` into your agent's skills folder.
 
 **Optional.** [FFmpeg](https://ffmpeg.org) on the PATH for Ogg, MP3 and FLAC exports and for importing sounds that are not WAV. An installed [music-production](https://github.com/owoevan-dev/music-skill) skill (from music-skill) for layers played on sampled instruments and on Surge XT.
 
-**What it runs, fetches and sends.** The skill runs its Python scripts and, if you have it, FFmpeg, on your computer, and renders offline. It goes online only when you agree to download the recordings, from this project's release or from the dataset's record on Zenodo, and every file is checked against a published checksum. It sends nothing anywhere. See [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md).
+**What it runs, fetches and sends.** The skill runs its Python scripts and, if you have it, FFmpeg, on your computer, and renders offline. It goes online only when you agree to download recordings, from this project's release or from the dataset's record on Zenodo, and every file is checked against a published checksum. It sends nothing of yours; as with any download, the site sees your network address and which files were asked for. See [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md).
 
 </details>
 
@@ -162,7 +162,7 @@ Ask your agent in plain words:
 <details>
 <summary><b>Recordings, and the people who made them</b></summary>
 
-Synthesis needs nothing else. For real attacks and textures the skill can layer recordings:
+Synthesis needs nothing else. What the real world makes starts from recordings, of two kinds:
 
 - **FSD50K.** This project's release carries a selection from [FSD50K](https://doi.org/10.5281/zenodo.4060432), the open research dataset from the Music Technology Group of Universitat Pompeu Fabra: the 6,718 screened recordings whose authors dedicated them to the public domain (CC0) on [Freesound](https://freesound.org), leaving out those whose source, terms of use or content left room for doubt when their descriptions were read. Sounds made with them need no credit. The release lists every recording's title and page, and its author unless the name is an email address.
 - **Sounds you already have.** Hand the agent a folder or a zip ("use these footsteps") and it imports them. The agent shows you the licence text that came with them and asks you to confirm it once. Every render, page and export made with them then says what the licence asks for and gives the credits. A copyright or warranty notice that came in the pack is yours to pass on: the documents the import kept are in the library, any others in the pack as you got it.
@@ -195,7 +195,7 @@ Whether a sound is good is another matter, and only listening can tell.
 
 **Which agents can use it?** Any agent that loads Agent Skills and can run Python: Claude Code as a plugin, Codex, and others through `npx skills`.
 
-**Does it need the internet or a GPU?** The internet only to download the recordings, once. Rendering runs offline on the CPU.
+**Does it need the internet or a GPU?** The internet only to download recordings, each of them once. Rendering runs offline on the CPU.
 
 **Can I use my own sounds?** Yes: hand the agent a folder or a zip of WAV, FLAC, Ogg, MP3 or AIFF files.
 
@@ -203,7 +203,7 @@ Whether a sound is good is another matter, and only listening can tell.
 
 **Does it generate sounds with AI?** The skill contains no audio-generation model. Its sounds come from synthesis, recordings and the files you give it. It can also edit sounds made with other tools, as long as you may use them.
 
-**Do I need the recordings?** No. Interface, retro, sci-fi and many other sounds are synthesized. Recordings help most with what is hard to synthesize convincingly: doors, footsteps, metal, engines, water.
+**Do I need the recordings?** No. Interface, retro, sci-fi and magic sounds are synthesized. What the real world makes (people, animals, doors, footsteps, metal, water) starts from recordings, and the agent asks you once for the set, saying how many and how large. If you say no, it synthesizes those too and tells you which.
 
 </details>
 

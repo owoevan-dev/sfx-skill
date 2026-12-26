@@ -49,7 +49,7 @@ class WithTheLibrary(unittest.TestCase):
         out = helpers.scratch('example_recorded') / 'render'
         render.render(project.load(EXAMPLE), out, samples=real_fsd50k())
         check = json.loads((out / 'check.json').read_text(encoding='utf-8'))
-        self.assertEqual(check['flags'], [], json.dumps(check['flags'], indent=1))
+        self.assertEqual((check['flags'], check['notes']), ([], []))
 
     def test_a_release_pack_would_carry_every_recording_it_plays(self):
         index = samples.load_index(real_fsd50k())

@@ -1,14 +1,14 @@
 # Designing a game's sounds
 
 The recipes are starting points. A game's sounds come from its brief: its world, its materials, its style and what
-each sound has to tell the player. This page is how to design them: by changing a recipe's parameters, by expanding
-a recipe into layers and changing those, or by writing layers from nothing. The rules it states cite their sources;
+each sound has to tell the player. This page is how to design them: by building on recordings, by changing a recipe's
+parameters or its expanded layers, or by writing layers from nothing. The rules it states cite their sources;
 figures marked as this skill's are its own design or its own measurements.
 
 ## Contents
 
 1. [From the brief to a palette](#1-from-the-brief-to-a-palette)
-2. [A recipe, an expanded recipe or layers](#2-a-recipe-an-expanded-recipe-or-layers)
+2. [A recording, a recipe or layers](#2-a-recording-a-recipe-or-layers)
 3. [A sound as a stack of layers](#3-a-sound-as-a-stack-of-layers)
 4. [Material, size and force](#4-material-size-and-force)
 5. [Meaning and motion](#5-meaning-and-motion)
@@ -40,16 +40,19 @@ Write the palette into the project before the sounds:
 - A shared key or base pitch for musical sounds, and a shared vocabulary of materials, so the set sounds like one
   game. Hero sounds stay consistent with each other (Material Design 2).
 
-## 2. A recipe, an expanded recipe or layers
+## 2. A recording, a recipe or layers
 
-- **A recipe** is quickest: `python scripts/sfx.py recipes --name impact.wood_knock` lists its parameters, their
-  ranges and what they do. Change them for the game: a heavier door is a lower `base_hz` and a louder `hollow_db`.
+- **A recording** wherever something in the world makes the sound: people, animals, steps, doors, water, weather, metal,
+  wood, glass (section 6). A creature or machine that does not exist starts from recordings of what it is like. Synthesis
+  adds what the recording lacks (weight, size, a sharper contact, a low end) and stays under it.
+- **A recipe** is quickest for what nothing makes: `python scripts/sfx.py recipes --name magic.heal` lists its parameters,
+  their ranges and what they do. Change them for the game.
 - **`sfx.py expand`** writes a recipe's layers and chain into the project at their current values; from there any
   value can change, layers can be added, sources swapped and chain stages added.
-- **Layers from nothing** for what no recipe covers: a creature, a door, a vehicle, a mechanism, a motif of the game.
+- **Layers from nothing** for what no recipe covers: a shield of energy, a motif of the game.
 
-A recipe's defaults are this skill's own choices, tuned during development against measurements of CC0 game sound
-libraries and listening feedback: a fair start, and the brief decides where it should go from there.
+A recipe's defaults are this skill's own choices, tuned against measurements of CC0 game sound libraries and listening
+feedback: a fair start, no more.
 
 ## 3. A sound as a stack of layers
 
@@ -62,10 +65,10 @@ most sounds:
 
 | Role | Carries | Sources here | Typical length (this skill's) |
 |---|---|---|---|
-| Transient | where the sound starts: its snap, click or crack | a `noise` burst through a band- or high-pass filter; a hard `modal` contact; a short `instrument` note | 2-20 ms |
-| Body | what the thing is: its material, pitch and character | `modal` (material, shape, ratios); `osc` and `fm` tones; band-passed `noise` (flesh, cloth, air); `instrument` notes | 50-400 ms |
-| Low | weight | a `sine` falling in pitch (a thump, a boom); `brown` noise through a low-pass (rumble) | 100 ms-1.5 s |
-| Tail | distance and space | the `room` (or the project's space); a `delay`; a longer ring | 100 ms-2 s |
+| Transient | where the sound starts: its snap, click or crack | the onset of a recording; a `noise` burst through a band- or high-pass filter; a hard `modal` contact; a short `instrument` note | 2-20 ms |
+| Body | what the thing is: its material, pitch and character | a recording of the thing or of what it is like; `modal` (material, shape, ratios); `osc` and `fm` tones; band-passed `noise` (flesh, cloth, air); `instrument` notes | 50-400 ms |
+| Low | weight | a `sine` falling in pitch (a thump, a boom); `brown` noise through a low-pass (rumble); a recording played octaves lower | 100 ms-1.5 s |
+| Tail | distance and space | the recording's own end; the `room` (or the project's space); a `delay`; a longer ring | 100 ms-2 s |
 
 Glue and density: `saturation` adds harmonics (a low layer's harmonics reach speakers too small for its fundamental)
 and thickens the sound. A `compressor` acts after the sound has begun: with a slow attack (5-20 ms) it lets the
@@ -82,20 +85,17 @@ under it, not a click followed by silence.
 **Events in time.** Many sounds are a short sequence, not one moment: a heavy gate groans on its hinge as it swings,
 strikes, its latch drops and its bars rattle; a door creaks open and knocks shut. Give each event its own layers
 starting at its own time (`start`), each built as a stack, and keep the lesser events well under the main one (in the
-worked example the gate's creak sits about 12 dB under its strike). A sound that should be "creak, then bang" but is
-only the bang, or only a soft thump, is the sequence missing, not a level to fix.
+worked example the gate's creak sits about 12 dB under its strike). Where only the bang is heard, the sequence is
+missing, not level.
 
 **Heavy, not pitched.** A few strong partials ringing for a long time are what a bell is, and vibrato is what an
 instrument does. A heavy metal object needs neither: its strike is dense and soon damped (recorded hits, noise, many
 detuned modes with a short t_d) and its weight is unpitched (a low thump falling in pitch, low noise, a rumble). In the
-worked example the first gates, with a long steel ring, ringing higher modes, pitched rattles and a squeal with
-vibrato, were heard as a bell or an instrument rather than a heavy gate.
+worked example the first gates rang long, rattled at a pitch and squealed with vibrato, and were heard as a bell.
 
-**Water.** The `drops` source makes bubbles, and bubbles are heard one by one up to about ten thousand a second
-(dripping, light rain), blending only towards a hundred thousand (heavy rain; van den Doel 2004). Surf foam, spray and
-the hiss of a breaking wave are a blended texture: make them with noise (a high-passed hiss that swells after the
-break and dies away within a second or two), not with a sparse population of bubbles, which sounds like drops
-falling on something.
+**Water** is a recording (`samples --find waves`). To synthesize it: the `drops` source makes bubbles, heard one by one up to about ten thousand a
+second (dripping, light rain) and blending only towards a hundred thousand (heavy rain; van den Doel 2004), so surf foam, spray and
+the hiss of a breaking wave are noise (a high-passed hiss that swells after the break and dies away within a second or two).
 
 Narrow bands of noise carry little power: a pink noise band-passed at 250 Hz (q 1) sits about 17 dB under a
 full-scale sine of the same length (this skill's measurement), so a body of noise often needs +10 to +20 dB of
@@ -140,46 +140,44 @@ full-scale sine of the same length (this skill's measurement), so a body of nois
 
 ## 6. Recorded layers
 
-Recordings bring what synthesis finds hard: the attack, body and texture of real objects and instruments. Two kinds
-of recorded layer can be stacked with synthesis. FSD50K's CC0 recordings and the allowed banks put no condition on
-the sound made with them; a pack someone imports may (see below).
+Recordings are the base of whatever the world makes: they bring the attack, body and texture of real objects, which
+synthesis finds hard. Two kinds can be stacked with synthesis. FSD50K's CC0 recordings and the allowed banks put no
+condition on the sound made with them; a pack someone imports may.
 
-**Field recordings (`sample` layers).** The main source is FSD50K (Fonseca et al. 2022): Freesound recordings
-labelled with 200 classes of everyday sound (doors, engines, footsteps, water, wind, tools, animals, impacts, crowds,
-machines and more), of which only those their authors dedicated to the public domain (CC0) are used. With the user's
-agreement to a 2.9 GB download (4.3 GB once imported, about 7.2 GB until the downloaded archives are removed), `sfx.py samples --library LIB --download-fsd50k DATA` fetches this
-project's release packs: 6,718 screened CC0 recordings in 190 of the classes, each checked against its SHA-256. With
-`--source zenodo` it fetches a whole set from the dataset's Zenodo record instead (its robots.txt allows this; MD5-checked,
-resumable): the evaluation set's 4,914 CC0 recordings (6.3 GB) or, with `--set dev`, 14,959 more (18.4 GB). Each recording
-is measured and screened by this skill's own
-thresholds: clipping, a lossy original (at 44.1 kHz or more, no energy above 16 kHz), a low peak, a short range between body and noise
-floor (not asked of steady sounds such as rain, wind, surf, fire, engines and crowds, where the whole recording is the
-sound), and whether its label is the predominant sound (FSD50K's ratings). A recording whose description asks for
-credit, permission or notice, or speaks of commercial use, is flagged as well ('author note'): CC0 puts no condition on
-it, but read the note (`--find` prints it) and respect the author's wish; many such notes only say that no credit is
-needed. `samples --labels` lists the classes they are labelled with, and `--find "metal door" --passing` lists the recordings that pass every screen, the best match first (the words in both title and
-labels before either alone) and, within a match, the cleanest, those within 6 dB of each other in an order of the project's own
-(ranges count up to 60 dB, so all above it are equally clean), with their titles,
-labels, peak and range; it matches whole words, `--not WORD`, `--min-seconds` and `--max-seconds` narrow it, and without
-`--passing` a recording that fails is listed with its reasons. Recordings that FSD50K labels as speech, singing or a voice that may hold words, and those whose title or
-tags name adult content, are screened out; people's sounds without words stay (laughter, screams, breathing, coughs), so a bed that must hold
-nobody takes `--not voice`. Sounds the person already has (their own recordings, a library they downloaded or bought, the game's existing
-sounds) go in with `sfx.py samples --add FOLDER_OR_ZIP`. Which licence holds is the person's to say: without `--licence`
-(own, CC0-1.0, CC-BY-4.0, ...) the command imports nothing and prints the licence text that came with the sounds, to show
-them. When the files name another licence or a restriction, or cannot be read, it stops and shows the lines: pass
-`--confirm-licence` if the person holds to one licence for every file, or import each licence's files as their own
-pack. A licence asking for credit needs `--author` (the creator's name, usually in the licence file) each time sounds go
-into a pack. Never fetch
-sounds from a site yourself unless its terms and robots.txt allow it; ask the person to
-download them. Render with `--samples LIB` (or let the default library serve); for packs kept in separate libraries,
-name each one: `--samples A --samples B`.
+**Field recordings (`sample` layers).** The main source is FSD50K (Fonseca et al. 2022): Freesound recordings labelled
+with 200 classes of everyday sound, of which only those their authors dedicated to the public domain (CC0) are used.
+This project's release holds 6,718 of them in 190 of the classes. Their list comes with this skill, so finding one needs
+no download; `samples --fetch PACK/FILE ...` then brings, once the user agreed, only the ones a set needs, most of them
+under 1 MB, each checked against its SHA-256. `--download-fsd50k DATA` brings them all (2.9 GB; 4.3 GB once imported,
+about 7.2 GB until the downloaded archives are removed) or, with `--source zenodo`, a whole set from the dataset's Zenodo
+record: the evaluation set's 4,914 CC0 recordings (6.3 GB) or, with `--set dev`, 14,959 more (18.4 GB).
 
-You cannot hear a recording, so read it before you use it. `sfx.py samples --events fsd50k-eval/54269` lists its strikes
-(onset, peak, end and level) and prints a take for each, ready to paste into a layer's `file`; the takes of one layer
-come at different levels, since a recording arrives at the level of its loudest moment, so give each its own `gain_db`.
-`sfx.py samples --library LIB --map fsd50k-eval/54269`
-prints its level, peak, spectral centroid, share of energy under 150 Hz and a pitch estimate frame by frame, its
-quietest stretch and that stretch's octave bands (where its noise lies). Write `offset` from the map (just before the
+- **Screened**, by this skill's own thresholds, for clipping, a lossy original (at 44.1 kHz or more, no energy above
+  16 kHz), a low peak, a short range between body and noise floor (not asked of steady sounds such as rain, surf, engines
+  and crowds) and a label that is not the predominant sound. Speech, singing and adult content are screened out; people's
+  sounds without words stay (laughter, screams, breathing, coughs, crowds, steps): for a place with nobody in it add
+  `--not "human respiratory people crowd hands walk run footsteps chew mastication burp eructation fart"`, which leaves out what is labelled or
+  tagged so, and read the title and labels of the one you choose.
+- **Found** by whole words: `--find "metal door" --passing` puts words in both title and labels before either alone, and what only
+  the tags bring last (a bark is tagged "howl" too); within each, the cleaner recording first, those within 6 dB of each other in the
+  project's own order; without `--passing` one that fails is listed with its reasons. An 'author note' marks a description that asks for credit or permission or speaks of
+  commercial use: CC0 puts no condition on it, but read the note and respect the author's wish.
+- **The person's own** (their recordings, a library they bought, the game's sounds) go in with `samples --add
+  FOLDER_OR_ZIP`. Which licence holds is theirs to say: without `--licence` (own, CC0-1.0, CC-BY-4.0, ...) the command
+  imports nothing and prints the licence text that came with the sounds, to show them. When the files name another licence
+  or a restriction, or cannot be read, it stops and shows the lines: pass `--confirm-licence` if the person holds to one
+  licence for every file, or import each licence's files as their own pack. A licence asking for credit needs `--author`
+  each time sounds go into a pack.
+
+Never fetch sounds from a site yourself unless its terms and robots.txt allow it; ask the person to download them. Render
+with `--samples LIB` (or let the default library serve); for packs kept in separate libraries, name each one:
+`--samples A --samples B`.
+
+You cannot hear a recording, so read it before you use it. `samples --events PACK/FILE` lists its strikes (onset, peak,
+end and level) and prints a take for each, ready to paste into a layer's `file`; a recording arrives at the level of its
+loudest moment, so give each take its own `gain_db`. `samples --map PACK/FILE` prints its level, peak, spectral centroid,
+share of energy under 150 Hz and a pitch estimate frame by frame, its quietest stretch and that stretch's octave bands
+(where its noise lies). Write `offset` from the map (just before the
 event's onset), and place synthesized layers on events by where they land: a source event at time e plays at
 `start + (e - offset) / 2^(cents / 1200)`.
 
@@ -205,32 +203,31 @@ Changing what a recording says:
   a hum or wind. A phase vocoder smears transients (Driedger and Müller 2016), so keep the strike out of it: `keep_attack_ms` plays the strike at its own speed and stretches only what follows, or give the strike its own layer and start the stretched layer just after it.
 - Weight: a light recording takes synthesized low layers under its strikes (a falling sine thump, low noise for mass,
   a rumble), placed on its onsets.
-- Distance: over distance air takes more of the high frequencies than the low, and the direct sound falls against
+- Distance: air takes more of the highs than of the lows, and the direct sound falls against
   the room's reflections; listeners read both as farther (Kolarik et al. 2016, a review): band-limit the recording, add
   an echo and much more room.
 - Timing: a bouncing object strikes again and again at shrinking intervals, softer each time. In Warren and Verbrugge's
   study of glass (1984, as Giordano 2003 summarises it), listeners told bouncing from breaking almost without error
   from the timing alone: four damped pulse trains sharing one damping were a bounce, the same trains with different
   dampings a break. Repeat the strike with shrinking gaps and falling gains.
-- A loop from a recording: a recording cannot be a loop's bed, but two takes of it can. Each is half the loop plus a
-  crossfade; the second starts at the middle and runs past the end, and a layer that passes a loop's end wraps round to
-  its start. Fade both with an equal-power curve (`env` points along a sine and a cosine), since the two stretches are
-  unrelated, and take them from different parts of the recording. Two such pairs panned left and right make it wide.
+- A loop from a recording: a layer that passes a loop's end wraps round to its start, so let a take run a crossfade longer than the loop and
+  its end fades into its own start. For 12 s: `"length": 14, "env": [[0, 0], [1, 0.71], [2, 1], [12, 1], [13, 0.71], [14, 0]]`, the 0.71
+  keeping the power even, since the two stretches are unrelated. A recording too short for that goes in as two takes from different parts of
+  it, each half the loop plus a crossfade, the second from the middle (`looped` in building-blocks.md). Two such layers, from other
+  parts of it and panned left and right, make it wide. Leave synthesized rain or wind off it: a second bed of the same thing only blurs it.
 
-How professionals use library sounds: as layers, not as finished sounds. A stock recording used as it comes sounds
-like every other game that used it, so:
+A stock recording used as it comes sounds like every other game that used it, so professionals use library sounds as layers:
 
-- Layer it with synthesis: a recorded door with a synthesized hollow body under it is a heavier door; a recorded
-  impact as the transient over a synthesized boom; a footstep with a short low thump under it for an armoured guard.
-- Give each variant its own take: `"file": ["119833", "154780"]` plays a different recording in each variant, the way
-  game audio plays several takes so no two repeats are identical, and a take can start at its own time, so one
-  recording of someone walking gives several steps: `"file": [{"file": "118985", "offset": 3.30}, {"file": "118985",
-  "offset": 4.49}]`; `vary` adds small pitch and level moves on top (keep `pitch_cents` small when synthesized layers
-  sit on the recording's events: pitch moves a recording's events in time too).
-- Shape it: `offset` starts later in the recording (past a click, into the body), `reverse` turns a decay into a swell (it comes
-  first, so `offset` then counts from the recording's end),
-  `cents` moves it in pitch (higher is also shorter), the filter and envelope cut what the game does not need.
-- The project's `style.space` puts recordings and synthesis in the same room.
+- Layer it: a synthesized hollow body under a recorded door, a boom under a recorded impact, a short low thump under an armoured guard's step.
+- Give each variant its own take: `"file": ["119833", "154780"]` plays a different recording in each variant, and a take
+  can start at its own time, so one recording of someone walking gives several steps: `"file": [{"file": "118985",
+  "offset": 3.30}, {"file": "118985", "offset": 4.49}]`; `vary` adds small pitch and level moves on top (keep
+  `pitch_cents` small when synthesized layers sit on the recording's events: pitch moves those in time too).
+- Shape it: `offset` starts later in the recording, `reverse` turns a decay into a swell (it comes first, so `offset` then
+  counts from the recording's end), `cents` moves it in pitch (higher is also shorter), the filter cuts what
+  the game does not need, and the project's `style.space` puts recordings and synthesis in the same room.
+- Keep its own rise and fall: leave `env` out, or hold it at 1 and fade only the end (`[[0, 1], [0.4, 1, "cos"], [0.6, 0]]`). The shape
+  `{"attack", "decay"}`, made for synthesized strikes, falls 80 dB from its first instant on and buries what comes late.
 
 The render records every recording it played (pack, file, licence, page, SHA-256, and for FSD50K its author, title
 and Freesound page, the page standing in for an author name that is an email address) in `resolved.json`, on the audition page and in each export's manifest. CC0, public-domain and
@@ -297,7 +294,8 @@ confirmation, an oak door and a keeper's footsteps from FSD50K's recordings stac
 walking recording as takes), an iron gate from a recorded wrought-iron gate made larger, cleaned of its outdoor noise
 and given synthesized weight on its measured strikes, water
 magic from bubbles, a swept noise and a rising chord, and the sea on the rocks from noise alone. Its notes say why each
-sound is built as it is.
+sound is built as it is. What an example synthesizes though the world makes it (that sea, the impacts of `clockwork-yard-impacts.json`, the weather of
+`lighthouse-cove-ambience.json`) shows what to do after a no to recordings; yours starts from one.
 
 ## 10. Surge XT layers and effects
 
@@ -418,6 +416,7 @@ The contact stays dry and only the body goes through the ring modulator. `render
 - Driedger, J. and Müller, M. (2016). A review of time-scale modification of music signals. *Applied Sciences* 6(2),
   57 (which reviews Laroche and Dolson's phase locking of 1999).
 - Csound Reference Manual: `paulstretch` (Nasca's Paulstretch method).
+- Thom, R. (2025). Using Layers to Make One Sound. *Sound Ideas* blog, 3 April 2025, sound-ideas.com.
 - Giordano, B. L. (2003). Everyday listening: an annotated bibliography. In Rocchesso, D. and Fontana, F. (eds.), *The
   Sounding Object* (on Warren and Verbrugge's study of breaking and bouncing, 1984).
 - Surge Synth Team. *Surge XT User Manual* and *Frequently Asked Questions*, surge-synthesizer.github.io.

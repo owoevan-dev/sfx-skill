@@ -1,4 +1,4 @@
-"""Creature calls: idle, alert, attack, hurt and death, each a short shape of syllables in a project's voice, its pitch contour, roughness,
+"""A character's calls: idle, alert, attack, hurt and death, each a short shape of syllables in a project's voice, its pitch contour, roughness,
 breath and loudness this skill's choices in the directions Morton (1977) found across birds and mammals, as Ohala (1996) restates them: a
 hostile animal's call low, harsh and rough, a fearful or appeasing one's high and tonal.
 

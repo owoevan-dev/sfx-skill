@@ -1,0 +1,22 @@
+assets/recordings: the list of the recordings in this project's release
+
+The list was selected and reorganised from the metadata of FSD50K, by Eduardo Fonseca, Xavier Favory, Jordi Pons, Frederic Font
+and Xavier Serra, created at the Music Technology Group of Universitat Pompeu Fabra:
+
+    https://doi.org/10.5281/zenodo.4060432
+
+The dataset's labels and metadata are licensed under the Creative Commons Attribution 4.0 International licence (CC BY 4.0):
+
+    https://creativecommons.org/licenses/by/4.0/
+
+No warranties are given. The dataset's authors have no part in this project and do not endorse it.
+
+What was changed: only the entries of the recordings in this project's release were kept; they were put in a few tables, with this
+project's measurements of each recording, the reasons a few of them do not pass its screens, and the place of each recording in
+the release's files added; and an author whose Freesound name is an email address is credited through the recording's page.
+
+The recordings themselves are each dedicated to the public domain by their authors under CC0 1.0, and need no credit.
+
+If you use the dataset, please cite its authors' paper: E. Fonseca, X. Favory, J. Pons, F. Font and X. Serra, "FSD50K: An Open
+Dataset of Human-Labeled Sound Events", IEEE/ACM Transactions on Audio, Speech, and Language Processing, vol. 30, pp. 829-852,
+2022.

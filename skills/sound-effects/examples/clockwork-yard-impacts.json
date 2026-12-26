@@ -1,7 +1,7 @@
 {
   "schema": "sound-effects/1",
   "title": "Clockwork Yard Impacts",
-  "notes": "Impacts for a workshop brawler: blows, falls, wood, metal hits and clangs, glass, and the swing before a blow. Every sound uses its recipe's defaults first.",
+  "notes": "Impacts for a workshop brawler: blows, falls, wood, metal hits and clangs, glass, and the swing before a blow. Every sound uses its recipe's defaults first; the recipes stand in for recordings, which a game's own impacts start from.",
   "variants": 4,
   "sounds": [
     {"id": "punch", "category": "impact", "recipe": "impact.punch", "params": {}, "notes": "a fist landing"},

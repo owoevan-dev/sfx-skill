@@ -533,13 +533,13 @@ class TheSameSeed(unittest.TestCase):
         self.assertGreater(min(length['mi'], length['ta']), 1.1 * max(length['ka'], length['su'], length['ro']))      # before a phrase's end, longer
 
     def test_a_phrase_falls_at_its_end(self):
-        """Without notes, the syllable before a phrase's end sits below the one before it (in lines of four syllables, whatever their steps)."""
+        """Without notes, the syllable before a phrase's end goes down, under every one before it."""
         v = voice.settings({'kind': 'human', 'range': 6})
         pool = ['ka', 'su', 'mi', 'ro', 'ta', 'ne', 'po', 'li', 'mo', 'sa', 'a', 'e', 'i', 'o', 'u', 'ma', 'fi', 'zu', 'he', 'yo']
         for k in range(30):
             line = [pool[(k * 7 + j * 3) % len(pool)] for j in range(4)]
-            notes = voice._melody(line, v)
-            self.assertLess(notes[-1], notes[-2], line)
+            said = [e for e in voice.schedule(line, v)[0] if 'note' in e]
+            self.assertLess(said[-1]['to'], min(e['note'] for e in said), line)
 
     def test_the_pitch_a_voice_names_none_of(self):
         """130 Hz divided by size squared, within 50 to 1200 Hz; a robot's 120 Hz."""
@@ -572,7 +572,7 @@ class TheDefaults(unittest.TestCase):
     def test_each_kind_left_to_its_defaults_is_a_stylized_character(self):
         """A voice given only its kind is a game character, not an adult man reading aloud: quicker than reading aloud, a livelier pitch
         line, a lighter default person, less breath (references/voices.md); the pitch formula is unchanged."""
-        want = {'human': (0.8, 9.0, 7.0, 0.05, 0.0), 'critter': (0.5, 10.0, 8.0, 0.1, 0.0), 'robot': (1.0, 8.0, 0.0, 0.0, 0.0),
+        want = {'human': (0.8, 9.0, 12.0, 0.05, 0.0), 'critter': (0.5, 10.0, 14.0, 0.1, 0.0), 'robot': (1.0, 8.0, 0.0, 0.0, 0.0),
                 'whisper': (1.0, 7.0, 3.0, 1.0, 0.0)}
         for kind, values in want.items():
             s = voice.settings({'kind': kind})
@@ -654,7 +654,7 @@ class TheRolesOfTheGuide(unittest.TestCase):
 
 
 class TheExample(unittest.TestCase):
-    """examples/wayside-inn-voices.json: an innkeeper and a guard from the guide's roles, a sprite and a wolf."""
+    """examples/wayside-inn-voices.json: an innkeeper and a guard from the guide's roles, and a sprite."""
 
     def test_the_guide_names_it(self):
         self.assertIn(f'examples/{EXAMPLE.name}', GUIDE.read_text(encoding='utf-8'))
@@ -681,18 +681,17 @@ class TheExample(unittest.TestCase):
             spoken = [sound['bank']['voice']] if 'bank' in sound else [layer['source']['voice'] for layer in sound['layers']]
             self.assertEqual(spoken, [sound['id'].split('_')[0]] * len(spoken), sound['id'])
 
-    def test_the_sprite_and_the_wolf_write_every_field_their_sound_takes(self):
-        """Pip and the wolf are synthesized as they were made whatever the defaults: each writes every field a kind has a default for (but
-        `rough`, 0 for every kind). The set's level step still moves them with the rest."""
+    def test_the_sprite_writes_every_field_its_sound_takes(self):
+        """Pip is synthesized as it was made whatever the defaults: it writes every field a kind has a default for (but `rough`, 0 for every
+        kind). The set's level step still moves it with the rest."""
         voices = json.loads(EXAMPLE.read_text(encoding='utf-8'))['voices']
-        for name in ('pip', 'wolf'):
-            self.assertLessEqual({'kind', 'size', 'pitch', 'range', 'rate', 'breath'}, set(voices[name]), name)
+        self.assertLessEqual({'kind', 'size', 'pitch', 'range', 'rate', 'breath'}, set(voices['pip']))
 
     def test_it_renders_with_no_flags_and_exports_for_godot(self):
         folder = helpers.scratch('wayside_example')
         render.render(project.load(EXAMPLE), folder / 'r', page=False)
-        flags = json.loads((folder / 'r' / 'check.json').read_text(encoding='utf-8'))['flags']
-        self.assertEqual(flags, [], json.dumps(flags, indent=1))
+        report = json.loads((folder / 'r' / 'check.json').read_text(encoding='utf-8'))
+        self.assertEqual((report['flags'], report['notes']), ([], []), json.dumps(report['flags'] + report['notes'], indent=1))
         export.export(folder / 'r', folder / 'godot', target='godot')
         self.assertTrue((folder / 'godot' / 'sfx' / 'hanna_bank.tres').is_file())
         for line in ('hanna_welcome', 'brann_halt', 'pip_note'):

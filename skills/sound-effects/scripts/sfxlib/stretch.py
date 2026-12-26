@@ -136,6 +136,32 @@ def reach(frames, factor, keep_attack_ms=0.0):
     return keep + int(math.ceil((frames - keep) / float(factor)))
 
 
+def played(a, b, factor, keep_attack_ms=0.0):
+    """The first and the last place in the recording, in frames, that frames `a` to `b` of its stretched form play."""
+    keep = int(round(float(keep_attack_ms) / 1000 * RATE))
+    first, last = (k if k <= keep else keep + (k - keep) / float(factor) for k in (a, b))
+    joined = keep + int(FADE_S * RATE) - 1               # the last frame of that crossfade
+    if 0 < keep < b and a <= joined:                     # after the kept attack it goes on at its own speed under the stretched rest (stretch)
+        first, last = min(first, a), max(last, min(b, joined))
+    return first, last
+
+
+def when(places, factor, keep_attack_ms=0.0):
+    """The other way round: when, in frames of the stretched form, the `places` (an array) of the recording are played, by the stretched rest and, where an attack
+    is kept, a second time in the crossfade after it, at the recording's own speed (the places beside it all come at one of its ends)."""
+    keep = int(round(float(keep_attack_ms) / 1000 * RATE))
+    rest = np.where(places <= keep, places, keep + (places - keep) * float(factor))
+    return [rest, np.clip(places, keep, keep + int(FADE_S * RATE))] if keep > 0 else [rest]
+
+
+def reads(src, frames):
+    """How many samples of its recording a sample layer of `frames` samples plays: more where `cents` moves it up or `time_stretch` shortens it, fewer where they
+    do the contrary."""
+    ts = src.get('time_stretch')
+    heard = int(math.ceil(frames * 2 ** (float(src.get('cents', 0.0)) / 1200)))
+    return reach(heard, float(ts['factor']), ts.get('keep_attack_ms', 0.0)) if ts else heard
+
+
 def stretch(x, factor, method='phase-locked', keep_attack_ms=0.0, seed=0):
     """x (frames n x channels, or mono) made `factor` times longer (0.25-16) without a change of pitch. A clip no
     longer than the kept attack is all attack and comes back unchanged."""

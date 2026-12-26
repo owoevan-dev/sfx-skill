@@ -16,11 +16,12 @@ its source, filter and drive run circularly, so the period joins its own start (
 and filter tails wrapping round, tones holding whole numbers of cycles). Any other layer is an event: rendered as in a
 one-shot and folded onto the period (what runs past the end comes in at the start). The chain and the DC block run
 circularly too, and nothing is trimmed or faded."""
+import itertools
 import math
 
 import numpy as np
 
-from . import artifacts, babble, blips, calls, chip, curves, dsp, drops, dynamics, filters, fx, modal, noise, osc, voice, wind
+from . import artifacts, babble, blips, calls, chip, curves, dsp, drops, dynamics, filters, fx, loudness, modal, noise, osc, voice, wind
 from . import instruments as recorded
 from . import stretch as timestretch
 
@@ -29,16 +30,25 @@ END_FADE_S = 0.002       # an envelope written open is closed by this fade at th
 TRIM_REL_DB = -70.0      # the sound ends this long after its last sample within 70 dB of its peak:
 TRIM_FADE_S = 0.005      # a 5 ms fade, so the file never stops at a level
 DC_BLOCK_HZ = 10.0       # a first-order high-pass below hearing takes out any DC (radiated sound has none)
-EVENT_MAX_S = 3.0        # a layer of a loop up to this long is an event that should be heard over the rest of the loop
+EVENT_MAX_S = 3.0        # a layer of a loop up to this long, and under half the loop, is an event that should be heard over the rest of the loop
 OVER_REST_S = 0.05       # ... judged over its loudest 50 ms
 RUN_OUT_MIN_S = 0.01     # a layer that outlasts its recording by less than this is only rounding
+LEADS = frozenset(('voice', 'babble', 'blips', 'instrument'))        # sources that carry the sound they are in: what is recorded beside them is an accent
 WET_SILENT = 0.01        # a layer's effects have let go of its recording where they are this far under its peak (-40 dB)
 RUN_OUT_LEVEL = 0.1      # ... and a layer under -20 dB there, by its envelope and how far the recording has died away
 STRAY_ENVELOPE = 0.1     # a tick the layer's envelope holds under -20 dB is not in the sound
-RESIDUE = 10 ** (-150 / 20)   # a layer its envelope leaves under -150 dB of its own peak (more than a 24-bit file holds beneath it) keeps
-                              #     only residue, an FFT's round-off or a filter's pre-ringing before its sound or a decay's far tail, which
-                              #     a level step would raise to its ceiling: it is silent
+RESIDUE_DB = -150.0           # a layer its envelope leaves this far under its own peak (more than a 24-bit file holds beneath it) keeps only
+RESIDUE = 10 ** (RESIDUE_DB / 20)       # residue, an FFT's round-off or a filter's pre-ringing before its sound or a decay's far tail, which a
+                              #     level step would raise to its ceiling: it is silent
 RUN_OUT_TAIL_S = 0.01    #     (the recording's last 10 ms against its level over the part played), has let it go
+LEVEL_STEP_S = 0.01      # recorded voices and takes are compared by their level in steps of this
+UNHEARD_DB = -200.0      # the peak a silent layer's row gives
+RAISED_DB = 24.0         # a take that plays nothing (NOTHING_DB) is heard all the same where its peak is no further than this under the sound's loudest layer's
+NOTHING_DB = -35.0       # a take plays nothing when its loudest step lies this far under its recording's: samples --events offers none under -30
+BEGINS_DB = -20.0        # ... and that recording's sound begins at its first step within this of the loudest
+FADED_DB = 10.0          # an envelope that takes this much off the loudest step a take plays leaves it about half as loud
+TOGETHER_DB = 15.0       # two voices are heard at once where neither lies further than this under the other
+TOGETHER_FROM_DB = 30.0  # ... and the louder one is within this of the loudest step of the sound's voices
 SPREAD_SOURCES = ('noise', 'drops', 'wind')
 BED_SOURCES = ('noise', 'drops', 'wind', 'osc', 'fm')
 
@@ -72,7 +82,7 @@ def _source(layer, freq, n, seed, index, channels=1, loop=False, ratio=None, ins
         out[:min(n, len(x))] = x[:n]
         return out
     if kind == 'sample':
-        return _sample(src, n, channels, loop, samples, seed=(int(seed) * 1000003 + int(index)) & 0xFFFFFFFF, info=info)
+        return _sample(src, n, channels, loop, samples, seed=(int(seed) * 1000003 + int(index)) & 0xFFFFFFFF, info=info, env=None if loop else _envelope(layer, n))
     if kind == 'osc':
         return osc.wave(src.get('wave', 'sine'), freq, duty=src.get('duty', 0.5), phase0_deg=src.get('phase', 0.0))
     if kind == 'fm':
@@ -106,10 +116,9 @@ def _source(layer, freq, n, seed, index, channels=1, loop=False, ratio=None, ins
     if kind == 'voice':
         return voice.render(src, src['settings'], dsp.seed_for(seed, 'layer', index), n)
     if kind == 'babble':
-        items, _, moved = babble.plan(src['text'], src['settings'], src['dialect']['name'], src['dialect']['syllables'],
-                                      src.get('emotion', 'neutral'), src.get('question', 'rise'))
-        return voice.render({'items': items, 'cents': src.get('cents', 0.0), 'time': src.get('time', 1.0)}, moved,
-                            dsp.seed_for(seed, 'layer', index), n)
+        items, _, moved = babble.planned(src)
+        return voice.render({'items': items, 'contour': src.get('contour'), 'cents': src.get('cents', 0.0), 'time': src.get('time', 1.0)},
+                            moved, dsp.seed_for(seed, 'layer', index), n)
     if kind == 'blips':
         return blips.render(src, src['settings'], n)
     if kind == 'call':
@@ -135,20 +144,20 @@ def past_the_end(src, frames):
     return None
 
 
-def _sample(src, n, channels, loop, samples, seed=0, info=None):
+def _sample(src, n, channels, loop, samples, seed=0, info=None, env=None):
     """A sample layer's recording (samples.py): reversed when asked, from `offset` seconds of the recording, moved by
     `cents` (band-limited resampling, so a recording played higher is also shorter), placed for the sound's channels
-    as an instrument layer is, and cut or padded to the layer's length. `time_stretch` lengthens (or shortens) it
-    without a change of pitch first (stretch.py)."""
+    as an instrument layer is, by what the layer's envelope `env` lets through of it, and cut or padded to the layer's
+    length. `time_stretch` lengthens (or shortens) it without a change of pitch first (stretch.py)."""
     if loop:
         raise ValueError('a sample source cannot be the bed of a loop; play it as an event (a shorter layer)')
     if samples is None:
         raise ValueError('a sample layer plays a recording of a sound library: render with --samples LIBRARY '
                          '(sfx.py samples)')
-    x = samples.recording(src['library'], src['file'], src.get('denoise'))
+    recording = samples.recording(src['library'], src['file'], src.get('denoise'))
     if src.get('reverse'):
-        x = x[::-1]
-    why = past_the_end(src, len(x))
+        recording = recording[::-1]
+    why = past_the_end(src, len(recording))
     if why:
         raise ValueError(why)
     start = curves.samples(src.get('offset', 0.0))
@@ -158,19 +167,105 @@ def _sample(src, n, channels, loop, samples, seed=0, info=None):
     # only the part of the recording the layer can reach is processed (with a margin for the transforms' edges): four
     # octaves down, a 30 s recording would otherwise become eight minutes of samples
     margin = SAMPLE_MARGIN + (timestretch.SMEAR_N if ts and ts.get('method') == 'smear' else timestretch.N) * bool(ts)
-    heard = int(math.ceil(n * 2 ** (cents / 1200)))
-    need = (timestretch.reach(heard, factor, ts.get('keep_attack_ms', 0.0)) if ts else heard) + margin
-    x = x[start:start + need]
+    x = recording[start:start + timestretch.reads(src, n) + margin]
+    own = _as_heard(src, recording, env) if recording.shape[1] > 1 else None
     if ts:
         x = timestretch.stretch(x, factor, ts.get('method', 'phase-locked'), ts.get('keep_attack_ms', 0.0), seed)
-    x = recorded.placed(recorded.detune(x, cents), channels)
+    x = recorded.placed(recorded.detune(x, cents), channels, own)[:n]
     if info is not None and len(x) < n:
         whole = float(np.sqrt(np.mean(x ** 2)))
         info['ends'] = len(x)
         info['end_level'] = float(np.sqrt(np.mean(x[-curves.samples(RUN_OUT_TAIL_S):] ** 2))) / whole if whole > 0 else 0.0
     out = np.zeros((n,) + x.shape[1:])
-    out[:min(n, len(x))] = x[:n]
+    out[:len(x)] = x
+    if info is not None:
+        info['take'] = (recording, out, _played(src, len(recording)))
     return out
+
+
+def _as_heard(src, recording, env):
+    """A two-channel recording with each frame as loud as a sample layer under the envelope `env` plays it, which says which of its channels is the louder there: read from the
+    recording, not from the layer, into which a stretch smears what lies beside the cut."""
+    ts, speed = src.get('time_stretch'), 2 ** (float(src.get('cents', 0.0)) / 1200)
+    edges = np.arange(len(recording) + 1) - curves.samples(src.get('offset', 0.0))
+    so_far = np.concatenate([[0.0], np.cumsum(env ** 2)])                                          # level where the envelope is shut, so what plays there weighs nothing
+    weight = sum(np.diff(np.interp(at / speed, np.arange(len(so_far)), so_far))
+                 for at in (timestretch.when(edges, ts['factor'], ts.get('keep_attack_ms', 0.0)) if ts else [edges]))
+    return recording * np.sqrt(weight)[:, None]
+
+
+def _played(src, end):
+    """What gives the first and the last place in a sample layer's recording of `end` samples (turned round first with `reverse`), in samples, that its samples
+    `a` to `b` play."""
+    ts = src.get('time_stretch')
+    start, speed = curves.samples(src.get('offset', 0.0)), 2 ** (float(src.get('cents', 0.0)) / 1200)
+
+    def played(a, b):
+        places = timestretch.played(a * speed, b * speed, ts['factor'], ts.get('keep_attack_ms', 0.0)) if ts else (a * speed, b * speed)
+        return tuple(min(end, start + place) for place in places)
+    return played
+
+
+def plays_silence(layer, samples, env=None):
+    """Whether a sample layer plays its recording only where the file holds plain silence, as far as its envelope is open."""
+    src = layer['source']
+    if src['type'] != 'sample':
+        return False
+    end = len(samples.recording(src['library'], src['file'], src.get('denoise')))
+    played = _played(src, end)
+    for a, b in _opened(_envelope(layer, max(1, curves.samples(layer['length']))) if env is None else env, RESIDUE_DB):
+        first, last = played(a, b - 1)
+        if src.get('reverse'):
+            first, last = end - 1 - last, end - 1 - first
+        if not samples.silent(src['library'], src['file'], first, last):
+            return False
+    return True
+
+
+def _steps(frames, lead=0):
+    """The mean power of frames (n x channels, or mono) in steps of LEVEL_STEP_S, the first step beginning `lead` samples before them."""
+    step = curves.samples(LEVEL_STEP_S)
+    power = np.concatenate([np.zeros(lead), np.mean(frames.reshape(len(frames), -1) ** 2, axis=1)])
+    return np.add.reduceat(power, np.arange(0, len(power), step)) / step
+
+
+def _opened(env, from_db):
+    """The stretches of samples, (first, end) each, in which an envelope is above `from_db` of its highest."""
+    held = np.concatenate([[False], env > np.max(env) * 10 ** (from_db / 20), [False]])
+    edges = np.flatnonzero(held[1:] != held[:-1])
+    return list(zip(edges[::2], edges[1::2]))
+
+
+def _plays_nothing(recording, take, played, opened):
+    """{'from_s', 'to_s', 'begins_s'} when a take is next to silent beside its recording: the stretch of the recording it plays while its envelope is open, and
+    where the recording's sound begins, in the recording's own seconds; None otherwise. `take`: the layer's samples as they are played, moved in pitch
+    and stretched; `played`: the places in the recording that a stretch of them plays (_played); `opened`: where the envelope is (_opened)."""
+    if not opened:
+        return None                                      # its envelope keeps it shut: another take would not be heard either
+    first, end = opened[0][0], opened[-1][1]
+    levels = _steps(recorded.placed(recording, 1 if take.ndim == 1 else 2))           # as the sound's channels play it, like the take
+    top = float(np.max(levels))
+    heard = np.zeros_like(take)
+    for a, b in opened:
+        heard[a:b] = take[a:b]
+    if float(np.max(_steps(heard[first:end]))) > top * 10 ** (NOTHING_DB / 10):
+        return None
+    begins = int(np.argmax(levels >= top * 10 ** (BEGINS_DB / 10)))
+    from_s, to_s = (round(place / RATE, 3) for place in played(first, end))
+    return {'from_s': from_s, 'to_s': to_s, 'begins_s': round(begins * LEVEL_STEP_S, 3)}
+
+
+def _faded(take, env):
+    """{'db', 'loudest_s'} when a take's envelope takes FADED_DB or more off the loudest step of its samples as they are played, where the envelope is not shut:
+    how much, and when that step comes in the layer. A recording rises and falls by itself, and a decay from its first instant on hides what comes late."""
+    gain = np.maximum(env, 0.0) / max(float(np.max(env)), 1e-30)
+    gain = gain if take.ndim == 1 else gain[:, None]
+    before, after = _steps(take * (gain > 0)), _steps(take * gain)
+    loudest = float(np.max(before))
+    if loudest <= 0.0 or float(np.max(after)) > loudest * 10 ** (-FADED_DB / 10):
+        return None                                      # nothing sounds, or it stays about as loud
+    took = 10 * math.log10(loudest / max(float(np.max(after)), 1e-30))
+    return {'db': round(took, 1), 'loudest_s': round(int(np.argmax(before)) * LEVEL_STEP_S, 2)}
 
 
 def _envelope_points(layer, n):
@@ -254,6 +349,15 @@ def layer_signal(layer, seed, index, channels=1, loop=False, instruments=None, s
         sig = sig * (gain if sig.ndim == 1 else gain[:, None])
     if env is None:
         env = _envelope(layer, n, loop)
+    still = plays_silence(layer, samples, env)
+    if still:
+        sig = np.zeros_like(sig)        # a change of rate, pitch or length rang what sounds beside the cut into it
+    if info is not None and 'take' in info:
+        recording, take, played = info.pop('take')
+        if still:
+            take = np.zeros_like(take)
+        info['nothing'] = _plays_nothing(recording, take, played, _opened(env, NOTHING_DB))
+        info['faded'] = None if info['nothing'] else _faded(take, env)
     if info is not None and 'ends' in info:
         info['level_there'] = float(env[min(info['ends'], n - 1)]) * info['end_level']
     if info is not None and info.get('stray'):           # a tick the layer ends or fades before is not in the sound
@@ -264,7 +368,7 @@ def layer_signal(layer, seed, index, channels=1, loop=False, instruments=None, s
         sig = np.zeros_like(sig)        # the envelope closed before the source first sounded: only its filters' pre-ringing and round-off
     elif whole > 0.0 and float(np.max(np.abs(sig))) < whole * RESIDUE:
         sig = np.zeros_like(sig)        # the envelope left only residue of the layer, under what a 24-bit file holds beneath its peak
-    if layer.get('surge_fx'):
+    if layer.get('surge_fx') and not still:              # silence has no effects, and none of a take recorded when it rang
         if getattr(instruments, 'fx', None) is None:
             raise ValueError("a layer's Surge effects are takes kept beside the project: render it with sfx.py render")
         sig = instruments.effects(layer, sig, seed, index, channels, samples)
@@ -346,13 +450,14 @@ def _tidy_ending(x):
 
 def _layer_report(layer, frames, start, info=None):
     """What a layer contributes before the chain: its source, peak in dB and when it peaks in the sound, in seconds;
-    with `runs_out_s` and `length_s` when its recording ended while the envelope still held it (a hole in the sound)."""
+    with `runs_out_s` and `length_s` when its recording ended while the envelope still held it (a hole in the sound), and with
+    `plays_nothing` when the take it plays is next to silent, or `faded` when its envelope hides that take's loudest part."""
     source = layer.get('source', {})
     name = (f"{source['library']}/{source['file']}" if source.get('type') == 'sample' else
             f"surge:{source['patch']}" if source.get('type') == 'surge' else source.get('type', ''))
     level = np.max(np.abs(frames.reshape(len(frames), -1)), axis=1) if len(frames) else np.zeros(1)
     top = int(np.argmax(level))
-    out = {'source': name, 'peak_db': round(20 * math.log10(max(float(level[top]), 1e-10)), 1),
+    out = {'source': name, 'peak_db': round(20 * math.log10(max(float(level[top]), 10 ** (UNHEARD_DB / 20))), 1),
            'peak_s': round((start + top) / RATE, 3)}
     own = max(1, curves.samples(layer['length']))             # its effects may ring on past it
     ends = info.get('ends') if info else None
@@ -362,14 +467,58 @@ def _layer_report(layer, frames, start, info=None):
     if ends is not None and info.get('level_there', 0.0) >= RUN_OUT_LEVEL and own - ends >= RUN_OUT_MIN_S * RATE:
         out['runs_out_s'] = round(ends / RATE, 3)
         out['length_s'] = round(own / RATE, 3)
+    if info and info.get('nothing'):
+        out['plays_nothing'] = info['nothing']
+    if info and info.get('faded'):
+        out['faded'] = info['faded']
     if info and info.get('stray'):
         out['stray_attacks_s'] = [round((start + k) / RATE, 3) for k in info['stray']]
     return out
 
 
-def render_sound(spec, seed, channels=1, instruments=None, samples=None, report=None):
+def inaudible(row, rows):
+    """Whether a layer's row (_layer_report), one of its sound's `rows`, is of a layer nobody hears: silent, or a take that plays nothing, unless its gain brings
+    it near the sound's loudest layer (the sound is levelled afterwards, so how high both lie says nothing)."""
+    return row['peak_db'] <= UNHEARD_DB or 'plays_nothing' in row and row['peak_db'] < max(other['peak_db'] for other in rows) - RAISED_DB
+
+
+def _voices_together(report, layers, placed, total, samples):
+    """Write into the rows of `report` which recorded voices sound at once: `sounds_with`, [[another layer, seconds]], for every two layers that play different
+    recordings of a person or an animal and are heard. `placed`: each layer's (start, frames) in a sound, or a loop's period, of `total` samples."""
+    step = curves.samples(LEVEL_STEP_S)
+    voices = []
+    for number, (row, layer, (start, frames)) in enumerate(zip(report, layers, placed), 1):
+        source = layer['source']
+        if source['type'] == 'sample' and not inaudible(row, report) and samples.voiced(source['library'], source['file']):
+            power = np.zeros(-(-total // step))
+            own = _steps(frames, lead=start % step)
+            np.add.at(power, (start // step + np.arange(len(own))) % len(power), own)
+            voices.append((number, row, 10 * np.log10(power + 1e-30)))
+    top = max((float(np.max(level)) for _, _, level in voices), default=0.0)
+    for (_, row, x), (number, other, y) in itertools.combinations(voices, 2):
+        both = (np.maximum(x, y) > top - TOGETHER_FROM_DB) & (np.abs(x - y) < TOGETHER_DB)
+        if row['source'] != other['source'] and np.any(both):
+            row.setdefault('sounds_with', []).append([number, round(float(np.sum(both)) * LEVEL_STEP_S, 2)])
+
+
+def _mixed(layers):
+    """Whether a sound plays recordings beside synthesized layers, and nothing that leads by its nature: talk or an instrument."""
+    types = {layer['source']['type'] for layer in layers}
+    return 'sample' in types and len(types) > 1 and types.isdisjoint(LEADS)
+
+
+def _balance(balance, layers, report, takes, whole, loop=False):
+    """Write into `balance`, a dict, how far the recordings of a sound lie over its other layers: `recordings_over_lu`, before the chain. `takes`: what the recorded
+    layers add to `whole`. Nothing where every take plays nothing, which a note of its own says."""
+    if any(layer['source']['type'] == 'sample' and 'plays_nothing' not in row for layer, row in zip(layers, report)):
+        over = loudness.over(takes, whole - takes, loop)
+        if over is not None:
+            balance['recordings_over_lu'] = round(over, 1)
+
+
+def render_sound(spec, seed, channels=1, instruments=None, samples=None, report=None, voices=False, balance=None):
     """A one-shot sound {'layers': [...], 'chain': {...}} as frames (n x channels). `report`, a list, receives what each
-    layer contributes."""
+    layer contributes and, with `voices`, which recorded voices sound at once; `balance`, a dict beside it, how far the recordings lie over the rest."""
     rendered = []
     for i, layer in enumerate(spec['layers']):
         start = curves.samples(layer.get('start', 0.0))
@@ -380,9 +529,17 @@ def render_sound(spec, seed, channels=1, instruments=None, samples=None, report=
         if report is not None:
             report.append(_layer_report(layer, rendered[-1][1], start, info))
     total = max(start + len(frames) for start, frames in rendered)
+    if report is not None and voices:
+        _voices_together(report, spec['layers'], rendered, total, samples)
     out = np.zeros((total, channels))
     for start, frames in rendered:
         out[start:start + len(frames)] += frames
+    if balance is not None and _mixed(spec['layers']):
+        takes = np.zeros_like(out)
+        for (start, frames), layer in zip(rendered, spec['layers']):
+            if layer['source']['type'] == 'sample':
+                takes[start:start + len(frames)] += frames
+        _balance(balance, spec['layers'], report, takes, out)
     out = _chain(out, spec.get('chain'))
     if out.ndim == 1:
         out = out[:, None]
@@ -426,11 +583,12 @@ def _over_the_rest(frames, start, mix):
     return round(min(60.0, 10 * math.log10(max(float(np.sum(e[band])), 1e-20) / max(float(np.sum(r[band])), 1e-20))), 1)
 
 
-def render_loop(spec, seed, channels, seconds, instruments=None, samples=None, report=None):
+def render_loop(spec, seed, channels, seconds, instruments=None, samples=None, report=None, voices=False, balance=None):
     """One period of a loop of `seconds` as frames (period x channels); see the module's notes."""
     period = max(1, curves.samples(seconds))
     out = np.zeros((period, channels))
-    events = []
+    takes = np.zeros_like(out) if balance is not None and _mixed(spec['layers']) else None
+    events, placed = [], []
     for i, layer in enumerate(spec['layers']):
         bed = is_bed(layer, period)
         info = {}
@@ -438,14 +596,22 @@ def render_loop(spec, seed, channels, seconds, instruments=None, samples=None, r
                        layer.get('pan', 0.0),
                        channels)
         _fold(out, frames, curves.samples(layer.get('start', 0.0)))
+        if takes is not None and layer['source']['type'] == 'sample':
+            _fold(takes, frames, curves.samples(layer.get('start', 0.0)))
+        if voices:
+            placed.append((curves.samples(layer.get('start', 0.0)), frames))
         if report is not None:
             report.append(_layer_report(layer, frames, curves.samples(layer.get('start', 0.0)), info))
-            if not bed and len(frames) <= EVENT_MAX_S * RATE and len(spec['layers']) > 1:
+            if not bed and len(frames) <= EVENT_MAX_S * RATE and 2 * len(frames) < period and len(spec['layers']) > 1:
                 events.append((report[-1], frames, curves.samples(layer.get('start', 0.0))))
     for row, frames, start in events:
         over = _over_the_rest(frames, start, out)
         if over is not None:
             row['over_rest_db'] = over
+    if report is not None and voices:
+        _voices_together(report, spec['layers'], placed, period, samples)
+    if takes is not None:
+        _balance(balance, spec['layers'], report, takes, out, loop=True)
     out = _chain(out, spec.get('chain'), loop=True)
     return _dc_block(out, loop=True)
 

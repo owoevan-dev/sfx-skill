@@ -11,14 +11,38 @@ from pathlib import Path
 
 import numpy as np
 
-from . import (VERSION, RATE, audition, babble, blips, check, dsp, dynamics, instruments, level, licences, loudness, measure, rounds,
-               surge, surgefx, synth, variants, voice, wav)
+from . import (VERSION, RATE, audition, babble, blips, catalogue, check, dsp, dynamics, fetch, instruments, level, licences, loudness, measure,
+               rounds, surge, surgefx, synth, variants, voice, wav)
 from . import ffmpeg as finder
 from .samples import Library as SampleLibrary, SampleError
 
 
+MISSING_SHOWN = 6                # of the recordings a render lacks, by name
+
+
 class RenderError(Exception):
     """The render cannot start or finish."""
+
+
+class RecordingsMissing(RenderError):
+    """The project plays recordings of this project's release that are not on this computer, or not in the libraries at `folders` where the caller named
+    some: `rows`, the list's entries of them (fetch.py brings them)."""
+
+    def __init__(self, rows, others=(), folders=()):
+        self.rows, self.others, self.folders = rows, others, folders
+        super().__init__(self.told())
+
+    def told(self, held=(), near=None):
+        """What is missing, with the size of what is to be fetched: not of those the library at `near` holds (`held`, their (pack, file)), which a fetch copies."""
+        rows, one = self.rows, len(self.rows) == 1
+        names, away = [fetch.name_of(r) for r in rows], [r for r in rows if (r['library'], r['file']) not in held]
+        where = f"in the sample library at {', '.join(map(str, self.folders))}" if self.folders else 'on this computer'
+        size = f'{catalogue.size_text(fetch.total(away))} to fetch from its release' if away else 'nothing to fetch'
+        if held and near:
+            size += f"; {len(held)} of them {'is' if len(held) == 1 else 'are'} in the library at {near} and {'is' if len(held) == 1 else 'are'} copied from there"
+        return (f"{len(rows)} recording{'' if one else 's'} this project plays {'is' if one else 'are'} not {where} ({size}): {', '.join(names[:MISSING_SHOWN])}"
+                + (f' and {len(names) - MISSING_SHOWN} more' if len(names) > MISSING_SHOWN else '')
+                + (f'. {fetch.not_the_releases(self.others)}' if self.others else ''))
 
 
 def file_key(sound_id, variant):
@@ -171,17 +195,31 @@ def _refine(items, plan, ceiling):
     return target, gains, limited_by
 
 
-def _synthesize(sound, spec, seed, provider, library=None, report=None):
+def _is_real(sound, spec, library):
+    """Whether a sound with recordings is of something the world makes, going by its category; a voice only where one of them is a cry."""
+    return library is not None and (sound['category'] in ('impact', 'foley', 'ambience') or sound['category'] == 'voice' and any(
+        library.voiced(layer['source']['library'], layer['source']['file']) for layer in spec['layers'] if layer['source']['type'] == 'sample'))
+
+
+def _synthesize(sound, spec, seed, provider, library=None, report=None, balance=None):
     """(frames, loudness the level step goes by, true peak): a loop read as it plays on, a one-shot as it is. `report`
-    receives what each layer contributes."""
+    receives what each layer contributes, `balance` how far the recordings of a sound of something real lie over its other layers."""
+    voices = library is not None and sound['category'] == 'voice'
+    balance = balance if _is_real(sound, spec, library) else None
     if sound.get('loop'):
         audio = synth.render_loop(spec, seed=seed, channels=sound['channels'], seconds=sound['loop']['seconds'],
-                                  instruments=provider, samples=library, report=report)
+                                  instruments=provider, samples=library, report=report, voices=voices, balance=balance)
         level_lufs = loudness.loop_integrated(audio)
         return audio, (-np.inf if level_lufs is None else level_lufs), loudness.loop_true_peak_db(audio)
     audio = synth.render_sound(spec, seed=seed, channels=sound['channels'], instruments=provider, samples=library,
-                               report=report)
+                               report=report, voices=voices, balance=balance)
     return audio, loudness.brief(audio), loudness.true_peak_db(audio)
+
+
+def _why_silent(items):
+    """What a render says after the file that came out silent: the takes of it that play nothing."""
+    silent = next((it for it in items if not (math.isfinite(it['true_peak']) and math.isfinite(it['loudness']))), {'layers': ()})
+    return ''.join(f"; layer {number} ({row['source']}): {check.quiet_take(row)}" for number, row in enumerate(silent['layers'], 1) if 'plays_nothing' in row)
 
 
 def _recordings(items, library):
@@ -200,7 +238,7 @@ def _within(path, folder):
 
 def _effects(proj, folder, config, record, music_skill, players, library):
     """The project's effect takes (surgefx.Effects), every layer's checked before the render makes its folder (a take whose own dry take is
-    still to be recorded is known later); None for a project whose layers have none."""
+    still to be recorded is known later, and a layer that plays plain silence has none); None for a project whose layers have none."""
     layers = [(sound, v, i, layer) for sound in proj['sounds'] for v in range(sound['variants'])
               for i, layer in enumerate(variants.spec_for(sound, proj['seed'], v)[0]['layers']) if layer.get('surge_fx')]
     if not layers:
@@ -208,6 +246,8 @@ def _effects(proj, folder, config, record, music_skill, players, library):
     fx = surgefx.Effects(folder, config, music_skill, record=record)
     for sound, v, i, layer in layers:
         try:
+            if synth.plays_silence(layer, library):
+                continue
             feeds = players.feeds(layer['source'], library)
             key = None if feeds is None else fx.key(layer, sound['channels'], dsp.seed_for(proj['seed'], sound['id'], v), i, feeds)
             fx.check(layer, key)
@@ -241,8 +281,7 @@ def timing(spec, frames):
         if src.get('type') == 'blips':
             return blips.timing_table(src, src['settings'], start_s=float(layer.get('start', 0.0)), frames=frames)
         if src.get('type') == 'babble':
-            items, pieces, moved = babble.plan(src['text'], src['settings'], src['dialect']['name'], src['dialect']['syllables'],
-                                               src.get('emotion', 'neutral'), src.get('question', 'rise'))
+            items, pieces, moved = babble.planned(src)
             events, _ = voice.lay_out(items, moved, float(src.get('time', 1.0)))
             return babble.table(src['text'], pieces, items, events, start_s=float(layer.get('start', 0.0)), frames=frames)
     return None
@@ -275,6 +314,11 @@ def _ready(proj, players, library):
                 raise RenderError(f"{sound['id']}: {why}. Layer them in separate sounds, or use other recordings")
 
 
+def _sources(sound):
+    """What a sound of a project plays: its layers' sources, or its bank, which names a voice as they do."""
+    return [sound['bank']] if sound.get('bank') else [layer['source'] for layer in sound.get('layers', ())]
+
+
 def render(proj, out_dir, config=None, samples=None, ffmpeg=None, page=True, takes=None, record_takes=False, music_skill=None,
            partial=False, previous=None, notes=None):
     """Render a validated project (project.validate) into out_dir; returns the report. `config` (music-production's
@@ -284,7 +328,8 @@ def render(proj, out_dir, config=None, samples=None, ffmpeg=None, page=True, tak
     `takes` is the folder of the project's Surge takes, and only `record_takes` lets a missing take be played by Surge
     (surge.py; `music_skill` names the music-production folder if it is not where it is usually found). `partial` says that
     the project holds some of its sounds only (--sound); `previous` is an earlier render for the page (rounds.py) and `notes` its
-    words on each sound. What would stop it on a layer is found before it makes its folder (_ready); one that stops later keeps the folder and says
+    words on each sound. Recordings of this project's release that are not on this computer stop it first, all named together
+    (RecordingsMissing). What would stop it on a layer is found before it makes its folder (_ready); one that stops later keeps the folder and says
     to render into a new one."""
     started = time.time()
     out = Path(out_dir)
@@ -294,7 +339,6 @@ def render(proj, out_dir, config=None, samples=None, ffmpeg=None, page=True, tak
         rounds.load(previous, out, [s['id'] for s in proj['sounds']], partial)      # before anything is written
     if takes is not None and _within(out, takes):
         raise RenderError(f"{out} is in the project's {surge.FOLDER}, which holds only takes: render into another folder")
-    surge_takes = _surge_takes(proj, takes, config, record_takes, music_skill)
     provider = instruments.Provider(config, out / 'instruments') if config else None
     library = None
     if samples:
@@ -304,8 +348,12 @@ def render(proj, out_dir, config=None, samples=None, ffmpeg=None, page=True, tak
             library = SampleLibrary(samples, ffmpeg)
         except SampleError as error:
             raise RenderError(str(error)) from None
-    fx = _effects(proj, takes, config, record_takes, music_skill, surge.Players(provider, surge_takes), library)
+    missing, others = fetch.lacking(proj, library)
+    if missing:                                          # all of them at once, before anything is made
+        raise RecordingsMissing(missing, others, library.folders if library else ())
+    surge_takes = _surge_takes(proj, takes, config, record_takes, music_skill)
     _ready(proj, surge.Players(provider, surge_takes), library)
+    fx = _effects(proj, takes, config, record_takes, music_skill, surge.Players(provider, surge_takes), library)
     try:
         (out / 'master').mkdir(parents=True, exist_ok=False)      # the render's claim on the folder: a second one at once stops here
     except FileExistsError:
@@ -323,16 +371,16 @@ def render(proj, out_dir, config=None, samples=None, ffmpeg=None, page=True, tak
                 spec, drawn, params = variants.spec_for(sound, proj['seed'], v)
                 spec = variants.with_style(spec, proj.get('style'), sound.get('style', True))
                 seed = dsp.seed_for(proj['seed'], sound['id'], v)
-                layers = []
+                layers, balance = [], {}
                 if fx is not None:
                     fx.context = (sound['id'], v)
                 try:
-                    audio, level_lufs, peak = _synthesize(sound, spec, seed, provider, library, layers)
+                    audio, level_lufs, peak = _synthesize(sound, spec, seed, provider, library, layers, balance)
                 except (ValueError, instruments.InstrumentError, SampleError) as error:
                     raise RenderError(f"{sound['id']}: {error}") from None
                 items.append({'sound': sound, 'variant': v, 'key': file_key(sound['id'], v), 'spec': spec,
                               'drawn': drawn, 'params': params, 'seed': seed, 'audio': audio,
-                              'loudness': level_lufs, 'true_peak': peak, 'layers': layers})
+                              'loudness': level_lufs, 'true_peak': peak, 'layers': layers, 'balance': balance})
         ceiling = proj['level']['ceiling_dbtp']
         limit_db = proj['level'].get('limit_db', 0.0)
         for it in items:
@@ -343,7 +391,7 @@ def render(proj, out_dir, config=None, samples=None, ffmpeg=None, page=True, tak
                                 'group': it['sound']['id'] if it['sound'].get('bank') else None} for it in items],
                               proj['level']['mode'], ceiling, limit_db, proj['level'].get('target_lufs'))
         except ValueError as error:
-            raise RenderError(str(error)) from None
+            raise RenderError(f'{error}{_why_silent(items)}') from None
         if proj['level']['mode'] == 'match' and limit_db > 0 and any(v > 0 for v in plan['over_db'].values()):
             plan['target_lufs'], plan['gains'], plan['limited_by'] = _refine(items, plan, ceiling)
         holds = _what_holds(items, plan, ceiling, limit_db, proj['level'].get('target_lufs'))
@@ -360,6 +408,7 @@ def render(proj, out_dir, config=None, samples=None, ffmpeg=None, page=True, tak
                      'loudness_before_lufs': it['loudness'] if math.isfinite(it['loudness']) else None,
                      'true_peak_before_dbtp': it['true_peak'],
                      'limited_db': limited, 'frames': int(len(audio)), 'layers': it['layers'], 'spec': it['spec']}
+            entry.update(it['balance'])
             if it['params'] is not None:
                 entry['params'] = it['params']
             timed = timing(it['spec'], len(audio))
@@ -370,7 +419,7 @@ def render(proj, out_dir, config=None, samples=None, ffmpeg=None, page=True, tak
             if heard:
                 entry['recordings'] = heard                 # takes differ between variants, and so can what a file must credit
             by_sound.setdefault(it['sound']['id'], []).append(entry)
-        sounds = []
+        sounds, talking = [], {source['voice'] for sound in proj['sounds'] for source in _sources(sound) if source.get('voice') and source.get('type') != 'call'}
         for sound in proj['sounds']:
             record = {k: sound[k] for k in ('id', 'category', 'use', 'channels', 'trim_db', 'notes', 'vary')}
             if sound.get('peak_at') is not None:
@@ -396,6 +445,12 @@ def render(proj, out_dir, config=None, samples=None, ffmpeg=None, page=True, tak
                              for layer in it['spec']['layers'] if layer.get('source', {}).get('type') == 'sample'})
             if played:
                 record['recordings'] = played
+                heard = {row['source'] for v in record['variants'] for row in v['layers'] if not synth.inaudible(row, v['layers'])}
+                cries = [name for name in played if name in heard and library.voiced(*name.split('/', 1))]
+                if cries:
+                    record['cries'] = cries             # those a person's or an animal's throat makes
+            if not (partial or 'cries' in record) and any(source.get('type') == 'call' and source['voice'] not in talking for source in _sources(sound)):
+                record['synthesized_cry'] = True        # a call in a voice nobody talks in
             sounds.append(record)
         resolved = {'schema': proj['schema'], 'made_by': f'sound-effects {VERSION}', 'title': proj['title'],
                     'seed': proj['seed'], 'rate': RATE,

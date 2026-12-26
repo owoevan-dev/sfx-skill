@@ -41,6 +41,7 @@ class Recipe:
     rules: tuple = field(default=())   # (rule as written into the recipe, its source)
     use: str = 'one_shot'              # 'loop': build also receives 'seconds', the loop's length, and makes beds of it
     crackle: bool = False              # its sound crackles on purpose (debris, sparks): isolated clicks are designed
+    stands_for: str = ''               # for a recipe of something the world makes: the words that find recordings of it
 
     def param(self, name):
         for p in self.params:

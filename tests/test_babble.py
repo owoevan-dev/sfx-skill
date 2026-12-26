@@ -82,9 +82,8 @@ class TheTextRule(unittest.TestCase):
         gs, ps = babble.pieces('666 哈哈 🎉👍🏽 ok?!')
         kinds = [('unit' if 'unit' in p else 'gap' if 'gap' in p else 'pause') for p in ps]
         self.assertEqual(kinds, ['unit', 'unit', 'unit', 'gap', 'unit', 'unit', 'gap', 'unit', 'pause'])
-        self.assertEqual([p for p in ps if 'pause' in p][0]['pause'], '?')                 # a run of marks: one pause, the strongest
-        self.assertEqual([babble.pieces(t)[1][-1]['pause'] for t in ('ok!?', 'ok.?', 'ok.!', 'ok?.')], ['?', '?', '!', '?'])
-        self.assertTrue([p for p in ps if 'pause' in p][0]['end'])
+        self.assertEqual([p['end'] for t in ('ok?!', 'ok,.', 'ok.,', 'ok,-') for p in babble.pieces(t)[1][1:]], [True, True, True, False])      # a run of marks is one pause, a
+        self.assertTrue([p for p in ps if 'pause' in p][0]['end'])                                                                     # sentence's end where one of them ends one
         self.assertEqual(units('……'), [])
         self.assertEqual([babble.kind(c) for c in '…‥⋯︙︰'], ['end'] * 5)   # the ellipses, also in vertical text
         self.assertEqual(babble.kind('ⸯ'), 'letter')                                     # a vertical tilde is a modifier letter
@@ -185,25 +184,28 @@ class TheProsody(unittest.TestCase):
         syl = babble.dialect_syllables(None, 'default')
         said, asked = (babble.plan(t, v, 'default', syl)[0] for t in ('Are you ready.', 'Are you ready?'))
         self.assertEqual([i.get('syllable') for i in said], [i.get('syllable') for i in asked])
-        notes = lambda items: [i['note'] for i in items if 'syllable' in i]
-        self.assertGreater(notes(asked)[-1], notes(asked)[-2])
-        self.assertLess(notes(said)[-1], notes(said)[-2])
+        ends = lambda items: [i['to'] for i in items if 'syllable' in i]
+        self.assertGreater(ends(asked)[-1], max(ends(asked)[:-1]))
+        self.assertLess(ends(said)[-1], min(ends(said)[:-1]))
         flat = babble.plan('Are you ready?', v, 'default', syl, question='fall')[0]
-        self.assertLess(notes(flat)[-1], notes(asked)[-1])
+        self.assertEqual(ends(flat), ends(said))
+        level = [i for i in babble.plan('Are you ready?', v, 'default', syl, question='level')[0] if 'syllable' in i][-1]
+        self.assertEqual(level['note'], level['to'])
 
     def test_a_short_question_rises_and_a_short_statement_falls(self):
-        """In a phrase of two syllables the declination is as wide as the question's rise: the last syllable must still rise above the one
-        before, by at least a quarter of the range."""
+        """In a phrase of one or two syllables too, whose accent stands right before its ending: the last syllable itself moves, by at least a
+        quarter of the range, and a question ends above all of it, a statement under it."""
         v = voice.settings({'kind': 'human', 'pitch': 150, 'range': 6})
         syl = babble.dialect_syllables(None, 'default')
-        for word in ('Really', 'Okay', 'Hello', 'Sure', '\u4f60\u597d', 'Yes yes'):
-            notes = lambda text: [i['note'] for i in babble.plan(text, v, 'default', syl)[0] if 'syllable' in i]
-            asked, said = notes(word + '?'), notes(word + '.')
-            self.assertGreaterEqual(asked[-1] - asked[-2], 0.25 * 6 - 1e-9, word)
-            for ending in ('\u2049\ufe0f', '!\u2049\ufe0f'):                  # an exclamation question mark in its emoji spelling, alone and
-                emoji = notes(word + ending)                                # after a plain one: the strongest of the run, by its base
-                self.assertGreaterEqual(emoji[-1] - emoji[-2], 0.25 * 6 - 1e-9, (word, ending))
-            self.assertLess(said[-1], said[-2], word)
+        for word in ('Really', 'Okay', 'Hello', 'Sure', '\u4f60\u597d', 'Yes yes', 'No', '\u8ab0'):
+            moves = lambda text: [(i['note'], i['to']) for i in babble.plan(text, v, 'default', syl)[0] if 'syllable' in i]
+            for ending in ('?', '\u2049\ufe0f', '!\u2049\ufe0f'):             # an exclamation question mark in its emoji spelling, alone and
+                asked = moves(word + ending)                                # after a plain one: the strongest of the run, by its base
+                self.assertGreaterEqual(asked[-1][1] - asked[-1][0], 0.25 * 6 - 1e-9, (word, ending))
+                self.assertEqual(max(max(m) for m in asked), asked[-1][1], (word, ending))
+            said = moves(word + '.')
+            self.assertGreaterEqual(said[-1][0] - said[-1][1], 0.25 * 6 - 1e-9, word)
+            self.assertEqual(min(min(m) for m in said), said[-1][1], word)
 
     def test_a_mark_that_opens_a_line_is_no_pause(self):
         """A quotation mark or a bracket before the first word adds no silence before the voice."""

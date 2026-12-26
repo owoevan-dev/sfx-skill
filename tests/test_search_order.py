@@ -57,6 +57,42 @@ class OrderOfAProject(unittest.TestCase):
         self.assertEqual(self.names('x', index=index), ['thing', 'other', 'tagged'])
 
 
+class WordsOnlyTagsHold(unittest.TestCase):
+    """People tag a recording with whatever goes with it: a bark tagged "wolf" and "howl" is no howl."""
+
+    def names(self, index, text):
+        return [f['file'] for f in samples.find(index, text, project='x')]
+
+    def test_the_more_of_them_the_later_it_comes_however_clean(self):
+        index = library(rec('tags', title='Barking 4', labels=['Bark', 'Dog'], tags=['wolf', 'howl'], clean=59.0), rec('title', title='A howl', labels=['Dog'], tags=['wolf'], clean=40.0),
+                        rec('label', title='Night', labels=['Howl'], tags=['wolf'], clean=20.0), rec('between', title='A howl', labels=['Wolf'], clean=15.0),
+                        rec('both', title='Wolf howl', labels=['Wolf', 'Howl'], clean=10.0))
+        self.assertEqual(self.names(index, 'wolf howl'), ['both', 'between', 'title', 'label', 'tags'])
+
+    def test_it_holds_for_those_with_some_of_the_words(self):
+        index = library(rec('tags', title='Barking 4', labels=['Bark'], tags=['wolf', 'howl'], clean=59.0), rec('title', title='A howl', tags=['wolf'], clean=20.0))
+        self.assertEqual(self.names(index, 'grey wolf howl'), ['title', 'tags'])
+
+    def test_one_word_is_searched_as_before(self):
+        index = library(rec('tags', title='Barking 4', tags=['wolf'], clean=59.0), rec('label', title='Night', labels=['Wolf'], clean=20.0), rec('title', title='A wolf', clean=10.0))
+        self.assertEqual(self.names(index, 'wolf'), ['title', 'label', 'tags'])
+
+    def test_two_words_written_as_one_are_both(self):
+        index = library(rec('toy', title='ToyGun 3', tags=['shot'], clean=59.0), rec('one', title='Gunshots 2', tags=['gun', 'shot'], clean=20.0), rec('tags', title='a bang', tags=['gun', 'shot'], clean=59.0),
+                        rec('untagged', title='Gunshot', clean=12.0))
+        self.assertEqual(self.names(index, 'gun shot'), ['one', 'untagged', 'toy', 'tags'])
+        self.assertEqual([samples.matched_tags(f, 'gun shot') for f in index['files']], [['shot'], [], ['gun', 'shot'], []])
+        self.assertEqual([samples.titled(f, 'gun shot') for f in index['files']], [1, 2, 0, 2])
+        self.assertEqual(self.names(index, 'shot gun'), ['toy', 'tags', 'one'])                  # not in that order
+
+    def test_a_word_finds_its_plural_and_back(self):
+        index = library(*[rec(str(i), title=title) for i, title in enumerate(('Howling wolves', 'a knife', 'dry leaves', 'bare feet', 'a man', 'a cafe'))])
+        for i, pair in enumerate((('wolf', 'wolves'), ('knife', 'knives'), ('leaf', 'leaves'), ('foot', 'feet'), ('man', 'men'))):
+            for word in pair:
+                self.assertEqual(self.names(index, word), [str(i)], word)
+        self.assertEqual(self.names(index, 'caves'), [])
+
+
 class SomeOfTheWords(unittest.TestCase):
     def test_few_full_matches_go_on_with_partial_ones_after_them(self):
         index = library(rec('heavy_door', labels=['Door']), rec('door_a', labels=['Door'], clean=59.0), rec('heavy_box'), rec('plain'))

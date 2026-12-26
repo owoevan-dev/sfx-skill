@@ -244,14 +244,32 @@ class StayingInside(unittest.TestCase):
     def test_a_pack_folder_linking_elsewhere_is_refused(self):
         link_dir(self.library / 'src', self.outside)
         src = ts.as_folder(self.folder / 'src', ts.pack_members())
-        with self.assertRaisesRegex(samples.SampleError, 'outside'):
+        with self.assertRaisesRegex(samples.SampleError, 'is a link'):
             samples.add(src, self.library, licence='CC0-1.0')
         self.assertEqual(list(self.outside.iterdir()), [])
+
+    def test_a_pack_folder_linking_to_another_pack_is_refused(self):
+        """Inside the library too: its recordings would come to lie in the other pack."""
+        samples.add(ts.as_folder(self.folder / 'first', ts.pack_members()), self.library, licence='CC0-1.0', pack='first')
+        there = sorted(p.name for p in (self.library / 'first').iterdir())
+        link_dir(self.library / 'second', self.library / 'first')
+        more = ts.as_folder(self.folder / 'more', ts.pack_members(extra={'Audio/late.wav': ts.wav_bytes(ts.tone(777, 0.2))}))
+        with self.assertRaisesRegex(samples.SampleError, 'second is a link'):
+            samples.add(more, self.library, licence='CC0-1.0', pack='second')
+        with self.assertRaisesRegex(samples.SampleError, 'second is a link'):
+            samples.inside(self.library, self.library / 'second' / 'deeper')                 # as the FSD50K imports ask
+        self.assertEqual(sorted(p.name for p in (self.library / 'first').iterdir()), there)
+
+    def test_a_library_that_is_itself_reached_by_a_link_is_one(self):
+        """A person's choice of where the library lies, not a pack's."""
+        link_dir(self.folder / 'by another way', self.library)
+        r = samples.add(ts.as_folder(self.folder / 'first', ts.pack_members()), self.folder / 'by another way', licence='CC0-1.0')
+        self.assertEqual((r['added'], (self.library / samples.INDEX).is_file()), (3, True))
 
     def test_a_staging_folder_linking_elsewhere_is_refused(self):
         link_dir(self.library / '.staging', self.outside)
         src = ts.as_folder(self.folder / 'src', ts.pack_members())
-        with self.assertRaisesRegex(samples.SampleError, 'outside'):
+        with self.assertRaisesRegex(samples.SampleError, 'is a link'):
             samples.add(src, self.library, licence='CC0-1.0')
         self.assertEqual(list(self.outside.iterdir()), [])
 
