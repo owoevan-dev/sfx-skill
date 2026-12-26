@@ -658,7 +658,7 @@
    "id": "rain_loop",
    "category": "ambience",
    "trim_db": -14,
-   "notes": "A seamless loop from a recording (119500). A recording cannot be a loop's bed, but two takes can: each half the loop plus a crossfade, the second running past the end and wrapping round to the start. Two different pairs, left and right, make it wide.",
+   "notes": "A seamless loop from a recording (119500), in two takes: each half the loop plus a crossfade, the second running past the end and wrapping round to the start. Marked as the loop's `bed`, they stay where they are when `vary.scatter_s` moves events laid over them. Two different pairs, left and right, make it wide.",
    "layers": [
     {
      "source": {
@@ -748,7 +748,8 @@
       "cutoff": 120,
       "q": 0.7071
      },
-     "pan": -0.65
+     "pan": -0.65,
+     "bed": true
     },
     {
      "source": {
@@ -838,7 +839,8 @@
       "cutoff": 120,
       "q": 0.7071
      },
-     "pan": -0.65
+     "pan": -0.65,
+     "bed": true
     },
     {
      "source": {
@@ -928,7 +930,8 @@
       "cutoff": 120,
       "q": 0.7071
      },
-     "pan": 0.65
+     "pan": 0.65,
+     "bed": true
     },
     {
      "source": {
@@ -1018,7 +1021,8 @@
       "cutoff": 120,
       "q": 0.7071
      },
-     "pan": 0.65
+     "pan": 0.65,
+     "bed": true
     }
    ],
    "chain": {},

@@ -5,7 +5,7 @@ import unittest
 
 import helpers
 import make_fsd50k_packs as maker
-from sfxlib import project, render, samples
+from sfxlib import project, render, samples, variants
 from test_fsd50k import real_fsd50k
 
 EXAMPLE = helpers.EXAMPLES / 'hollow-road-recorded.json'
@@ -33,6 +33,13 @@ class Design(unittest.TestCase):
         bounce = self.sounds['stone_bounce']['layers']
         gaps = [b['start'] - a['start'] for a, b in zip(bounce, bounce[1:])]
         self.assertTrue(all(later < earlier for earlier, later in zip(gaps, gaps[1:])))         # shrinking gaps
+
+    def test_its_rain_goes_on_under_events_that_move(self):
+        """The guide says to copy from the examples, and events are laid over a rain: `vary.scatter_s` moves those, not the takes the rain is made of."""
+        for sound in (s for s in self.sounds.values() if s.get('use') == 'loop'):
+            for variant in range(4):
+                spec = variants.layer_spec(dict(sound, vary={'scatter_s': 1.5}), 1, variant)[0]
+                self.assertEqual([layer['start'] for layer in spec['layers']], [layer['start'] for layer in sound['layers']], sound['id'])
 
     def test_every_sound_says_why(self):
         for sound in self.sounds.values():
