@@ -54,7 +54,7 @@ Where to begin. These are this skill's starting points, to change for the game a
 | Heavy metal hit | a recorded strike (or `modal` with a long `t_d`) over a `thump`, with a `crack` at the contact |
 | Engine or machine (loop) | a recorded engine, `looped`, over a bed of a `saw` or `pulse` tone at its firing rate through a low-pass and a bed of brown noise with a slow `tremolo`; harmonics carry it on small speakers |
 | Electrical hum or flicker (loop) | a bed of tones at the mains frequency and its multiples (50 or 60 Hz), with short noise events for the flicker and `vary.scatter_s` so variants differ |
-| Long ambience (loop) | a recorded bed, `looped` (its two takes need `seconds / 2 + fade` of the recording each), or a synthesized one (`noise`, `wind`), with short recordings placed as events at their own times and `vary.scatter_s`. The check flags an event the bed drowns (`buried_event`) |
+| Long ambience (loop) | a recorded bed, `looped` (its two takes need `seconds / 2 + fade` of the recording each), or a synthesized one (`noise`, `wind`), with short recordings placed as events at their own times, which `vary.scatter_s` moves in each variant while the bed goes on. The check flags an event the bed drowns (`buried_event`) |
 | Breathing | a recording pitched down, or band-passed `noise` under an in-and-out envelope, with a gap between breaths |
 | Explosion | a recorded blast (`samples --find explosion`) with a `crack` in front, a `thump` and a long `rumble` under it, in a `room` |
 
@@ -83,7 +83,7 @@ Where to begin. These are this skill's starting points, to change for the game a
 |---|---|
 | `rec(pack, file, start, length, offset=0, cents=0, gain=0, env=None, filt=None, reverse=False, pan=None, denoise=None, stretch=None, tremolo=None)` | a layer playing a recording. `file` is a name or a list of takes, one per variant. Without `env`, full level between short fades. With `reverse`, `offset` counts from the recording's end |
 | `take(file, offset=0, gain=0, denoise=None, library=None)` | one take of that list. Recordings arrive at the level of their loudest moment, so give each take its own gain. `samples --events PACK/FILE` prints a list to paste |
-| `looped(pack, file, seconds, fade, offsets, cents=0, gain=0, filt=None, pan=None, stretch=None)` | the two layers of a seamless loop from one recording (sound-design.md, section 6). The sound needs `use='loop'` and `loop={'seconds': ...}` |
+| `looped(pack, file, seconds, fade, offsets, cents=0, gain=0, filt=None, pan=None, stretch=None)` | the two layers of a seamless loop from one recording (sound-design.md, section 6), marked as its `bed`. The sound needs `use='loop'` and `loop={'seconds': ...}` |
 | `lands(event, offset, cents, when)` | the `start` that makes the recording's moment `event` play at `when` |
 | `speed(cents)` | how much faster a recording moved by `cents` plays |
 

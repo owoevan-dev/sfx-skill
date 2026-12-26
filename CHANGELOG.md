@@ -28,7 +28,7 @@
   left there, or a stretch's long frames brought in from beside the cut, was brought up to full level.
 - **A mono sound plays the side of a stereo recording that sounds in it.** It took the louder channel of the recording from the cut on, so that a knock
   beside the cut, or one under a closed envelope, could leave the step in the other channel out. What the layer plays while its envelope is open
-  decides now. A layer with Surge XT effects keeps the take it has until the layer changes.
+  decides now, at the pitch it plays it and before its filter. A layer with Surge XT effects keeps the take it has until the layer changes.
 - **A recording loops as one layer.** A recording for a loop's whole length was refused with a word about two crossfaded takes; the message now gives
   the `length` and `env` to write, with which it plays on past the loop's end and fades into its own start.
 - An import that is stopped in the middle, by a full disk or by being closed, no longer leaves a cut file that every later import refuses, and
@@ -40,6 +40,10 @@
 - **A search puts what a title or a class says before what only tags say.** Asked for a wolf's howl it listed barks that somebody had tagged "wolf" and
   "howl" before "Howling wolves". A word finds its irregular plural too (wolf, wolves; leaf, leaves), and two words what is written as one (gun shot,
   gunshot).
+- **A recorded bed goes on while its events move.** `vary.scatter_s` moved the two takes that `looped` makes of a recording as if they were
+  events, each by itself, so that the rain in a loop's later variants could stop for a second or two. `looped` marks them as the loop's bed now, with a
+  layer's new field `bed`, and what is marked stays where it is. In a project written before they move as they did, until you put `"bed": true` on
+  both or write the loop again with `looped`.
 - The two takes that a loop of up to about 5 seconds is crossfaded from are no longer flagged as events its bed drowns (`buried_event`): raising one,
   as the flag asks, made the loop swell. A project, or a round's notes, that begins with a byte order mark, as Windows PowerShell saves files, is
   read.

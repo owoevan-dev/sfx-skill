@@ -11,7 +11,7 @@ import sfxkit
 import test_samples as ts
 from sfxkit import (bp, clip, crack, decay, effects, equal_power, fm, hp, lands, looped, lp, modal, noise, rec, rumble, save, sound, speed,
                     swell, take, thump, tone, whoosh, wind)
-from sfxlib import project, render, samples
+from sfxlib import project, render, samples, wav
 
 RATE = 48000
 
@@ -136,12 +136,31 @@ class ALoopFromARecording(unittest.TestCase):
         members = {'rain.wav': ts.wav_bytes(np.clip(x, -0.9, 0.9), rate=RATE), 'License.txt': ts.CC0_TEXT.encode('utf-8')}
         samples.add(ts.as_folder(folder / 'Rain Pack', members), folder / 'library', licence='CC0-1.0')
         layers = looped('rain-pack', 'rain', 4.0, 1.0, (0.5, 3.0))
-        self.assertEqual(len(layers), 2)
+        self.assertEqual([layer['bed'] for layer in layers], [True, True])
+        self.assertNotIn('bed', rec('rain-pack', 'rain', 1.0, 0.2))
         proj = project.validate({'schema': 'sound-effects/1', 'title': 't', 'variants': 1, 'sounds': [
             sound('rain_loop', 'ambience', 'rain', layers, use='loop', loop={'seconds': 4.0})]})
         render.render(proj, folder / 'r', samples=folder / 'library')
         check = json.loads((folder / 'r' / 'check.json').read_text(encoding='utf-8'))
         self.assertEqual([f['kind'] for f in check['flags']], [])
+
+    def test_its_events_move_and_the_rain_goes_on(self):
+        """The guide's long ambience: a recorded bed, short recordings over it and `vary.scatter_s`. In no variant may the bed stop."""
+        folder = helpers.scratch('sfxkit_loop_scatter')
+        t = np.arange(RATE // 4) / RATE
+        members = {'rain.wav': ts.wav_bytes(np.clip(0.1 * np.random.default_rng(11).standard_normal((RATE * 8, 1)), -0.9, 0.9), rate=RATE),
+                   'drop.wav': ts.wav_bytes((0.5 * np.exp(-30 * t) * np.sin(2 * np.pi * 900 * t))[:, None], rate=RATE), 'License.txt': ts.CC0_TEXT.encode('utf-8')}
+        samples.add(ts.as_folder(folder / 'Rain Pack', members), folder / 'library', licence='CC0-1.0')
+        proj = project.validate({'schema': 'sound-effects/1', 'title': 't', 'variants': 5, 'level': {'limit_db': 0}, 'sounds': [
+            sound('rain_loop', 'ambience', 'rain', looped('rain-pack', 'rain', 4.0, 1.0, (0.5, 3.0)) + [rec('rain-pack', 'drop', 1.0, 0.2, gain=6)],
+                  use='loop', loop={'seconds': 4.0}, vary={'scatter_s': 1.5})]})
+        render.render(proj, folder / 'r', samples=folder / 'library', page=False)
+        resolved = json.loads((folder / 'r' / 'resolved.json').read_text(encoding='utf-8'))['sounds'][0]['variants']
+        self.assertEqual(len({v['spec']['layers'][2]['start'] for v in resolved}), 5)
+        for v in resolved:
+            x = wav.read(folder / 'r' / v['file'])[0].reshape(4 * RATE, -1).mean(axis=1)
+            level = 10 * np.log10(np.mean(x.reshape(-1, RATE // 20) ** 2, axis=1) + 1e-20)
+            self.assertGreater(level.min(), np.median(level) - 3, v['file'])
 
 
 class Effects(unittest.TestCase):

@@ -641,7 +641,7 @@ def _check_source(c, src, path, voices=None):
 
 
 LAYER_FIELDS = {'source', 'start', 'length', 'pitch', 'vibrato', 'tremolo', 'env', 'filter', 'drive', 'gain_db', 'pan',
-                'spread', 'surge_fx'}
+                'spread', 'surge_fx', 'bed'}
 FX_TYPE_RE = re.compile(r'^[a-z][a-z0-9_]{0,39}$')
 SPREAD_KINDS = ('noise', 'drops', 'wind')
 
@@ -704,6 +704,8 @@ def _check_layer(c, layer, path, limit=MAX_LENGTH_S, voices=None):
     c.number(layer, 'drive', path, 0.0, 1.0)
     c.number(layer, 'gain_db', path, -120.0, 24.0)
     c.number(layer, 'pan', path, -1.0, 1.0)
+    if 'bed' in layer and not isinstance(layer['bed'], bool):
+        c.err(_join(path, 'bed'), 'expected true or false')
     if 'surge_fx' in layer:
         _check_surge_fx(c, layer, _join(path, 'surge_fx'))
     return kind

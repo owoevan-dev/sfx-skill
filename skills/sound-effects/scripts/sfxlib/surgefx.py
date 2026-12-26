@@ -92,7 +92,7 @@ def _by_rule(source):
 def key_of(layer, channels, seed, place, feeds):
     """The key of the take of `layer` (as its variant resolved it) in a sound of `channels`; `feeds` is what goes into it by content."""
     spec = layer['surge_fx']
-    own = {k: v for k, v in layer.items() if k not in ('start', 'pan', 'gain_db', 'surge_fx')}
+    own = {k: v for k, v in layer.items() if k not in ('start', 'pan', 'gain_db', 'bed', 'surge_fx')}
     source = dict(own['source'])
     if not source.get('cents'):
         source.pop('cents', None)                       # the resolver writes 0 into every variant after the first

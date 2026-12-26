@@ -286,8 +286,8 @@ class ASilentTake(Case):
         (clips / 'split.wav').write_bytes(ts.wav_bytes(np.stack([left, right], axis=1), rate=RATE))
         samples.add(clips, library, licence='own', pack='pack')
         lib = samples.Library(library)
-        for source, hz in (({'cents': -1200}, 150), ({}, 300), ({'time_stretch': {'factor': 2.0}}, 300)):
-            length = 0.5 if not source else 1.0
+        for source, hz in (({'cents': -1200}, 150), ({}, 300), ({'time_stretch': {'factor': 2.0}}, 300), ({'time_stretch': {'factor': 2.0}, 'offset': 0.1}, 300)):
+            length = 0.5 if not source else 1.0 - 2 * source.get('offset', 0.0)
             x = synth.layer_signal(layer('split', length=length, env=[[0, 1], [length, 1]], **source), 1, 0, samples=lib, info={})
             part = x[4800:-4800]
             self.assertAlmostEqual(np.argmax(np.abs(np.fft.rfft(part * np.hanning(len(part))))) * RATE / len(part), hz, delta=4, msg=str(source))
@@ -316,7 +316,8 @@ class ASilentTake(Case):
         def strike(at, hz, level):
             return np.where(t >= at, level * np.exp(-60 * np.maximum(t - at, 0.0)) * np.sin(2 * np.pi * hz * (t - at)), 0.0)
         for name, sides in (('knock', (strike(0.5, 900, 0.8), strike(0.1, 300, 0.1))), ('first', (strike(0.05, 900, 0.8), strike(0.4, 300, 0.1))),
-                            ('early', (0.01 * np.sin(2 * np.pi * 300 * t), strike(0.028, 900, 0.8)))):
+                            ('early', (0.01 * np.sin(2 * np.pi * 300 * t), strike(0.028, 900, 0.8))), ('click', (strike(0.028, 900, 0.8) * (t < 0.03), strike(0.08, 300, 0.3))),
+                            ('tick', (0.8 * np.sin(2 * np.pi * 1500 * t) * ((t >= 0.023) & (t < 0.024)), 0.105 * np.sin(2 * np.pi * 300 * t)))):
             (clips / f'{name}.wav').write_bytes(ts.wav_bytes(np.stack(sides, axis=1), rate=RATE))
         samples.add(clips, folder / 'library', licence='own', pack='pack')
         lib = samples.Library(folder / 'library')
@@ -332,6 +333,35 @@ class ASilentTake(Case):
             self.assertLess(np.argmax(np.abs(np.fft.rfft(x))) * RATE / len(x), 700, (name, fields))
         x = synth.layer_signal(layer('early', length=0.05, env=[[0, 1], [0.05, 1]], time_stretch={'factor': 4.0, 'keep_attack_ms': 20}), 1, 0, samples=lib, info={})
         self.assertGreater(np.max(np.abs(x)), 0.2)                                                # a strike in the crossfade after a kept attack
+        for name, length, factor, hz in (('click', 0.15, 0.5, 300), ('tick', 0.026, 2.0, 1500)):       # one so late in it that little of it is left, and one in the middle of it in a cut that ends before it does
+            x = synth.layer_signal(layer(name, length=length, env=[[0, 1], [length, 1]], time_stretch={'factor': factor, 'keep_attack_ms': 20}), 1, 0, samples=lib, info={})
+            self.assertGreater(np.max(np.abs(x)), 0.03, name)
+            self.assertAlmostEqual(np.argmax(np.abs(np.fft.rfft(x, RATE))), hz, delta=300, msg=name)
+
+    def test_a_mono_sound_plays_the_channel_that_is_left_when_it_is_moved_up(self):
+        """What a rise takes over 24 kHz is not in the sound: a side of cymbals two octaves up is as good as silent, and the knock in the other side plays, softer as it is in the recording."""
+        folder = helpers.scratch('notes_split_up')
+        clips = folder / 'clips'
+        clips.mkdir()
+        t = np.arange(RATE) / RATE
+        hiss = np.fft.rfft(np.random.default_rng(5).standard_normal(RATE))
+        hz = np.fft.rfftfreq(RATE, 1 / RATE)
+        hiss = np.fft.irfft(np.where((hz > 7000) & (hz < 20000), hiss, 0.0), RATE)
+        (clips / 'split.wav').write_bytes(ts.wav_bytes(np.stack([0.7 * hiss / np.max(np.abs(hiss)), 0.15 * np.exp(-6 * t) * np.sin(2 * np.pi * 300 * t)], axis=1), rate=RATE))
+        (clips / 'swell.wav').write_bytes(ts.wav_bytes(np.stack([0.7 * np.minimum(t / 0.3, 1.0) * np.sin(2 * np.pi * 7000 * t), 0.004 * np.exp(-6 * t) * np.sin(2 * np.pi * 300 * t)], axis=1), rate=RATE))
+        samples.add(clips, folder / 'library', licence='own', pack='pack')
+        lib = samples.Library(folder / 'library')
+        for channels in (1, 2):
+            for fields, knock in (({'length': 0.2, 'cents': 2400}, True), ({'length': 0.2, 'cents': 2400, 'offset': 0.05}, True), ({'length': 0.2, 'cents': 2400, 'reverse': True, 'offset': 0.2}, True),
+                                  ({'length': 0.4, 'cents': 2400, 'time_stretch': {'factor': 2.0}}, True), ({'length': 0.8, 'cents': 0}, False), ({'length': 0.8, 'cents': -1200}, False)):
+                x = synth.layer_signal(layer('split', **fields), 1, 0, channels, samples=lib, info={})
+                side = x if channels == 1 else x[:, 1 if knock else 0]                           # a stereo sound keeps each on its own side
+                heard = np.argmax(np.abs(np.fft.rfft(side))) * RATE / len(side)
+                with self.subTest(channels=channels, **fields):
+                    self.assertGreater(np.max(np.abs(side)), 0.03)
+                    self.assertAlmostEqual(heard, 1200, delta=15) if knock else self.assertGreater(heard, 3000)
+        x = synth.layer_signal(layer('swell', length=0.2, cents=2400, time_stretch={'factor': 4.0}), 1, 0, samples=lib, info={})      # a tone that a rise takes away, and that is loudest where the cut ends
+        self.assertAlmostEqual(np.argmax(np.abs(np.fft.rfft(x))) * RATE / len(x), 1200, delta=15)
 
     def test_a_stereo_sound_keeps_both_sides_as_it_did(self):
         """Whether its sides would cancel is read from the cut on, as before 0.5.3: two that are nearly unrelated in the cut stay two. Where they would cancel, the one that sounds plays."""
@@ -342,17 +372,21 @@ class ASilentTake(Case):
         tone = lambda hz, on, level: np.where(on, level * np.sin(2 * np.pi * hz * t), 0.0)
         early, late = t < 0.5, t >= 0.5                                                           # the cut, and what lies beside it
         near = (tone(300, early, 0.3) + tone(900, late, 0.3), -0.1 * tone(300, early, 0.3) + tone(500, early, 0.3) + tone(900, late, 0.3))
-        far = (tone(300, early, 0.05) + tone(900, late, 0.5), tone(300, early, -0.2) + tone(900, late, -0.4))
+        far = (tone(300, early, 0.05) + tone(900, late, 0.5), tone(300, early, -0.2) + tone(900, late, -0.1))
         for name, sides in (('near', near), ('far', far)):
             (clips / f'{name}.wav').write_bytes(ts.wav_bytes(np.stack(sides, axis=1), rate=RATE))
         samples.add(clips, folder / 'library', licence='own', pack='pack')
         lib = samples.Library(folder / 'library')
-        play = lambda name: synth.layer_signal(layer(name, length=0.5, env=[[0, 1], [0.5, 1]]), 1, 0, 2, samples=lib, info={})[4800:-4800]
-        x = play('near')
+        play = lambda name, cents, **more: synth.layer_signal(layer(name, length=0.5, env=[[0, 1], [0.5, 1]], cents=cents, **more), 1, 0, 2, samples=lib, info={})[4800:-4800]
+        x = play('near', 0, time_stretch={'factor': 1.25})
         self.assertGreater(np.max(np.abs(x[:, 0] - x[:, 1])), 0.1)
-        x = play('far')
-        self.assertTrue(np.array_equal(x[:, 0], x[:, 1]))
-        self.assertAlmostEqual(float(np.max(np.abs(x))), 0.2 * np.sqrt(0.5), places=3)
+        for cents in (0, 700, 2400):
+            with self.subTest(cents=cents):
+                x = play('near', cents)
+                self.assertGreater(np.max(np.abs(x[:, 0] - x[:, 1])), 0.1)
+                x = play('far', cents)
+                self.assertTrue(np.array_equal(x[:, 0], x[:, 1]))
+                self.assertAlmostEqual(float(np.max(np.abs(x))), (0.5 if cents else 0.2) * np.sqrt(0.5), delta=0.01)      # the right in the cut; the left where a rise takes in what lies beside it
 
     def test_a_strike_right_where_that_speed_ends_is_not(self):
         """The 10 ms end with the frame before it, whatever lies there: a cut of the silence before a strike stays silent up to that very frame."""

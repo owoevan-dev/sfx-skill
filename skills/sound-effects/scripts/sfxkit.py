@@ -130,13 +130,13 @@ def rec(pack, file, start, length, offset=0.0, cents=0, gain=0.0, env=None, filt
 
 def looped(pack, file, seconds, fade, offsets, cents=0, gain=0.0, filt=None, pan=None, stretch=None):
     """The layers of a seamless loop `seconds` long from one recording: two takes from unrelated moments (`offsets`), each half
-    the loop plus a crossfade of `fade` seconds, the second running over the loop's end into its start. The recording must
-    hold `seconds / 2 + fade` after each offset (at the speed `cents` plays it)."""
+    the loop plus a crossfade of `fade` seconds, the second running over the loop's end into its start; both marked as its bed.
+    The recording must hold `seconds / 2 + fade` after each offset (at the speed `cents` plays it)."""
     if len(offsets) != 2:
         raise ValueError('a loop from a recording takes two offsets')
     half = seconds / 2
-    return [rec(pack, file, i * half, half + fade, offset=at, cents=cents, gain=gain, env=equal_power(half + fade, fade), filt=filt,
-                pan=pan, stretch=stretch) for i, at in enumerate(offsets)]
+    return [dict(rec(pack, file, i * half, half + fade, offset=at, cents=cents, gain=gain, env=equal_power(half + fade, fade), filt=filt,
+                     pan=pan, stretch=stretch), bed=True) for i, at in enumerate(offsets)]
 
 
 def tone(start, length, pitch, wave='sine', env=None, gain=0.0, filt=None, vibrato=None, tremolo=None):

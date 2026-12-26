@@ -213,7 +213,7 @@ Changing what a recording says:
 - A loop from a recording: a layer that passes a loop's end wraps round to its start, so let a take run a crossfade longer than the loop and
   its end fades into its own start. For 12 s: `"length": 14, "env": [[0, 0], [1, 0.71], [2, 1], [12, 1], [13, 0.71], [14, 0]]`, the 0.71
   keeping the power even, since the two stretches are unrelated. A recording too short for that goes in as two takes from different parts of
-  it, each half the loop plus a crossfade, the second from the middle (`looped` in building-blocks.md). Two such layers, from other
+  it, each half the loop plus a crossfade, the second from the middle, both with `"bed": true` (`looped` in building-blocks.md). Two such layers, from other
   parts of it and panned left and right, make it wide. Leave synthesized rain or wind off it: a second bed of the same thing only blurs it.
 
 A stock recording used as it comes sounds like every other game that used it, so professionals use library sounds as layers:

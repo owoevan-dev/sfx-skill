@@ -188,7 +188,7 @@ class Key(unittest.TestCase):
 
     def test_the_place_and_the_level_of_a_layer_are_not_in_it(self):
         here = self.key()
-        for same in ({'start': 0.3}, {'pan': -1.0}, {'gain_db': -12.0}, {'surge_fx': {'effects': [{'type': 'ring_modulator'}], 'tail': 0.1}}):
+        for same in ({'start': 0.3}, {'pan': -1.0}, {'gain_db': -12.0}, {'bed': True}, {'surge_fx': {'effects': [{'type': 'ring_modulator'}], 'tail': 0.1}}):
             self.assertEqual(self.key(same), here, same)
 
     def test_numbers_in_two_spellings_are_one(self):

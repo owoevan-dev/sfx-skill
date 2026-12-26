@@ -179,14 +179,13 @@ def list_banks(config):
     return out
 
 
-def placed(x, channels, heard=None):
+def placed(x, channels, loud=None):
     """The recording for a sound of `channels`: a mono sound takes the louder channel, and a stereo sound keeps both
     unless they are anti-correlated, when the louder one plays in both; a mono recording plays in both channels.
-    `heard`: the recording as the layer plays it, which says which is louder where x holds what lies beside that too.
+    `loud`: how loud each channel is, where x holds more than what is played.
     Spaced-microphone recordings can be partly out of phase between their channels and then cancel when summed
     (music-production's soundbank notes measure near-zero and negative left/right correlation on such samples)."""
-    heard = x if heard is None else heard
-    louder = int(np.argmax(np.sum(heard ** 2, axis=0)))
+    louder = int(np.argmax(np.sum(x ** 2, axis=0) if loud is None else loud))
     if channels == 1:
         return x[:, louder]
     if x.shape[1] == 1:              # a mono recording (FSD50K's are) in a stereo sound: centred in both channels

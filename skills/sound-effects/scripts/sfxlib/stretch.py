@@ -146,14 +146,6 @@ def played(a, b, factor, keep_attack_ms=0.0):
     return first, last
 
 
-def when(places, factor, keep_attack_ms=0.0):
-    """The other way round: when, in frames of the stretched form, the `places` (an array) of the recording are played, by the stretched rest and, where an attack
-    is kept, a second time in the crossfade after it, at the recording's own speed (the places beside it all come at one of its ends)."""
-    keep = int(round(float(keep_attack_ms) / 1000 * RATE))
-    rest = np.where(places <= keep, places, keep + (places - keep) * float(factor))
-    return [rest, np.clip(places, keep, keep + int(FADE_S * RATE))] if keep > 0 else [rest]
-
-
 def reads(src, frames):
     """How many samples of its recording a sample layer of `frames` samples plays: more where `cents` moves it up or `time_stretch` shortens it, fewer where they
     do the contrary."""

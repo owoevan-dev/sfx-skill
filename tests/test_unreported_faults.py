@@ -279,6 +279,35 @@ class EventsOfALoopScatter(unittest.TestCase):
             for start in self.starts(variant):
                 self.assertTrue(0.0 <= start < 4.0, start)
 
+    def test_a_layer_of_the_bed_stays(self):
+        """`looped` cuts a bed in takes that are crossfaded into each other; moved each by itself, they left seconds of silence in the rain. What is marked stays, all else moves as it did."""
+        bed, drop = sfxkit.looped('pack', 'rain', 4.0, 1.0, (0.5, 3.0)), sfxkit.rec('pack', 'drop', 1.0, 0.3)
+        noise = {'source': {'type': 'noise'}, 'start': 0.5, 'length': 2.0}
+        for name, layers, stay in (('two takes', bed + [drop], [True, True, False]), ('events first', [drop] + bed, [False, True, True]),
+                                   ('left and right, the first swelling', [dict(bed[0], env=[[0, 0], [1, 1], [1.5, 1.4], [2, 1], [3, 0]], pan=-0.6), dict(bed[1], pan=0.6), drop], [True, True, False]),
+                                   ('a flyby that begins and ends as a take does', bed + [sfxkit.rec('pack', 'plane', 0.75, 1.5, env=sfxkit.equal_power(1.5, 0.25))], [True, True, False]),
+                                   ('synthesized', [dict(noise, bed=True), noise, dict(noise, bed=False)], [True, False, False])):
+            for variant in range(6):
+                spec = variants.layer_spec({'id': 'rain', 'loop': {'seconds': 4.0}, 'vary': {'scatter_s': 1.5}, 'layers': layers}, 1, variant)[0]['layers']
+                drawn = [0.0 if still else variants._u(1, 'rain', variant, f'scatter:{i}') * 1.5 for i, still in enumerate(stay)]
+                with self.subTest(name, variant=variant):
+                    self.assertEqual([round(layer['start'], 6) for layer in spec], [round((layer['start'] + move) % 4.0, 6) for layer, move in zip(layers, drawn)])
+
+    def test_the_mark_is_true_or_false(self):
+        layer = {'source': {'type': 'noise'}, 'length': 0.2}
+        for value, bad in ((True, []), (False, []), ('yes', ["expected true or false"]), (1, ["expected true or false"])):
+            found = errors({'id': 'x', 'category': 'ambience', 'use': 'loop', 'loop': {'seconds': 4}, 'layers': [dict(layer, bed=value)]})
+            self.assertEqual([e.split(': ')[-1] for e in found], bad, value)
+            self.assertTrue(all('.bed' in e for e in found), found)
+
+    def test_a_layer_of_the_bed_is_no_event(self):
+        """Five takes of a short recording make a bed as two of a long one do: none is told to be raised over the others."""
+        takes = [{'source': {'type': 'noise'}, 'start': 0.8 * i, 'length': 1.0, 'gain_db': -18.0, 'env': sfxkit.equal_power(1.0, 0.2)} for i in range(5)]
+        for name, mark, heard in (('marked', {'bed': True}, False), ('not', {}, True)):
+            report = []
+            synth.render_loop({'layers': [dict(take, **mark) for take in takes]}, 1, 1, 4.0, report=report)
+            self.assertEqual(['over_rest_db' in row for row in report], [heard] * 5, name)
+
     def test_it_belongs_to_loops(self):
         found = errors({'id': 'x', 'category': 'foley', 'vary': {'scatter_s': 0.2},
                         'layers': [{'source': {'type': 'noise'}, 'length': 0.2}]})

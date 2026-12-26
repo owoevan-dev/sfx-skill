@@ -168,10 +168,21 @@ def _sample(src, n, channels, loop, samples, seed=0, info=None, env=None):
     # octaves down, a 30 s recording would otherwise become eight minutes of samples
     margin = SAMPLE_MARGIN + (timestretch.SMEAR_N if ts and ts.get('method') == 'smear' else timestretch.N) * bool(ts)
     x = recording[start:start + timestretch.reads(src, n) + margin]
-    own = _as_heard(src, recording, env) if recording.shape[1] > 1 else None
-    if ts:
-        x = timestretch.stretch(x, factor, ts.get('method', 'phase-locked'), ts.get('keep_attack_ms', 0.0), seed)
-    x = recorded.placed(recorded.detune(x, cents), channels, own)[:n]
+
+    def moved(part):
+        if ts:
+            part = timestretch.stretch(part, factor, ts.get('method', 'phase-locked'), ts.get('keep_attack_ms', 0.0), seed)
+        return recorded.detune(part, cents)
+
+    def loud(part):
+        return np.sum((part[:n] * env[:len(part), None]) ** 2, axis=0)
+    plays = moved(x)
+    levels = loud(plays)                # which channel is the louder goes by what the layer plays, under its envelope
+    if ts and x.shape[1] > 1:           # a stretch smears what lies beside the part it plays into the layer: no channel counts for more than that part gives alone
+        alone = x.copy()
+        alone[int(_played(src, len(recording))(0, n - 1)[1]) + 1 - start:] = 0.0
+        levels = np.minimum(levels, loud(moved(alone)))
+    x = recorded.placed(plays, channels, levels)[:n]
     if info is not None and len(x) < n:
         whole = float(np.sqrt(np.mean(x ** 2)))
         info['ends'] = len(x)
@@ -181,17 +192,6 @@ def _sample(src, n, channels, loop, samples, seed=0, info=None, env=None):
     if info is not None:
         info['take'] = (recording, out, _played(src, len(recording)))
     return out
-
-
-def _as_heard(src, recording, env):
-    """A two-channel recording with each frame as loud as a sample layer under the envelope `env` plays it, which says which of its channels is the louder there: read from the
-    recording, not from the layer, into which a stretch smears what lies beside the cut."""
-    ts, speed = src.get('time_stretch'), 2 ** (float(src.get('cents', 0.0)) / 1200)
-    edges = np.arange(len(recording) + 1) - curves.samples(src.get('offset', 0.0))
-    so_far = np.concatenate([[0.0], np.cumsum(env ** 2)])                                          # level where the envelope is shut, so what plays there weighs nothing
-    weight = sum(np.diff(np.interp(at / speed, np.arange(len(so_far)), so_far))
-                 for at in (timestretch.when(edges, ts['factor'], ts.get('keep_attack_ms', 0.0)) if ts else [edges]))
-    return recording * np.sqrt(weight)[:, None]
 
 
 def _played(src, end):
@@ -602,7 +602,7 @@ def render_loop(spec, seed, channels, seconds, instruments=None, samples=None, r
             placed.append((curves.samples(layer.get('start', 0.0)), frames))
         if report is not None:
             report.append(_layer_report(layer, frames, curves.samples(layer.get('start', 0.0)), info))
-            if not bed and len(frames) <= EVENT_MAX_S * RATE and 2 * len(frames) < period and len(spec['layers']) > 1:
+            if not (bed or layer.get('bed')) and len(frames) <= EVENT_MAX_S * RATE and 2 * len(frames) < period and len(spec['layers']) > 1:
                 events.append((report[-1], frames, curves.samples(layer.get('start', 0.0))))
     for row, frames, start in events:
         over = _over_the_rest(frames, start, out)

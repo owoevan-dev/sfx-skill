@@ -5,8 +5,9 @@ written values, and changing one sound or one value leaves every other draw as i
 Recipe sounds vary their parameters as each parameter defines (recipes/base.py). Sounds written as layers vary as a
 whole: pitch_cents (every pitch), time_pct (every start, length and curve time), cutoff_cents (every filter cut-off)
 and gain_db (each layer's gain on its own), each by up to its amount either way; in a loop, scatter_s moves each event
-(not a bed) on its own, coming round from the other end. A sample layer whose `file` is a list of takes plays take
-n mod k in variant n (the first variant the first take); it moves in pitch by resampling."""
+(not a layer from its start to its end, nor one marked `bed`) on its own, coming round from the other end. A sample layer
+whose `file` is a list of takes plays take n mod k in variant n (the first variant the first take); it moves in pitch by
+resampling."""
 import copy
 
 import numpy as np
@@ -101,8 +102,8 @@ def layer_spec(sound, project_seed, variant):
             else:
                 src['file'] = take
         if scatter > 0:
-            bed = synth.is_bed(layer, max(1, curves.samples(seconds)))
-            move = 0.0 if bed else _u(project_seed, sound['id'], variant, f'scatter:{i}') * scatter
+            still = layer.get('bed') or synth.is_bed(layer, max(1, curves.samples(seconds)))
+            move = 0.0 if still else _u(project_seed, sound['id'], variant, f'scatter:{i}') * scatter
             drawn['scatter_s'].append(move)
             if move:
                 layer['start'] = (float(layer.get('start', 0.0)) + move) % seconds
