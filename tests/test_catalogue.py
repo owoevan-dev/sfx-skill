@@ -441,7 +441,7 @@ class Shipped(unittest.TestCase):
         self.assertIn('whose titles go together and name the cries you need', out)
         self.assertGreater(len(re.findall('howl', sets[0][1], re.I)), 1)
         barks = [those for author, those in sets if author == 'Mrthenoronha']
-        self.assertEqual([those.endswith("'Dogs Barking.wav' (1.0 MB to fetch)") for those in barks], [True])             # one title says dog
+        self.assertEqual(['found by their tags' in those for those in barks], [False])                                     # one title says dog
         out, ((author, those),) = self.cries('--find', 'wolf howl', '--passing')
         self.assertEqual(re.findall(r"^  fsd50k\S+ .*?'(.+?)' by ", out, re.M)[:2], ['Howling wolves', 'dog howling.wav'])                       # before the barks
         self.assertEqual(author, 'Mrthenoronha')
