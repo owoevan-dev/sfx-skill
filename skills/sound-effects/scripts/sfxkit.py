@@ -306,14 +306,26 @@ def sound(sid, category, notes, layers, chain=None, **extra):
     return out
 
 
+def _is_a_project(path):
+    """True when the file at `path` is a sound project, whatever state it is in."""
+    try:
+        return json.loads(path.read_text(encoding='utf-8-sig'))['schema'] == _project.SCHEMA
+    except (OSError, ValueError, LookupError, TypeError):
+        return False
+
+
 def save(path, title, sounds, **extra):
-    """Check the project and write it to `path` (returned). A mistake raises ValueError listing what is wrong and where, and
-    nothing is written. `extra` takes the project's other fields: variants, seed, style, flows, level, notes, voices, dialects."""
-    data = {'schema': 'sound-effects/1', 'title': title, 'sounds': sounds, **extra}
+    """Check the project and write it to `path` (returned), over the one an earlier run saved there. A mistake raises ValueError
+    listing what is wrong and where, and a file there that is no sound project (the game's own project.json) raises
+    FileExistsError; nothing is written then. `extra` takes the project's other fields: variants, seed, style, flows, level,
+    notes, voices, dialects."""
+    data = {'schema': _project.SCHEMA, 'title': title, 'sounds': sounds, **extra}
     try:
         _project.validate(json.loads(json.dumps(data)))
     except _project.ProjectError as error:
         raise ValueError('\n'.join(error.errors)) from None
     path = Path(path)
+    if path.exists() and not _is_a_project(path):
+        raise FileExistsError(f'{path} is there already and is no sound project, so it is left as it is: save under another name')
     path.write_text(json.dumps(data, indent=1, ensure_ascii=False) + '\n', encoding='utf-8', newline='\n')
     return path

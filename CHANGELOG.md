@@ -33,6 +33,9 @@
   0. A layer with Surge XT effects keeps the take it has until the layer changes.
 - **A recording loops as one layer.** A recording for a loop's whole length was refused with a word about two crossfaded takes; the message now gives
   the `length` and `env` to write, with which it plays on past the loop's end and fades into its own start.
+- **A script no longer saves its project over a file of the game's.** `sfxkit.save` wrote over whatever bore the name it was given, and some engines
+  keep a `project.json` of their own in the game's folder. What is no sound project is left as it is now, and the error says to save under another
+  name. A script that is run again writes its own project anew, as before.
 - An import that is stopped in the middle, by a full disk or by being closed, no longer leaves a cut file that every later import refuses, and
   importing a sound, or a whole set, again brings back its files that are gone. `--events`, `--map` and `--spectrogram` refuse a recording that was
   changed since it came in, as a render does. A download is no longer followed from an https address to one without it, and two downloads into one

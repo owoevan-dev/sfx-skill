@@ -127,6 +127,33 @@ class Writing(unittest.TestCase):
         self.assertIn('category', str(caught.exception))
         self.assertFalse((folder / 'project.json').exists())
 
+    def test_save_leaves_a_file_that_is_no_sound_project_as_it_is(self):
+        """The script runs in the game's folder, where some engines keep a project.json of their own."""
+        folder = helpers.scratch('sfxkit_not_ours')
+        sounds = [sound('blip', 'ui', 'a blip', [tone(0.0, 0.1, 880.0)])]
+        for name, held in (('engine', b'{"engine": "x", "packages": "packages"}'), ('another_schema', b'{"schema": "a-game/1", "title": "A game"}'),
+                           ('list', b'["town", "cave"]'), ('text', b'my notes'), ('utf16', 'my notes'.encode('utf-16')), ('empty', b'')):
+            path = folder / name / 'project.json'
+            path.parent.mkdir()
+            path.write_bytes(held)
+            with self.subTest(name):
+                with self.assertRaises(FileExistsError) as caught:
+                    save(path, 'A game', sounds)
+                self.assertIn('another name', str(caught.exception))
+                self.assertIn(str(path), str(caught.exception))
+                self.assertEqual(path.read_bytes(), held)
+
+    def test_a_script_run_again_writes_its_project_anew(self):
+        folder = helpers.scratch('sfxkit_again')
+        pitch = lambda path: json.loads(path.read_text(encoding='utf-8'))['sounds'][0]['layers'][0]['pitch']
+        path = save(folder / 'project.json', 'A game', [sound('blip', 'ui', 'a blip', [tone(0.0, 0.1, 880.0)])])
+        self.assertEqual(pitch(path), 880.0)
+        save(path, 'A game', [sound('blip', 'ui', 'a blip', [tone(0.0, 0.1, 440.0)])])
+        self.assertEqual(pitch(path), 440.0)
+        path.write_bytes(b'\xef\xbb\xbf' + path.read_bytes())           # Windows PowerShell begins what it saves with a byte order mark
+        save(path, 'A game', [sound('blip', 'ui', 'a blip', [tone(0.0, 0.1, 220.0)])])
+        self.assertEqual(pitch(path), 220.0)
+
 
 class ALoopFromARecording(unittest.TestCase):
     def test_it_renders_without_a_seam(self):

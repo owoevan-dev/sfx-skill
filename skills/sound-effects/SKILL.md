@@ -68,7 +68,8 @@ Run the commands from the game's project folder, by the full path of this skill'
    instrument bank), only from https://github.com/owoevan-dev/music-skill, whose README says how to install it. Install it only if they agree; without it these sounds
    are made from the other layers, and a refusal is noted the same way. A set of only short interface sounds, chip sounds or recordings does not
    need it, so do not ask.
-3. **Design the sounds** in the project file ([project-format.md](references/project-format.md)), one per event:
+3. **Design the sounds** in the project file ([project-format.md](references/project-format.md); `project.json` below, another name where
+   the game has a file of that name), one per event:
    - **Recordings**, the base of whatever the world makes, as `sample` layers. You cannot hear them, so read them:
      1. `python scripts/sfx.py samples --find "metal door" --passing` searches the library on this computer and the 6,700 screened recordings
         of this project's release that are not here yet, those with their size. The best matches come first, in an order of this
