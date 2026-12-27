@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import unittest
+import warnings
 from types import SimpleNamespace
 
 import numpy as np
@@ -313,26 +314,67 @@ class ASilentTake(Case):
         clips.mkdir()
         t = np.arange(RATE) / RATE
 
-        def strike(at, hz, level):
-            return np.where(t >= at, level * np.exp(-60 * np.maximum(t - at, 0.0)) * np.sin(2 * np.pi * hz * (t - at)), 0.0)
+        def strike(at, hz, level, fall=60):
+            return np.where(t >= at, level * np.exp(-fall * np.maximum(t - at, 0.0)) * np.sin(2 * np.pi * hz * (t - at)), 0.0)
+        hiss = np.random.default_rng(6).standard_normal((2, RATE))
         for name, sides in (('knock', (strike(0.5, 900, 0.8), strike(0.1, 300, 0.1))), ('first', (strike(0.05, 900, 0.8), strike(0.4, 300, 0.1))),
-                            ('early', (0.01 * np.sin(2 * np.pi * 300 * t), strike(0.028, 900, 0.8))), ('click', (strike(0.028, 900, 0.8) * (t < 0.03), strike(0.08, 300, 0.3))),
-                            ('tick', (0.8 * np.sin(2 * np.pi * 1500 * t) * ((t >= 0.023) & (t < 0.024)), 0.105 * np.sin(2 * np.pi * 300 * t)))):
+                            ('kept', (strike(0.32, 900, 0.9, 400), strike(0.01, 300, 0.17))),
+                            ('faint', (strike(0.5, 900, 0.8), strike(0.1, 300, 0.01))), ('ring', (strike(0.2, 900, 0.8, 4), strike(0.02, 300, 0.06, 400))),
+                            ('last', (strike(0.09, 900, 0.8, 400), strike(0.01, 300, 0.1))), ('ends', (strike(0.085, 900, 0.8, 400)[:4320], strike(0.02, 300, 0.1)[:4320])),
+                            ('lopsided', (1e-4 * hiss[0], strike(0.5, 300, 0.8) + 0.8e-4 * hiss[1])), ('late', (strike(0.089, 900, 0.8, 1000), strike(0.02, 300, 0.04, 400))),
+                            ('sharp', (strike(0.3, 900, 0.8, 800), strike(0.3, 300, 0.145, 40))),
+                            ('next', (strike(0.556, 900, 0.8) + strike(0.04, 300, 0.004), strike(0.04, 300, 0.08) + strike(0.556, 900, 0.04))),
+                            ('soft', (strike(0.01, 900, 0.06, 200) + strike(0.1, 300, 0.08), strike(0.1, 300, 0.8) + strike(0.01, 900, 0.006, 200))),
+                            ('both', (strike(0.001, 300, 0.08, 400) + strike(0.06, 1800, 0.8), strike(0.001, 300, 0.4, 400) + strike(0.06, 1800, 0.04))),
+                            ('early', (0.03 * np.sin(2 * np.pi * 300 * t), strike(0.028, 900, 0.8))), ('click', (strike(0.028, 900, 0.8) * (t < 0.03), strike(0.08, 300, 0.3))),
+                            ('tick', (0.8 * np.sin(2 * np.pi * 1500 * t) * ((t >= 0.023) & (t < 0.024)), 0.075 * np.sin(2 * np.pi * 300 * t)))):
             (clips / f'{name}.wav').write_bytes(ts.wav_bytes(np.stack(sides, axis=1), rate=RATE))
         samples.add(clips, folder / 'library', licence='own', pack='pack')
         lib = samples.Library(folder / 'library')
         closes = lambda at, length: {'length': length, 'env': [[0, 1], [at, 1], [at + 0.002, 0], [length, 0]]}
         opens = lambda at, length: {'length': length, 'env': [[0, 0], [at, 0], [at + 0.002, 1], [length, 1]]}
+        fades = lambda at, length, db: {'length': length, 'env': [[0, 1], [at - 0.12, 1, 'db'], [at, 10 ** (-db / 20), 'db'], [length, 10 ** (-(db + 20) / 20)]]}
+        double, smeared = {'factor': 2.0}, {'factor': 2.0, 'method': 'smear'}
         for name, fields in (('knock', closes(0.45, 0.75)), ('knock', dict(closes(0.9, 1.5), cents=-1200)), ('knock', dict(closes(0.9, 1.5), time_stretch={'factor': 2.0})),
                              ('knock', dict(closes(0.225, 0.4), cents=1200)), ('knock', dict(closes(0.45, 0.75), time_stretch={'factor': 1.0, 'keep_attack_ms': 80})),
                              ('knock', {'length': 0.75, 'env': [[0, 0.001, 'db'], [0.1, 1, 'db'], [0.4, 0.001, 'db'], [0.75, 0.0001]]}),       # faded by 60 dB, not shut
                              ('knock', dict(opens(0.12, 0.6), reverse=True, offset=0.4)), ('first', opens(0.35, 0.7)), ('first', dict(opens(0.7, 1.4), cents=-1200)),
-                             ('first', dict(opens(1.4, 2.4), time_stretch={'factor': 4.0}))):
+                             ('first', dict(opens(1.4, 2.4), time_stretch={'factor': 4.0})),
+                             # a stretch smears a knock into what lies beside it: one that lands where the envelope is shut, or has faded, does not count for that
+                             ('knock', dict(closes(0.496, 0.75), cents=1200, time_stretch=double)), ('knock', dict(closes(0.994, 1.5), time_stretch=double)),
+                             ('knock', dict(closes(1.985, 2.6), cents=-1200, time_stretch=double)), ('knock', dict(closes(0.297, 0.5), cents=1200, time_stretch=dict(double, keep_attack_ms=400))),
+                             ('knock', dict(closes(0.458, 0.75), cents=1200, time_stretch=smeared)), ('knock', dict(fades(0.98, 1.5, 30), time_stretch=smeared)),
+                             ('knock', dict(fades(0.98, 1.5, 60), time_stretch=smeared)), ('faint', dict(closes(0.994, 1.5), time_stretch=smeared)), ('first', dict(opens(0.2, 1.2), time_stretch=smeared)),
+                             ('knock', {'length': 1.0, 'env': [[0, 1], [0.496, 1], [0.498, 0], [0.8, 0], [0.81, 1], [1, 0]], 'cents': 1200, 'time_stretch': double}),
+                             # nor does one count for what the stretch smears out of a short opening, beside a strike that is kept as it is
+                             ('kept', {'length': 0.4, 'env': [[0, 1], [0.09, 1], [0.092, 0], [0.194, 0], [0.195, 1], [0.205, 1], [0.206, 0], [0.4, 0]],
+                                       'time_stretch': {'factor': 0.5, 'method': 'smear', 'keep_attack_ms': 80}}),
+                             # nor for how long it is: a soft tap beside a long ring's smear
+                             ('ring', dict(closes(1.0, 2.0), time_stretch={'factor': 8.0, 'method': 'smear', 'keep_attack_ms': 80})),
+                             # nor for more than is heard of it: a tap that a stretch dulls, a strike that is cut off as it sets in, one that a recording ends too soon to play
+                             ('sharp', {'length': 0.25, 'env': [[0, 1], [0.25, 1]], 'time_stretch': {'factor': 0.25}}),
+                             ('last', {'length': 0.09, 'time_stretch': {'factor': 0.5, 'keep_attack_ms': 80}}),
+                             ('ends', {'length': 0.12, 'env': [[0, 1], [0.072, 1], [0.0725, 0], [0.0825, 0], [0.084, 1], [0.12, 1]], 'time_stretch': {'factor': 0.25, 'keep_attack_ms': 80}}),
+                             # nor for less, beside a side that has the same knock softer and more smeared in: two microphones hear both strikes
+                             ('both', {'length': 0.1, 'env': [[0, 0], [0.005, 1, 'db'], [0.1, 0.001]], 'time_stretch': {'factor': 4.0, 'method': 'smear'}}),
+                             ('both', {'length': 0.35, 'env': [[0, 0], [0.005, 1, 'db'], [0.1, 0.001, 'db'], [0.35, 0.001]], 'time_stretch': {'factor': 4.0, 'method': 'smear'}}),
+                             # the next strike lands as the layer ends, or just after it, though it lies in the crossfade after a kept attack
+                             ('next', {'length': 0.14, 'time_stretch': {'factor': 0.25}}),
+                             ('early', {'length': 0.05, 'env': [[0, 1], [0.05, 1]], 'time_stretch': {'factor': 4.0, 'keep_attack_ms': 20}}),
+                             # an attack kept as it is, and what follows it softly: the stretch does not reach back into the attack
+                             ('soft', {'length': 0.6, 'env': [[0, 1], [0.07, 1], [0.08, 0.05], [0.6, 0.05]], 'time_stretch': dict(smeared, keep_attack_ms=80)}),
+                             # where all that is let through beside a little hiss is what is smeared in, that decides, and not which side hisses more
+                             ('lopsided', dict(closes(0.994, 1.5), time_stretch=double)), ('lopsided', dict(closes(0.994, 1.5), time_stretch=smeared)),
+                             ('lopsided', dict(closes(7.9, 8.2), time_stretch={'factor': 16.0, 'method': 'smear'}))):
             x = synth.layer_signal(layer(name, **fields), 1, 0, samples=lib, info={})
-            self.assertGreater(np.max(np.abs(x)), 0.03, (name, fields))
-            self.assertLess(np.argmax(np.abs(np.fft.rfft(x))) * RATE / len(x), 700, (name, fields))
-        x = synth.layer_signal(layer('early', length=0.05, env=[[0, 1], [0.05, 1]], time_stretch={'factor': 4.0, 'keep_attack_ms': 20}), 1, 0, samples=lib, info={})
-        self.assertGreater(np.max(np.abs(x)), 0.2)                                                # a strike in the crossfade after a kept attack
+            self.assertGreater(np.max(np.abs(x)), 0.003 if name in ('faint', 'ring', 'both', 'next', 'early', 'soft') else 0.03, (name, fields))
+            self.assertLess(np.argmax(np.abs(np.fft.rfft(x))) * RATE / len(x), 700 * 2 ** (fields.get('cents', 0) / 1200), (name, fields))
+        x = synth.layer_signal(layer('late', length=0.28, time_stretch={'factor': 0.25, 'method': 'smear', 'keep_attack_ms': 80}), 1, 0, samples=lib, info={})
+        self.assertAlmostEqual(np.argmax(np.abs(np.fft.rfft(x))) * RATE / len(x), 900, delta=200)  # one that lands early in it and is spread past it
+        with warnings.catch_warnings():
+            warnings.simplefilter('error')
+            x = synth.layer_signal(layer('knock', length=0.1, offset=0.99996, time_stretch={'factor': 0.25}), 1, 0, samples=lib, info={})
+        self.assertEqual(np.max(np.abs(x)), 0.0)                                                  # two frames of a recording, a quarter as long: nothing, and no error
         for name, length, factor, hz in (('click', 0.15, 0.5, 300), ('tick', 0.026, 2.0, 1500)):       # one so late in it that little of it is left, and one in the middle of it in a cut that ends before it does
             x = synth.layer_signal(layer(name, length=length, env=[[0, 1], [length, 1]], time_stretch={'factor': factor, 'keep_attack_ms': 20}), 1, 0, samples=lib, info={})
             self.assertGreater(np.max(np.abs(x)), 0.03, name)
@@ -360,8 +402,9 @@ class ASilentTake(Case):
                 with self.subTest(channels=channels, **fields):
                     self.assertGreater(np.max(np.abs(side)), 0.03)
                     self.assertAlmostEqual(heard, 1200, delta=15) if knock else self.assertGreater(heard, 3000)
-        x = synth.layer_signal(layer('swell', length=0.2, cents=2400, time_stretch={'factor': 4.0}), 1, 0, samples=lib, info={})      # a tone that a rise takes away, and that is loudest where the cut ends
-        self.assertAlmostEqual(np.argmax(np.abs(np.fft.rfft(x))) * RATE / len(x), 1200, delta=15)
+        for cents, factor in ((2400, 4.0), (2200, 2.0)):                                         # a tone that a rise takes away, and that is loudest where the cut ends
+            x = synth.layer_signal(layer('swell', length=0.2, cents=cents, time_stretch={'factor': factor}), 1, 0, samples=lib, info={})
+            self.assertAlmostEqual(np.argmax(np.abs(np.fft.rfft(x))) * RATE / len(x), 300 * 2 ** (cents / 1200), delta=15)
 
     def test_a_stereo_sound_keeps_both_sides_as_it_did(self):
         """Whether its sides would cancel is read from the cut on, as before 0.5.3: two that are nearly unrelated in the cut stay two. Where they would cancel, the one that sounds plays."""
@@ -373,7 +416,9 @@ class ASilentTake(Case):
         early, late = t < 0.5, t >= 0.5                                                           # the cut, and what lies beside it
         near = (tone(300, early, 0.3) + tone(900, late, 0.3), -0.1 * tone(300, early, 0.3) + tone(500, early, 0.3) + tone(900, late, 0.3))
         far = (tone(300, early, 0.05) + tone(900, late, 0.5), tone(300, early, -0.2) + tone(900, late, -0.1))
-        for name, sides in (('near', near), ('far', far)):
+        strike = lambda at, hz, level: np.where(t >= at, level * np.exp(-60 * np.maximum(t - at, 0.0)) * np.sin(2 * np.pi * hz * (t - at)), 0.0)
+        beside = (strike(0.5, 900, 0.8) - strike(0.1, 300, 0.0004), strike(0.1, 300, 0.04) - strike(0.5, 900, 0.008))
+        for name, sides in (('near', near), ('far', far), ('beside', beside)):
             (clips / f'{name}.wav').write_bytes(ts.wav_bytes(np.stack(sides, axis=1), rate=RATE))
         samples.add(clips, folder / 'library', licence='own', pack='pack')
         lib = samples.Library(folder / 'library')
@@ -387,6 +432,9 @@ class ASilentTake(Case):
                 x = play('far', cents)
                 self.assertTrue(np.array_equal(x[:, 0], x[:, 1]))
                 self.assertAlmostEqual(float(np.max(np.abs(x))), (0.5 if cents else 0.2) * np.sqrt(0.5), delta=0.01)      # the right in the cut; the left where a rise takes in what lies beside it
+        x = synth.layer_signal(layer('beside', length=1.5, env=[[0, 1], [0.994, 1], [0.996, 0], [1.5, 0]], time_stretch={'factor': 2.0}), 1, 0, 2, samples=lib, info={})
+        self.assertTrue(np.array_equal(x[:, 0], x[:, 1]))
+        self.assertGreater(np.max(np.abs(x)), 0.1)                                                 # what a stretch smears in is heard on its own side of a stereo sound: there the louder is the louder as it plays
 
     def test_a_strike_right_where_that_speed_ends_is_not(self):
         """The 10 ms end with the frame before it, whatever lies there: a cut of the silence before a strike stays silent up to that very frame."""

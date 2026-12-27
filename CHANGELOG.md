@@ -28,7 +28,8 @@
   left there, or a stretch's long frames brought in from beside the cut, was brought up to full level.
 - **A mono sound plays the side of a stereo recording that sounds in it.** It took the louder channel of the recording from the cut on, so that a knock
   beside the cut, or one under a closed envelope, could leave the step in the other channel out. What the layer plays while its envelope is open
-  decides now, at the pitch it plays it and before its filter. A layer with Surge XT effects keeps the take it has until the layer changes.
+  decides now, at the pitch it plays it and before its filter, and not what a stretch smears in from beside it. A layer with Surge XT effects keeps
+  the take it has until the layer changes.
 - **A recording loops as one layer.** A recording for a loop's whole length was refused with a word about two crossfaded takes; the message now gives
   the `length` and `env` to write, with which it plays on past the loop's end and fades into its own start.
 - An import that is stopped in the middle, by a full disk or by being closed, no longer leaves a cut file that every later import refuses, and

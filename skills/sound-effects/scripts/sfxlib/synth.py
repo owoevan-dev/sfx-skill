@@ -37,6 +37,7 @@ LEADS = frozenset(('voice', 'babble', 'blips', 'instrument'))        # sources t
 WET_SILENT = 0.01        # a layer's effects have let go of its recording where they are this far under its peak (-40 dB)
 RUN_OUT_LEVEL = 0.1      # ... and a layer under -20 dB there, by its envelope and how far the recording has died away
 STRAY_ENVELOPE = 0.1     # a tick the layer's envelope holds under -20 dB is not in the sound
+LANDS = 0.003            # what lands in a stretched layer decides which side of a stereo recording it plays, unless its peak is this far under the layer's (-50 dB): this skill's choice
 RESIDUE_DB = -150.0           # a layer its envelope leaves this far under its own peak (more than a 24-bit file holds beneath it) keeps only
 RESIDUE = 10 ** (RESIDUE_DB / 20)       # residue, an FFT's round-off or a filter's pre-ringing before its sound or a decay's far tail, which a
                               #     level step would raise to its ceiling: it is silent
@@ -169,22 +170,21 @@ def _sample(src, n, channels, loop, samples, seed=0, info=None, env=None):
     margin = SAMPLE_MARGIN + (timestretch.SMEAR_N if ts and ts.get('method') == 'smear' else timestretch.N) * bool(ts)
     x = recording[start:start + timestretch.reads(src, n) + margin]
 
-    def moved(part):
-        if ts:
-            part = timestretch.stretch(part, factor, ts.get('method', 'phase-locked'), ts.get('keep_attack_ms', 0.0), seed)
-        return recorded.detune(part, cents)
+    def moved(through=None):
+        return recorded.detune(timestretch.stretch(x, factor, ts.get('method', 'phase-locked'), ts.get('keep_attack_ms', 0.0), seed, through) if ts else x, cents)
 
-    def loud(part):
-        return np.sum((part[:n] * env[:len(part), None]) ** 2, axis=0)
-    plays = moved(x)
-    levels = loud(plays)                # which channel is the louder goes by what the layer plays, under its envelope
-    if ts and x.shape[1] > 1:           # a stretch smears what lies beside the part it plays into the layer: no channel counts for more than that part gives alone
-        alone = x.copy()
-        alone[int(_played(src, len(recording))(0, n - 1)[1]) + 1 - start:] = 0.0
-        levels = np.minimum(levels, loud(moved(alone)))
+    def heard(part):
+        return (part[:n] * env[:len(part), None]) ** 2
+    plays = moved()
+    loud = heard(plays)
+    levels = np.sum(loud, axis=0)                       # which channel is the louder goes by what the layer plays, under its envelope
+    if ts and channels == 1 and x.shape[1] > 1:         # a stretch smears what lies beside an opening into it: a channel counts for no more of what it plays than what lands there gives alone
+        lands = heard(moved(timestretch.let_through(len(x), env, ts, 2 ** (cents / 1200))))
+        if np.max(lands, initial=0.0) > LANDS ** 2 * np.max(loud, initial=0.0):
+            levels = np.minimum(levels, np.sum(lands, axis=0))
     x = recorded.placed(plays, channels, levels)[:n]
     if info is not None and len(x) < n:
-        whole = float(np.sqrt(np.mean(x ** 2)))
+        whole = float(np.sqrt(np.mean(x ** 2))) if len(x) else 0.0
         info['ends'] = len(x)
         info['end_level'] = float(np.sqrt(np.mean(x[-curves.samples(RUN_OUT_TAIL_S):] ** 2))) / whole if whole > 0 else 0.0
     out = np.zeros((n,) + x.shape[1:])
