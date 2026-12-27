@@ -178,8 +178,9 @@ def _sample(src, n, channels, loop, samples, seed=0, info=None, env=None):
     plays = moved()
     loud = heard(plays)
     levels = np.sum(loud, axis=0)                       # which channel is the louder goes by what the layer plays, under its envelope
-    if ts and channels == 1 and x.shape[1] > 1:         # a stretch smears what lies beside an opening into it: a channel counts for no more of what it plays than what lands there gives alone
-        lands = heard(moved(timestretch.let_through(len(x), env, ts, 2 ** (cents / 1200))))
+    if ts and x.shape[1] > 1:           # a stretch smears what lies beside an opening into it: a channel counts for no more of what it plays than what lands there gives alone
+        opening = env if channels == 1 else np.ones(n)                      # a stereo sound's is the whole layer: whatever the stretch brings from past its end is no part of it
+        lands = heard(moved(timestretch.let_through(len(x), opening, ts, 2 ** (cents / 1200))))
         if np.max(lands, initial=0.0) > LANDS ** 2 * np.max(loud, initial=0.0):
             levels = np.minimum(levels, np.sum(lands, axis=0))
     x = recorded.placed(plays, channels, levels)[:n]

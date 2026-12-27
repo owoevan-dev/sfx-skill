@@ -436,6 +436,26 @@ class ASilentTake(Case):
         self.assertTrue(np.array_equal(x[:, 0], x[:, 1]))
         self.assertGreater(np.max(np.abs(x)), 0.1)                                                 # what a stretch smears in is heard on its own side of a stereo sound: there the louder is the louder as it plays
 
+    def test_a_stereo_sound_whose_sides_cancel_does_not_play_the_strike_after_it(self):
+        """One side plays in both then: the one with the strike in the cut, not the one whose strike lies past the layer's end and is only smeared in by the stretch."""
+        folder = helpers.scratch('notes_split_past')
+        clips = folder / 'clips'
+        clips.mkdir()
+        t = np.arange(RATE) / RATE
+        strike = lambda at, hz, level: level * np.exp(-60 * np.maximum(t - at, 0.0)) * np.sin(2 * np.pi * hz * np.maximum(t - at, 0.0))
+        right, left = strike(0.1, 300, 0.1) + strike(0.3, 750, 0.8), strike(0.2, 900, 0.6)
+        (clips / 'three.wav').write_bytes(ts.wav_bytes(np.stack([left - right / 8, right - left / 8], axis=1), rate=RATE))
+        samples.add(clips, folder / 'library', licence='own', pack='pack')
+        lib = samples.Library(folder / 'library')
+        # the strike of 900 Hz lands 2 ms past the end of each of these
+        cuts = {'stretched': dict(length=0.398), 'from later on': dict(length=0.298, offset=0.05), 'an octave up': dict(length=0.198, cents=1200), 'an octave down': dict(length=0.798, cents=-1200),
+                'its attack kept': dict(length=0.348, time_stretch={'factor': 2.0, 'keep_attack_ms': 50})}
+        for name, fields in cuts.items():
+            with self.subTest(name):
+                x = synth.layer_signal(layer('three', **{'time_stretch': {'factor': 2.0}, **fields}), 1, 0, 2, samples=lib, info={})
+                np.testing.assert_array_equal(x[:, 0], x[:, 1])
+                self.assertAlmostEqual(np.argmax(np.abs(np.fft.rfft(x[:, 0], RATE))), 300 * 2 ** (fields.get('cents', 0) / 1200), delta=15)
+
     def test_a_strike_right_where_that_speed_ends_is_not(self):
         """The 10 ms end with the frame before it, whatever lies there: a cut of the silence before a strike stays silent up to that very frame."""
         library = helpers.scratch('notes_the_join') / 'library'
