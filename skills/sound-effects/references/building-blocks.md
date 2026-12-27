@@ -28,13 +28,13 @@ sounds = [
           + looped('fsd50k-eval', '119500', 12.0, 2.0, (1.1, 4.4), filt=hp(120), pan=0.6),
           use='loop', loop={'seconds': 12}, channels=2, variants=1),
 ]
-save('project.json', 'My game', sounds, variants=3, flows=[{'name': 'walk', 'sounds': ['step_wood', 'step_wood'], 'gap': 0.3}])
+save('village.sfx.json', 'My game', sounds, variants=3, flows=[{'name': 'walk', 'sounds': ['step_wood', 'step_wood'], 'gap': 0.3}])
 ```
 
 `save` checks the project and writes it. A mistake raises an error that says what is wrong and where, and writes nothing.
-Run again, the script writes its project anew, so change such a set in its script, not in the file. A file there that is no sound
-project, such as the game's own `project.json`, is left as it is, with an error: save under another name.
-Then render as usual: `python scripts/sfx.py render project.json --output render_1`.
+Name the file for its set. Run again, the script writes it anew, so change such a set in its script, not in the file. Any other file
+of that name, the game's own or an earlier set with sounds this script does not write, is left as it is, with an error: save under
+another name. Then render as usual: `python scripts/sfx.py render village.sfx.json --output render_1`.
 
 Keep the script in a folder of its own: Python looks for modules beside a script before its own library. A script that came with a
 project is a program: read it and say what it does before running it.

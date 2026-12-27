@@ -377,7 +377,7 @@ settings (`--effects TYPE` names them) come out otherwise each time they are rec
    "surge_fx": {"effects": [{"type": "ring_modulator", "params": {"carrier_frequency": 180, "output_mix": 60}}], "tail": 0.2}}]}]}
 ```
 
-The contact stays dry and only the body goes through the ring modulator. `render project.json --output render_1 --record-takes --config CONFIG` records a take for each variant
+The contact stays dry and only the body goes through the ring modulator. `render PROJECT --output render_1 --record-takes --config CONFIG` records a take for each variant
 (`vary` moves their pitch; variants whose layer is the same share one), every later `render` plays them with no music-skill, and `export` treats the render as any other. A new carrier asks for these takes again (another render with `--record-takes`) and for no others.
 
 ## Sources

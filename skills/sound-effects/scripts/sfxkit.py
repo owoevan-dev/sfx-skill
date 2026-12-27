@@ -11,7 +11,7 @@ readable and editable in the file it writes. references/building-blocks.md lists
         rec('fsd50k-dev', '216872', 0.0, 0.5, offset=0.02),
         thump(0.01, 110, 48, 0.25, gain=-6),
     ], chain={'room': {'size': 0.7, 'decay': 0.6, 'mix': 0.12}})
-    save('project.json', 'My game', [slam], variants=3)
+    save('doors.sfx.json', 'My game', [slam], variants=3)
 
 The default times and levels here are this skill's starting points, to be changed for the sound."""
 import json
@@ -306,26 +306,33 @@ def sound(sid, category, notes, layers, chain=None, **extra):
     return out
 
 
-def _is_a_project(path):
-    """True when the file at `path` is a sound project, whatever state it is in."""
+def _sounds_in(path):
+    """The ids of the sounds in the project at `path`; None when what is there is no sound project."""
     try:
-        return json.loads(path.read_text(encoding='utf-8-sig'))['schema'] == _project.SCHEMA
+        data = json.loads(path.read_text(encoding='utf-8-sig'))
+        return {s['id'] for s in data['sounds']} if data['schema'] == _project.SCHEMA else None
     except (OSError, ValueError, LookupError, TypeError):
-        return False
+        return None
 
 
 def save(path, title, sounds, **extra):
     """Check the project and write it to `path` (returned), over the one an earlier run saved there. A mistake raises ValueError
-    listing what is wrong and where, and a file there that is no sound project (the game's own project.json) raises
-    FileExistsError; nothing is written then. `extra` takes the project's other fields: variants, seed, style, flows, level,
-    notes, voices, dialects."""
+    listing what is wrong and where. A file there that is no sound project, or one with sounds that are not in `sounds`, such as
+    an earlier set, raises FileExistsError. Nothing is written then. `extra` takes the project's other fields: variants, seed,
+    style, flows, level, notes, voices, dialects."""
     data = {'schema': _project.SCHEMA, 'title': title, 'sounds': sounds, **extra}
     try:
         _project.validate(json.loads(json.dumps(data)))
     except _project.ProjectError as error:
         raise ValueError('\n'.join(error.errors)) from None
     path = Path(path)
-    if path.exists() and not _is_a_project(path):
-        raise FileExistsError(f'{path} is there already and is no sound project, so it is left as it is: save under another name')
+    if path.exists():
+        there = _sounds_in(path)
+        if there is None:
+            raise FileExistsError(f'{path} is there already and is no sound project, so it is left as it is: save under another name')
+        others = sorted(there - {s['id'] for s in sounds})
+        if others:
+            raise FileExistsError(f'{path} is there already with sounds that this set does not have ({", ".join(others)}), so it is left as it '
+                                  'is: save under another name, or, if they are meant to go, move that file away first')
     path.write_text(json.dumps(data, indent=1, ensure_ascii=False) + '\n', encoding='utf-8', newline='\n')
     return path

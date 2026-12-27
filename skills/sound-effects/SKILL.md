@@ -68,8 +68,9 @@ Run the commands from the game's project folder, by the full path of this skill'
    instrument bank), only from https://github.com/owoevan-dev/music-skill, whose README says how to install it. Install it only if they agree; without it these sounds
    are made from the other layers, and a refusal is noted the same way. A set of only short interface sounds, chip sounds or recordings does not
    need it, so do not ask.
-3. **Design the sounds** in the project file ([project-format.md](references/project-format.md); `project.json` below, another name where
-   the game has a file of that name), one per event:
+3. **Design the sounds** in a project file ([project-format.md](references/project-format.md)) named for its set, such as `village.sfx.json`. Look
+   first what the folder holds: a new set never goes over a file that is there, be it the game's own `project.json` or an earlier set. One sound
+   per event:
    - **Recordings**, the base of whatever the world makes, as `sample` layers. You cannot hear them, so read them:
      1. `python scripts/sfx.py samples --find "metal door" --passing` searches the library on this computer and the 6,700 screened recordings
         of this project's release that are not here yet, those with their size. The best matches come first, in an order of this
@@ -96,7 +97,7 @@ Run the commands from the game's project folder, by the full path of this skill'
      `--name magic.heal` prints a recipe's parameters and rules ([ui-sounds.md](references/ui-sounds.md),
      [categories.md](references/categories.md)). Set its parameters for the game: the render notes a sound still at its
      recipe's defaults. The `impact` and `ambience` ones and `scifi.explosion` stand in for something real, for after a no, and name the words to search.
-   - **Layers**, when the brief needs more. `python scripts/sfx.py expand project.json --output project_2.json --sound
+   - **Layers**, when the brief needs more. `python scripts/sfx.py expand village.sfx.json --output village_2.sfx.json --sound
      door` turns a recipe into layers to change (its variants then differ only in pitch and time, so vary those layers
      yourself where it matters), or write them from nothing.
    - **A script**, for more than a few sounds. [`scripts/sfxkit.py`](references/building-blocks.md) has the usual pieces
@@ -120,8 +121,8 @@ Run the commands from the game's project folder, by the full path of this skill'
      render times every character of a line for the game. Read [voices.md](references/voices.md) first.
 
    Add `flows` for the sequences a player hears together (hover, select, confirm). `python scripts/sfx.py validate
-   project.json` passes.
-4. **Render.** `python scripts/sfx.py render project.json --output render_1` (with `--config CONFIG` for instrument
+   village.sfx.json` passes.
+4. **Render.** `python scripts/sfx.py render village.sfx.json --output render_1` (with `--config CONFIG` for instrument
    layers, `--record-takes --config CONFIG` for Surge layers and effects with no take yet, `--samples LIB` for a library elsewhere) writes the masters, `resolved.json` (every value each file was made
    from, and each layer's peak), `check.json` and `audition.html`. Read the flags, the notes and each sound's traits in
    `check.json` (`check render_1 --traits` prints them as a table): how dense, bright, long and heavy it is, set against

@@ -131,8 +131,9 @@ class Writing(unittest.TestCase):
         """The script runs in the game's folder, where some engines keep a project.json of their own."""
         folder = helpers.scratch('sfxkit_not_ours')
         sounds = [sound('blip', 'ui', 'a blip', [tone(0.0, 0.1, 880.0)])]
-        for name, held in (('engine', b'{"engine": "x", "packages": "packages"}'), ('another_schema', b'{"schema": "a-game/1", "title": "A game"}'),
-                           ('list', b'["town", "cave"]'), ('text', b'my notes'), ('utf16', 'my notes'.encode('utf-16')), ('empty', b'')):
+        for name, held in (('engine', b'{"engine": "x", "packages": "packages"}'), ('another_schema', b'{"schema": "a-game/1", "sounds": [{"id": "blip"}]}'),
+                           ('list', b'["town", "cave"]'), ('text', b'my notes'), ('utf16', 'my notes'.encode('utf-16')), ('empty', b''),
+                           ('no_sounds', b'{"schema": "sound-effects/1"}'), ('odd_sounds', b'{"schema": "sound-effects/1", "sounds": [{}, 3]}')):
             path = folder / name / 'project.json'
             path.parent.mkdir()
             path.write_bytes(held)
@@ -142,6 +143,22 @@ class Writing(unittest.TestCase):
                 self.assertIn('another name', str(caught.exception))
                 self.assertIn(str(path), str(caught.exception))
                 self.assertEqual(path.read_bytes(), held)
+
+    def test_save_leaves_an_earlier_set_as_it_is(self):
+        """A second set in the same folder, under the name of the first: its script knows nothing of the sounds that are there."""
+        folder = helpers.scratch('sfxkit_earlier_set')
+        blip = lambda sid: sound(sid, 'ui', 'a blip', [tone(0.0, 0.1, 880.0)])
+        path = save(folder / 'project.json', 'A game', [blip('coin'), blip('ui_click')], notes='The coin is final.')
+        held = path.read_bytes()
+        for name, sounds in (('others', [blip('step_wood'), blip('door')]), ('one of them', [blip('coin'), blip('door')])):
+            with self.subTest(name):
+                with self.assertRaises(FileExistsError) as caught:
+                    save(path, 'A game', sounds)
+                self.assertIn('ui_click', str(caught.exception))
+                self.assertIn('another name', str(caught.exception))
+                self.assertEqual(path.read_bytes(), held)
+        save(path, 'A game', [blip('coin'), blip('ui_click'), blip('door')])                  # added to, it is the same set
+        self.assertEqual([s['id'] for s in json.loads(path.read_text(encoding='utf-8'))['sounds']], ['coin', 'ui_click', 'door'])
 
     def test_a_script_run_again_writes_its_project_anew(self):
         folder = helpers.scratch('sfxkit_again')
@@ -209,7 +226,7 @@ class Documented(unittest.TestCase):
         proc = subprocess.run([sys.executable, 'build.py'], cwd=folder, capture_output=True, text=True, encoding='utf-8',
                               errors='replace', env=helpers.child_env())
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        project.load(folder / 'project.json')
+        project.load(folder / 'village.sfx.json')
 
     def test_every_builder_is_in_the_reference(self):
         text = (helpers.REPO / 'skills' / 'sound-effects' / 'references' / 'building-blocks.md').read_text(encoding='utf-8')
