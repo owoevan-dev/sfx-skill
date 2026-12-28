@@ -11,7 +11,7 @@ import sfxkit
 import test_samples as ts
 from sfxkit import (bp, clip, crack, decay, effects, equal_power, fm, hp, lands, looped, lp, modal, noise, rec, rumble, save, sound, speed,
                     swell, take, thump, tone, whoosh, wind)
-from sfxlib import project, render, samples
+from sfxlib import project, render, samples, wav
 
 RATE = 48000
 
@@ -127,6 +127,50 @@ class Writing(unittest.TestCase):
         self.assertIn('category', str(caught.exception))
         self.assertFalse((folder / 'project.json').exists())
 
+    def test_save_leaves_a_file_that_is_no_sound_project_as_it_is(self):
+        """The script runs in the game's folder, where some engines keep a project.json of their own."""
+        folder = helpers.scratch('sfxkit_not_ours')
+        sounds = [sound('blip', 'ui', 'a blip', [tone(0.0, 0.1, 880.0)])]
+        for name, held in (('engine', b'{"engine": "x", "packages": "packages"}'), ('another_schema', b'{"schema": "a-game/1", "sounds": [{"id": "blip"}]}'),
+                           ('list', b'["town", "cave"]'), ('text', b'my notes'), ('utf16', 'my notes'.encode('utf-16')), ('empty', b''),
+                           ('no_sounds', b'{"schema": "sound-effects/1"}'), ('odd_sounds', b'{"schema": "sound-effects/1", "sounds": [{}, 3]}')):
+            path = folder / name / 'project.json'
+            path.parent.mkdir()
+            path.write_bytes(held)
+            with self.subTest(name):
+                with self.assertRaises(FileExistsError) as caught:
+                    save(path, 'A game', sounds)
+                self.assertIn('another name', str(caught.exception))
+                self.assertIn(str(path), str(caught.exception))
+                self.assertEqual(path.read_bytes(), held)
+
+    def test_save_leaves_an_earlier_set_as_it_is(self):
+        """A second set in the same folder, under the name of the first: its script knows nothing of the sounds that are there."""
+        folder = helpers.scratch('sfxkit_earlier_set')
+        blip = lambda sid: sound(sid, 'ui', 'a blip', [tone(0.0, 0.1, 880.0)])
+        path = save(folder / 'project.json', 'A game', [blip('coin'), blip('ui_click')], notes='The coin is final.')
+        held = path.read_bytes()
+        for name, sounds in (('others', [blip('step_wood'), blip('door')]), ('one of them', [blip('coin'), blip('door')])):
+            with self.subTest(name):
+                with self.assertRaises(FileExistsError) as caught:
+                    save(path, 'A game', sounds)
+                self.assertIn('ui_click', str(caught.exception))
+                self.assertIn('another name', str(caught.exception))
+                self.assertEqual(path.read_bytes(), held)
+        save(path, 'A game', [blip('coin'), blip('ui_click'), blip('door')])                  # added to, it is the same set
+        self.assertEqual([s['id'] for s in json.loads(path.read_text(encoding='utf-8'))['sounds']], ['coin', 'ui_click', 'door'])
+
+    def test_a_script_run_again_writes_its_project_anew(self):
+        folder = helpers.scratch('sfxkit_again')
+        pitch = lambda path: json.loads(path.read_text(encoding='utf-8'))['sounds'][0]['layers'][0]['pitch']
+        path = save(folder / 'project.json', 'A game', [sound('blip', 'ui', 'a blip', [tone(0.0, 0.1, 880.0)])])
+        self.assertEqual(pitch(path), 880.0)
+        save(path, 'A game', [sound('blip', 'ui', 'a blip', [tone(0.0, 0.1, 440.0)])])
+        self.assertEqual(pitch(path), 440.0)
+        path.write_bytes(b'\xef\xbb\xbf' + path.read_bytes())           # Windows PowerShell begins what it saves with a byte order mark
+        save(path, 'A game', [sound('blip', 'ui', 'a blip', [tone(0.0, 0.1, 220.0)])])
+        self.assertEqual(pitch(path), 220.0)
+
 
 class ALoopFromARecording(unittest.TestCase):
     def test_it_renders_without_a_seam(self):
@@ -136,12 +180,31 @@ class ALoopFromARecording(unittest.TestCase):
         members = {'rain.wav': ts.wav_bytes(np.clip(x, -0.9, 0.9), rate=RATE), 'License.txt': ts.CC0_TEXT.encode('utf-8')}
         samples.add(ts.as_folder(folder / 'Rain Pack', members), folder / 'library', licence='CC0-1.0')
         layers = looped('rain-pack', 'rain', 4.0, 1.0, (0.5, 3.0))
-        self.assertEqual(len(layers), 2)
+        self.assertEqual([layer['bed'] for layer in layers], [True, True])
+        self.assertNotIn('bed', rec('rain-pack', 'rain', 1.0, 0.2))
         proj = project.validate({'schema': 'sound-effects/1', 'title': 't', 'variants': 1, 'sounds': [
             sound('rain_loop', 'ambience', 'rain', layers, use='loop', loop={'seconds': 4.0})]})
         render.render(proj, folder / 'r', samples=folder / 'library')
         check = json.loads((folder / 'r' / 'check.json').read_text(encoding='utf-8'))
         self.assertEqual([f['kind'] for f in check['flags']], [])
+
+    def test_its_events_move_and_the_rain_goes_on(self):
+        """The guide's long ambience: a recorded bed, short recordings over it and `vary.scatter_s`. In no variant may the bed stop."""
+        folder = helpers.scratch('sfxkit_loop_scatter')
+        t = np.arange(RATE // 4) / RATE
+        members = {'rain.wav': ts.wav_bytes(np.clip(0.1 * np.random.default_rng(11).standard_normal((RATE * 8, 1)), -0.9, 0.9), rate=RATE),
+                   'drop.wav': ts.wav_bytes((0.5 * np.exp(-30 * t) * np.sin(2 * np.pi * 900 * t))[:, None], rate=RATE), 'License.txt': ts.CC0_TEXT.encode('utf-8')}
+        samples.add(ts.as_folder(folder / 'Rain Pack', members), folder / 'library', licence='CC0-1.0')
+        proj = project.validate({'schema': 'sound-effects/1', 'title': 't', 'variants': 5, 'level': {'limit_db': 0}, 'sounds': [
+            sound('rain_loop', 'ambience', 'rain', looped('rain-pack', 'rain', 4.0, 1.0, (0.5, 3.0)) + [rec('rain-pack', 'drop', 1.0, 0.2, gain=6)],
+                  use='loop', loop={'seconds': 4.0}, vary={'scatter_s': 1.5})]})
+        render.render(proj, folder / 'r', samples=folder / 'library', page=False)
+        resolved = json.loads((folder / 'r' / 'resolved.json').read_text(encoding='utf-8'))['sounds'][0]['variants']
+        self.assertEqual(len({v['spec']['layers'][2]['start'] for v in resolved}), 5)
+        for v in resolved:
+            x = wav.read(folder / 'r' / v['file'])[0].reshape(4 * RATE, -1).mean(axis=1)
+            level = 10 * np.log10(np.mean(x.reshape(-1, RATE // 20) ** 2, axis=1) + 1e-20)
+            self.assertGreater(level.min(), np.median(level) - 3, v['file'])
 
 
 class Effects(unittest.TestCase):
@@ -163,7 +226,7 @@ class Documented(unittest.TestCase):
         proc = subprocess.run([sys.executable, 'build.py'], cwd=folder, capture_output=True, text=True, encoding='utf-8',
                               errors='replace', env=helpers.child_env())
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        project.load(folder / 'project.json')
+        project.load(folder / 'village.sfx.json')
 
     def test_every_builder_is_in_the_reference(self):
         text = (helpers.REPO / 'skills' / 'sound-effects' / 'references' / 'building-blocks.md').read_text(encoding='utf-8')

@@ -31,6 +31,9 @@ SEAM_FLAG_RATIO = 2.0                # a join flagged when it jumps more than tw
 JOIN_WINDOW_S = 0.002                # ... or when the 2 ms across it are 3 dB quieter than any 2 ms inside the loop
 SEAM_DIP_MARGIN_DB = 3.0
 SEAM_DIP_DB = -6.0                   #     and at least 6 dB under the loop's median 2 ms level (a dip, a fade)
+VOICES_TOGETHER_S = 0.08              # two recorded voices heard at once for longer than a fade from one to the other
+CAST_SHOWN = 6                        # sounds of a character named with whose cries they play
+UNDER_LU = 3.0                        # recordings this far under what is synthesized beside them: it carries twice their energy
 STEREO_FLAG_CORRELATION = -0.2       # independent channels wander around 0; below this they really cancel
 
 
@@ -141,6 +144,100 @@ def at_recipe_defaults(sound):
         return sound.get('params') == recipes.get(sound['recipe']).defaults()
     except KeyError:                    # a sound of layers, or a recipe this version does not have
         return False
+
+
+def quiet_take(row):
+    """What a layer's row says of a take that plays nothing."""
+    take = row['plays_nothing']
+    gated = ' where its envelope is open' if take['from_s'] <= take['begins_s'] < take['to_s'] else ''
+    return f"from {take['from_s']:.2f} to {take['to_s']:.2f} s its recording holds next to nothing{gated}, and its sound begins at {take['begins_s']:.2f} s"
+
+
+def _voices(sound):
+    """The note on a sound whose recorded voices, of different people or animals, are heard at once: the file in which they are for the longest."""
+    longest, file, numbers = 0.0, None, ()
+    for v in sound['variants']:
+        pairs = [(number, other, seconds) for number, layer in enumerate(v.get('layers', []), 1) for other, seconds in layer.get('sounds_with', ())
+                 if seconds >= VOICES_TOGETHER_S]
+        if pairs and max(p[2] for p in pairs) > longest:
+            longest, file, numbers = max(p[2] for p in pairs), v['file'], sorted({n for p in pairs for n in p[:2]})
+    if file:
+        yield {'kind': 'voices_together', 'sound': sound['id'], 'file': file, 'message':
+               f"plays recordings of different people or animals at once: layers {', '.join(map(str, numbers[:-1]))} and {numbers[-1]} of {Path(file).stem}, for up to "
+               f'{longest:.2f} s. That is heard as several voices, not one: keep the one that fits and thicken it with its own copy an octave lower, unless several are '
+               'meant (references/building-blocks.md)'}
+
+
+def _voices_apart(resolved):
+    """A note for each group of sounds whose names start with the same word (`wolf_attack`, `wolf_hurt`), ambience aside, when their recorded cries are by
+    several authors, so most likely of several people or animals."""
+    author = {f"{r['library']}/{r['file']}": r.get('author') or 'an unnamed author' for r in resolved.get('recordings', ())}
+    cast = {}
+    for sound in resolved['sounds']:
+        if sound.get('cries') and sound['category'] != 'ambience':
+            cast.setdefault(sound['id'].split('_')[0], {})[sound['id']] = sorted({author[name] for name in sound['cries']})
+    for by in cast.values():
+        if len(by) > 1 and len(set().union(*by.values())) > 1:
+            said = [f"{name} by {' and '.join(authors)}" for name, authors in by.items()]
+            said[CAST_SHOWN:] = [f'{len(said) - CAST_SHOWN} more'] if len(said) > CAST_SHOWN else []
+            first = next(iter(by))
+            yield {'kind': 'voices_apart', 'sound': first, 'sounds': list(by), 'message':
+                   f"{', '.join(said[:-1])} and {said[-1]}"[len(first) + 1:] + ": recorded cries by different authors, so most likely of different people or animals. If these "
+                   "sounds are one character's, take them all from one who has every cry they need, where there is one: a search for its animal or person ends with the authors who have several "
+                   '(references/building-blocks.md, "Cries")'}
+
+
+def _synthesized_cries(resolved):
+    """A note for the sounds that play a `call` in a voice nobody in the project talks in, so most likely an animal's, a person's or a monster's, which start
+    from recordings."""
+    names = [s['id'] for s in resolved['sounds'] if s.get('synthesized_cry')]
+    if names:
+        shown = names[1:CAST_SHOWN] + ([f'{len(names) - CAST_SHOWN} more'] if len(names) > CAST_SHOWN else [])
+        yield {'kind': 'synthesized_cries', 'sound': names[0], 'sounds': names, 'message':
+               (f"with {', '.join(shown[:-1])}{' and ' if shown[:-1] else ''}{shown[-1]}: each " if shown else '') + 'plays a `call`, which is synthesized, in a voice that '
+               'nobody in this project talks in. The cries of an animal, a person or a monster start from a recording of it or of what is like it, and one long cry '
+               'can be cut and moved in pitch for several events (references/building-blocks.md, "Cries"). Leave them where the user said no to recordings, and say '
+               'that they are synthesized'}
+
+
+def _takes_with(sound, key):
+    """(layer's number, source, its row in the first file, that file, the words for that file and the others) of each layer whose row has `key`."""
+    found = {}
+    for v in sound['variants']:
+        for number, layer in enumerate(v.get('layers', []), 1):
+            if key in layer:
+                found.setdefault((number, layer['source']), []).append((v['file'], layer))
+    for (number, source), rows in found.items():
+        file, layer = rows[0]
+        yield number, source, layer, file, Path(file).stem + (f' and {len(rows) - 1} more' if len(rows) > 1 else '')
+
+
+def _faded_takes(sound):
+    """A note for each layer of a sound whose envelope hides the loudest part of its take."""
+    for number, source, layer, file, where in _takes_with(sound, 'faded'):
+        yield {'kind': 'faded_take', 'sound': sound['id'], 'file': file, 'message':
+               f"fades layer {number} ({source}) in {where} before its recording is loudest, {layer['faded']['loudest_s']:.2f} s into the layer: what is left peaks "
+               f"{layer['faded']['db']:.0f} dB lower. Leave its `env` out, since a recording rises and falls by itself, or hold it at 1 and fade only the end, "
+               'unless the fade is meant'}
+
+
+def _recordings_under(sound):
+    """The note on a sound of something real whose recordings lie well under what is synthesized beside them: the file in which they lie lowest."""
+    low = [(v['recordings_over_lu'], v['file']) for v in sound['variants'] if v.get('recordings_over_lu', 0.0) <= -UNDER_LU]
+    if low:
+        over, file = min(low)
+        yield {'kind': 'recordings_under', 'sound': sound['id'], 'file': file, 'message':
+               f"has its recordings {-over:.0f} LU under what is synthesized beside them in {Path(file).stem}{f' and {len(low) - 1} more' if len(low) > 1 else ''}, so the "
+               'synthesis leads. Where this is a sound of something real, turn those layers down (or leave them out), or the recordings up, until the recordings are the '
+               'loudest part; leave it where the synthesis is meant to lead'}
+
+
+def _quiet_takes(sound):
+    """A note for each layer of a sound whose take plays nothing, with the files it does so in."""
+    for number, source, layer, file, where in _takes_with(sound, 'plays_nothing'):
+        yield {'kind': 'silent_take', 'sound': sound['id'], 'file': file, 'message':
+               f'plays nothing with layer {number} ({source}) in {where}: {quiet_take(layer)}. Start it there (sfx.py samples --events {source} lists '
+               'the sounds in it), or leave it if the quiet is meant'}
 
 
 def run(render_dir):
@@ -276,6 +373,8 @@ def run(render_dir):
     # notes, not faults: nothing is wrong with these sounds and no flag counts them
     notes = [{'kind': 'recipe_defaults', 'sound': s['id'], 'message': f"uses this recipe's default parameters ({s['recipe']}): set them for this game, "
               'or expand it into layers, so that it is its own sound'} for s in resolved['sounds'] if at_recipe_defaults(s)]
+    notes += [note for s in resolved['sounds'] for note in (*_voices(s), *_quiet_takes(s), *_faded_takes(s), *_recordings_under(s))]
+    notes += [*_voices_apart(resolved), *_synthesized_cries(resolved)]
     report = {'level': resolved['level'], 'files': [_finite(f) for f in files], 'sounds': sounds, 'flags': flags, 'notes': notes}
     (folder / 'check.json').write_text(json.dumps(report, indent=1) + '\n', encoding='utf-8', newline='\n')
     return report

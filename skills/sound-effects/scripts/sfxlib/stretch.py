@@ -22,6 +22,8 @@ import math
 
 import numpy as np
 
+from .loudness import fast_length
+
 RATE = 48000
 N = 4096
 HOP = N // 4
@@ -136,9 +138,47 @@ def reach(frames, factor, keep_attack_ms=0.0):
     return keep + int(math.ceil((frames - keep) / float(factor)))
 
 
-def stretch(x, factor, method='phase-locked', keep_attack_ms=0.0, seed=0):
+def played(a, b, factor, keep_attack_ms=0.0):
+    """The first and the last place in the recording, in frames, that frames `a` to `b` of its stretched form play."""
+    keep = int(round(float(keep_attack_ms) / 1000 * RATE))
+    first, last = (k if k <= keep else keep + (k - keep) / float(factor) for k in (a, b))
+    joined = keep + int(FADE_S * RATE) - 1               # the last frame of that crossfade
+    if 0 < keep < b and a <= joined:                     # after the kept attack it goes on at its own speed under the stretched rest (stretch)
+        first, last = min(first, a), max(last, min(b, joined))
+    return first, last
+
+
+def let_through(frames, env, ts, speed=1.0):
+    """How far a layer lets through each of the first `frames` frames of a recording that it plays stretched by `ts`, its `time_stretch`, and then `speed` times as fast, under its
+    envelope `env`. Turned down by this before it is stretched (`stretch`: `through`), a moment is heard as loud as the envelope is where it lands, whatever the stretch spreads it into,
+    and not at all where the envelope is shut."""
+    factor, keep = float(ts['factor']), int(round(float(ts.get('keep_attack_ms', 0.0)) / 1000 * RATE))
+    power = reach = np.asarray(env) ** 2
+    if keep > 0:            # what is stretched after a kept attack comes in through the crossfade (stretch), and does not reach back into the attack
+        fade = max(min(int(FADE_S * RATE), frames - keep, int((frames - keep) * factor)), 1)
+        reach = power * (0.5 - 0.5 * np.cos(np.pi * np.clip((np.arange(len(power)) * speed - keep) / fade, 0, 1))) ** 2
+    # What is heard of a moment is the envelope's power over all that the stretch spreads it to. How far that is, as a standard deviation (a Hann window squared has 0.141 of its length, its
+    # fourth power 0.106): random phases spread it over the whole frame, as it is read and as it is laid down; locked ones leave it at its place in every frame, and the frames move apart.
+    spread = (0.141 * SMEAR_N * math.hypot(factor, 1) if ts.get('method') == 'smear' else 0.106 * N * abs(factor - 1)) / speed
+    size = fast_length(2 * (len(power) + int(4 * spread) + 1))
+    heard = np.fft.irfft(np.fft.rfft(reach, size) * np.exp(-2 * (np.pi * spread * np.fft.rfftfreq(size)) ** 2), size)[:size // 2]
+    lands = (keep + (np.arange(frames) + 0.5 - keep) * factor) / speed - 0.5
+    there, heard = (np.interp(lands, np.arange(len(p)), p, right=0.0) for p in (power, heard))
+    return np.sqrt(np.minimum(there / np.maximum(heard, 1e-30), 1.0))
+
+
+def reads(src, frames):
+    """How many samples of its recording a sample layer of `frames` samples plays: more where `cents` moves it up or `time_stretch` shortens it, fewer where they
+    do the contrary."""
+    ts = src.get('time_stretch')
+    heard = int(math.ceil(frames * 2 ** (float(src.get('cents', 0.0)) / 1200)))
+    return reach(heard, float(ts['factor']), ts.get('keep_attack_ms', 0.0)) if ts else heard
+
+
+def stretch(x, factor, method='phase-locked', keep_attack_ms=0.0, seed=0, through=None):
     """x (frames n x channels, or mono) made `factor` times longer (0.25-16) without a change of pitch. A clip no
-    longer than the kept attack is all attack and comes back unchanged."""
+    longer than the kept attack is all attack and comes back unchanged. `through`: a gain for each frame that is stretched;
+    a kept attack, and what goes on from it at its own speed, stays as it is."""
     x = np.asarray(x, dtype=np.float64)
     mono = x.ndim == 1
     x2 = x.reshape(len(x), -1)
@@ -153,12 +193,13 @@ def stretch(x, factor, method='phase-locked', keep_attack_ms=0.0, seed=0):
 
     def run(part):
         return _phase_locked(part, factor) if method == 'phase-locked' else _smear(part, factor, seed)
+    part = x2 if through is None else x2 * through[:, None]
     if keep <= 0:
-        y = run(x2)
+        y = run(part)
     else:
         # the attack plays untouched; from its end the recording goes on at its own speed for FADE_S while the
         # stretched rest (which starts at the same point of the recording) fades in over it
-        rest = run(x2[keep:])
+        rest = run(part[keep:])
         fade = min(int(FADE_S * RATE), len(rest), len(x2) - keep)
         ramp = 0.5 - 0.5 * np.cos(np.pi * np.arange(fade) / max(fade, 1))
         overlap = x2[keep:keep + fade] * (1 - ramp)[:, None] + rest[:fade] * ramp[:, None]

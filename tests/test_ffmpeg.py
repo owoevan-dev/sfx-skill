@@ -145,7 +145,7 @@ class OnThePath(unittest.TestCase):
         proc = subprocess.run([sys.executable, str(helpers.SCRIPTS / 'sfx.py'), 'doctor'], capture_output=True, text=True,
                               encoding='utf-8', errors='replace', cwd=self.here, env=env, timeout=120)
         self.assertFalse(marker.exists(), proc.stdout + proc.stderr)
-        self.assertIn('FFmpeg: not found', proc.stdout)
+        self.assertIn('FFmpeg: not found (needed only for FLAC, Ogg and MP3 exports and for recordings that are not WAV; pass', proc.stdout)         # to play one, too
 
 
 if __name__ == '__main__':

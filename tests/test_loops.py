@@ -2,14 +2,17 @@
 its loudness, true peak and checks; the schema's loop rules; the ambience recipes and their example."""
 import json
 import math
+import re
 import shutil
 import subprocess
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
 
 import helpers
+import test_unreported_faults as faults
 from sfxlib import check, curves, dsp, drops, filters, fx, loudness, osc, project, recipes, render, synth, wav, wind
 from test_recipes_ui import settings
 
@@ -262,6 +265,88 @@ class RenderLoop(unittest.TestCase):
         bed['spread'] = 0.0
         x = synth.render_loop({'layers': [bed]}, seed=3, channels=2, seconds=2.0)
         self.assertTrue(np.allclose(x[:, 0], x[:, 1]))
+
+
+class FromOneRecording(unittest.TestCase):
+    """A recording as a loop's bed is refused with the lines that make it one, and they do."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = helpers.scratch('loops_from_one_recording')
+        cls.library = faults.pack(cls.folder, rain=faults.noise_recording(16.0))
+
+    def refusal(self, seconds, **source):
+        layer = {'source': dict({'type': 'sample', 'library': 'pack', 'file': 'rain'}, **source), 'length': seconds}
+        sound = {'id': 'rain', 'category': 'ambience', 'use': 'loop', 'loop': {'seconds': seconds}, 'layers': [layer]}
+        found = faults.errors(sound)
+        self.assertEqual(len(found), 1, found)
+        given = re.search(r'("length": .*\]\])', found[0])
+        self.assertIsNotNone(given, found[0])
+        layer.update(json.loads('{' + given.group(1) + '}'))
+        return found[0], sound
+
+    def test_the_lines_the_message_gives_are_taken(self):
+        for seconds in (1, 1.3, 2, 4.5, 7.99, 12, 47.3, 58):
+            with self.subTest(seconds=seconds):
+                said, sound = self.refusal(seconds)
+                self.assertEqual(faults.errors(sound), [])
+                self.assertGreater(sound['layers'][0]['length'], seconds)
+                self.assertIn(f"hold {sound['layers'][0]['length']:g} s", said)
+
+    def test_a_recording_as_long_as_the_message_says_is_enough_at_every_speed(self):
+        """Played higher or made shorter it is used up sooner: with the seconds the message asks for none runs out, and with a tenth less one does."""
+        for source in ({}, {'cents': 1200}, {'cents': -700}, {'time_stretch': {'factor': 0.5}}, {'time_stretch': {'factor': 4}}, {'cents': 350, 'time_stretch': {'factor': 1.5, 'keep_attack_ms': 100}},
+                       {'cents': 1200, 'offset': 0.7}):
+            said, sound = self.refusal(12, **source)
+            needed = float(re.search(r'hold ([0-9.]+) s after its `offset`', said).group(1))
+            for part, short in ((1.0, False), (0.9, True)):
+                held = np.random.default_rng(5).normal(size=(math.ceil((source.get('offset', 0.0) + part * needed) * RATE), 1))
+                info = {}
+                synth.layer_signal(sound['layers'][0], 1, 0, samples=SimpleNamespace(recording=lambda *_: held, silent=lambda *_: False), info=info)
+                self.assertEqual('ends' in info, short, (source, needed, part))
+
+    def test_every_variant_has_enough(self):
+        """A variant is played up to `vary.pitch_cents` higher than its layer is written, and uses its recording up sooner."""
+        layer = {'source': {'type': 'sample', 'library': 'pack', 'file': 'rain', 'cents': 100}, 'length': 12}
+        for own, projects, up in (({'variants': 4}, 1, 200), ({}, 4, 200), ({'variants': 1}, 4, 0)):
+            sound = dict({'id': 'rain', 'category': 'ambience', 'use': 'loop', 'loop': {'seconds': 12}, 'layers': [layer], 'vary': {'pitch_cents': 200}}, **own)
+            with self.assertRaises(project.ProjectError) as caught:
+                faults.checked([sound], variants=projects)
+            needed = float(re.search(r'hold ([0-9.]+) s after its `offset`', '\n'.join(caught.exception.errors)).group(1))
+            self.assertAlmostEqual(needed, 14 * 2 ** ((100 + up) / 1200), delta=0.011)
+            self.assertEqual("its variants' pitch_cents" in caught.exception.errors[0], up > 0)
+
+    def test_a_speed_that_is_none_is_told_of_and_stops_nothing(self):
+        for source, words in (({'cents': 'up'}, 'not \'up\''), ({'time_stretch': 2}, 'expected {"factor"'), ({'time_stretch': {'factor': 0}}, '0 is outside'), ({'cents': 1e9}, 'is outside')):
+            layer = {'source': dict({'type': 'sample', 'library': 'pack', 'file': 'rain'}, **source), 'length': 4}
+            found = '\n'.join(faults.errors({'id': 'rain', 'category': 'ambience', 'use': 'loop', 'loop': {'seconds': 4}, 'layers': [layer]}))
+            for said in (words, '"length": 5', 'hold 5 s'):
+                self.assertIn(said, found, source)
+
+    def test_nothing_else_is_asked_of_a_bed_that_is_to_be_written_anew(self):
+        layer = {'source': {'type': 'sample', 'library': 'pack', 'file': 'rain'}, 'length': 4, 'env': [[0, 1], [4, 0]], 'filter': {'type': 'lowpass', 'cutoff': [[0, 900], [4, 90]]}}
+        found = faults.errors({'id': 'rain', 'category': 'ambience', 'use': 'loop', 'loop': {'seconds': 4}, 'layers': [layer]})
+        self.assertEqual(len(found), 1, found)
+        self.assertIn('"length": 5', found[0])
+
+    def test_a_loop_too_long_for_one_take_is_sent_to_two(self):
+        layer = {'source': {'type': 'sample', 'library': 'pack', 'file': 'rain'}, 'length': 59}
+        found = faults.errors({'id': 'rain', 'category': 'ambience', 'use': 'loop', 'loop': {'seconds': 59}, 'layers': [layer]})
+        self.assertEqual(len(found), 1)
+        self.assertRegex(found[0], 'as two takes.*sound-design.md, section 6')
+        self.assertNotIn('"length"', found[0])
+
+    def test_the_loop_they_make_joins_its_start_at_one_level(self):
+        for seconds in (2, 12):
+            with self.subTest(seconds=seconds):
+                _, sound = self.refusal(seconds, offset=0.5)
+                report, _ = faults.rendered(self.folder, [sound], self.library, f'r{seconds}', level={'target_lufs': -30})
+                self.assertEqual((report['flags'], report['notes']), ([], []))
+                x = wav.read(self.folder / f'r{seconds}' / 'master' / 'rain_01.wav')[0]
+                step = RATE // 5
+                level = [10 * np.log10(np.mean(x[i:i + step] ** 2)) for i in range(0, len(x) - step + 1, step)]
+                self.assertEqual(len(x), seconds * RATE)
+                self.assertLess(max(level) - min(level), 1.6)                       # a plain fade in and out would leave a dip of 3 dB, or a gap
 
 
 class LoopLoudness(unittest.TestCase):

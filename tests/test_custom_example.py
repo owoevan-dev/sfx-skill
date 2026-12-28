@@ -42,7 +42,7 @@ class Render(unittest.TestCase):
         out = helpers.scratch('example_custom') / 'render'
         render.render(project.load(EXAMPLE), out, config=config_or_none(), samples=real_fsd50k())
         check = json.loads((out / 'check.json').read_text(encoding='utf-8'))
-        self.assertEqual(check['flags'], [], json.dumps(check['flags'], indent=1))
+        self.assertEqual((check['flags'], check['notes']), ([], []))
 
 
 if __name__ == '__main__':

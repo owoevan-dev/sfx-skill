@@ -1,14 +1,20 @@
 """FSD50K as a sample library: the split-archive reader, the CC0 import with screening, the download, and finding
 recordings by their titles, tags and labels. Small stand-in datasets are built here; nothing is fetched."""
 import hashlib
+import http.client
 import io
 import json
+import os
+import shutil
 import struct
+import threading
+import time
 import unittest
 import urllib.error
 import zipfile
 import zlib
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -246,6 +252,29 @@ class Import(unittest.TestCase):
         self.assertEqual(fsd50k.add(self.folder, self.library, check_md5=False)['status'],
                          'already imported, metadata refreshed')
 
+    def test_importing_the_set_again_brings_back_a_recording_whose_file_is_gone(self):
+        import sfx
+        again = lambda folder: fsd50k.add(folder, self.library, check_md5=False, log=lambda *a: None)
+        again(self.folder)
+        path, away = self.library / 'fsd50k-eval' / '202.wav', self.library.parent / f'{self.library.name}-202.wav'
+        self.assertEqual({k: again(self.folder).get(k, 0) for k in ('restored', 'gone')}, {'restored': 0, 'gone': 0})
+        bare = helpers.scratch('fsd50k-data-bare')                                               # the metadata alone, which is all a refresh needs
+        for name in (fsd50k.META_ZIP, fsd50k.TRUTH_ZIP):
+            shutil.copy(self.folder / name, bare / name)
+        blob = path.read_bytes()
+        os.replace(path, away)
+        for folder, back, gone, said in ((bare, 0, 1, '1 recording whose file is gone stays so'), (self.folder, 1, 0, '1 recording whose file was gone is back')):
+            with mock.patch('sys.stdout', new=io.StringIO()) as out:
+                self.assertEqual(sfx.main(['samples', '--library', str(self.library), '--add-fsd50k', str(folder), '--set', 'eval', '--no-md5-check']), 0)
+            self.assertIn(said, out.getvalue())
+            self.assertEqual(path.is_file(), bool(back))
+        self.assertEqual(path.read_bytes(), blob)
+        self.assertEqual(len(samples.Library(self.library).recording('fsd50k-eval', '202')), 48000)
+        os.replace(path, away)
+        path.write_bytes(b'something else')                                                      # a file that is there is nobody's to replace
+        self.assertEqual({k: again(self.folder)[k] for k in ('restored', 'gone')}, {'restored': 0, 'gone': 0})
+        self.assertEqual(path.read_bytes(), b'something else')
+
     def test_files_are_checked_against_the_known_md5_sums(self):
         with self.assertRaisesRegex(fsd50k.FSD50KError, 'MD5'):
             fsd50k.add(self.folder, self.library, log=lambda *a: None)
@@ -370,6 +399,46 @@ class AuthorNotes(unittest.TestCase):
         self.assertEqual(samples.load_index(library)['packs']['fsd50k-eval']['passing'], 0)
 
 
+def twice_at_once(download, server, is_file):
+    """`download(opener=, log=)` run a second time, in another thread, from the moment the first run asks for a file: (the files the second one asks for, and gets
+    none of; what it says)."""
+    asked, said, met = [], [], threading.Event()
+
+    def late(url, headers):
+        if is_file(url):
+            asked.append(url)
+            met.set()
+            raise AssertionError(f'{url} is asked for twice')
+        return server(url, headers)
+
+    def say(line):
+        said.append(line)
+        met.set()
+    failed = []
+
+    def run():
+        try:
+            download(opener=late, log=say)
+        except BaseException as error:                   # raised below: a thread's own goes nowhere
+            failed.append(error)
+            met.set()
+    second = threading.Thread(target=run, daemon=True)
+
+    def first(url, headers):
+        if is_file(url) and second.ident is None:
+            second.start()
+            met.wait(20)                                 # until the second waits, or asks for the file too
+            time.sleep(0.2)                              # and says no more while it waits
+        return server(url, headers)
+    download(opener=first, log=lambda m: None)
+    second.join(20)
+    if second.is_alive():
+        raise AssertionError('the second download still waits, though the first is over')
+    if failed:
+        raise failed[0]
+    return asked, said
+
+
 class Download(unittest.TestCase):
     class Server:
         def __init__(self, files, honour_range=True, checksum_override=None):
@@ -422,6 +491,16 @@ class Download(unittest.TestCase):
         again = self.Server(self.files)
         fsd50k.download(folder, 'eval', opener=again, sleep=slept.append, log=lambda *a: None)
         self.assertEqual(again.calls, [])                                   # all there: nothing fetched
+
+    def test_a_second_download_into_the_folder_waits_for_the_first(self):
+        """Both would write into the same partial file."""
+        folder = helpers.scratch('fsd50k-download-twice')
+        asked, said = twice_at_once(lambda **how: fsd50k.download(folder, 'eval', sleep=lambda s: None, **how), self.Server(self.files), lambda url: url.endswith('/content'))
+        self.assertEqual(asked, [])
+        self.assertRegex(said[0], 'another download.*waiting')
+        self.assertEqual(len(said), 1)
+        for k, v in self.files.items():
+            self.assertEqual((folder / k).read_bytes(), v)
 
     def test_a_server_ignoring_the_range_still_gives_the_whole_file(self):
         folder = helpers.scratch('fsd50k-download-norange')
@@ -506,6 +585,63 @@ class DownloadSurvives(unittest.TestCase):
             self.fetch(folder, server)
         first = fsd50k.files_for('eval')[0]
         self.assertGreater((folder / f'{first}.part').stat().st_size, 0)
+
+    def test_a_list_of_the_files_that_does_not_arrive_says_so(self):
+        """Cut short on the way, or a network's sign-in page in its place: a sentence that says what to do, and nothing is asked for after it."""
+        class Cut(Download.Response):
+            def read(self, n=-1):
+                raise http.client.IncompleteRead(b'{"entries"')
+        page = b'<!doctype html><title>Sign in to the guest network</title>'
+        for k, answer in enumerate((Cut(200, b''), *(Download.Response(200, body) for body in (page, b'', b'\xff\xfe', b'[]', b'{"message": "busy"}', b'{"entries": {"a": 1}}', b'{"entries": [1]}')))):
+            asked = []
+
+            def opener(url, headers):
+                asked.append(url)
+                return answer
+            with self.subTest(answer=k), self.assertRaisesRegex(fsd50k.FSD50KError, 'list of the files.*run the same command again'):
+                self.fetch(helpers.scratch(f'fsd50k-download-list-{k}'), opener)
+            self.assertEqual(asked, [fsd50k.FILES_API])
+
+    def test_a_line_that_starts_over_each_time_gets_somewhere_or_stops(self):
+        """Behind a proxy that ignores ranges every try starts from the first byte: only one that comes further than any before it is progress."""
+        first = fsd50k.files_for('eval')[0]
+        for reaches, arrives in (([300, 120] * 40, False), ([100, 90, 150, 140, 200, 190, 250, 240, 10 ** 6], True)):
+            folder = helpers.scratch(f'fsd50k-download-over-{arrives}')
+            tries = iter(reaches)
+
+            class Starting(self.Server):
+                def __call__(inner, url, headers):
+                    if url == fsd50k.FILES_API or first not in url:
+                        return super().__call__(url, headers)
+                    inner.calls.append((url, dict(headers)))
+                    return DownloadSurvives.Breaking(200, self.files[first], next(tries))
+            server = Starting(self.files)
+            if arrives:
+                self.fetch(folder, server)
+                self.assertEqual((folder / first).read_bytes(), self.files[first])
+                continue
+            with self.assertRaisesRegex(fsd50k.FSD50KError, 'run the download again'):
+                self.fetch(folder, server)
+            self.assertEqual(len([u for u, _ in server.calls if first in u]), 1 + fsd50k.ATTEMPTS)
+
+    def test_a_file_that_always_arrives_damaged_stops_it(self):
+        """A connection that drops once in every try is no progress for ever."""
+        folder = helpers.scratch('fsd50k-download-always-damaged')
+        first = fsd50k.files_for('eval')[0]
+        wrong = b'x' * len(self.files[first])
+
+        class Changing(self.Server):
+            def __call__(inner, url, headers):
+                if url == fsd50k.FILES_API or first not in url:
+                    return super().__call__(url, headers)
+                inner.calls.append((url, dict(headers)))
+                if len(inner.calls) > 60:
+                    raise AssertionError('it goes on for ever')
+                start = int(headers['Range'].split('=')[1].rstrip('-')) if headers.get('Range') else 0
+                return DownloadSurvives.Breaking(206 if start else 200, wrong[start:], None if start else 100)
+        with self.assertRaisesRegex(fsd50k.FSD50KError, 'run the download again'):
+            self.fetch(folder, Changing(self.files))
+        self.assertEqual(len(list(folder.glob(f'{first}.bad-*'))), fsd50k.ATTEMPTS)
 
     def test_a_file_the_dataset_does_not_answer_for_is_retried_as_before(self):
         folder = helpers.scratch('fsd50k-download-404')

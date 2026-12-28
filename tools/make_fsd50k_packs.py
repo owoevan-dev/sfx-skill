@@ -1,6 +1,7 @@
 """Build the packs of FSD50K's CC0 recordings that a release publishes, from a sample library that imported both sets.
 
     python tools/make_fsd50k_packs.py LIBRARY OUT_FOLDER [--part-bytes N]
+    python tools/make_fsd50k_packs.py --list PACKS_FOLDER
 
 Takes every recording of the packs fsd50k-eval and fsd50k-dev that is CC0, passes all of the skill's screens and has not
 been withdrawn (fsd50k.WITHDRAWN), and those the project's examples play, and writes, into a new folder:
@@ -11,19 +12,25 @@ been withdrawn (fsd50k.WITHDRAWN), and those the project's examples play, and wr
 - NOTICE.txt: where the recordings and the dataset come from, their licences and what was changed;
 - SHA256SUMS.txt: the sums of all of the above.
 
+Once fsd50k.py names the release they went to and their index's sum, --list writes the list of them that ships with the skill
+(assets/recordings, read by sfxlib/catalogue.py): their entries, and where each one's bytes lie in the parts.
+
 Nothing is uploaded here, and nothing in the library is changed."""
 import argparse
 import csv
 import hashlib
 import io
 import json
+import struct
 import sys
+import unicodedata
 import zipfile
+import zlib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / 'skills' / 'sound-effects' / 'scripts'))
-from sfxlib import fsd50k, samples  # noqa: E402
+from sfxlib import catalogue, fsd50k, samples  # noqa: E402
 
 PACKS = ('fsd50k-eval', 'fsd50k-dev')
 PART_BYTES = 1_900_000_000          # of audio per part, under a release asset's 2 GiB even if nothing compresses
@@ -31,6 +38,7 @@ DATE = (2026, 1, 1, 0, 0, 0)        # the same bytes each time the packs are bui
 ENTRY_BYTES = 110                   # a zip entry's two headers, without its name (counted twice)
 PART_END_BYTES = 200                # a part's end records
 MAX_PARTS = 999
+TABLE_BYTES = 240_000               # of one table of the list: plugin directories read text files under 256 KiB
 NEVER = {'author note', 'adult content', 'speech or singing'}      # screens that keep a recording out whatever else
 NOTICE = """FSD50K recordings, packed for sfx-skill
 
@@ -58,6 +66,11 @@ content, and those whose source, terms of use or content left room for doubt whe
 dataset's metadata for them was reorganised into fsd50k-cc0-index.json with this project's measurements added. An author
 whose Freesound name is an email address is credited through the recording's page instead. The audio files are unchanged.
 """
+ABOUT = ('The recordings of this project\'s release, as a list: selected from FSD50K, by Eduardo Fonseca, Xavier Favory, Jordi Pons, Frederic Font '
+         'and Xavier Serra (Music Technology Group, Universitat Pompeu Fabra), https://doi.org/10.5281/zenodo.4060432, whose labels and metadata '
+         'are licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), without warranties. What was changed: the metadata of the '
+         'recordings selected was reorganised, this project\'s measurements and each recording\'s place in the release\'s files were added, and an '
+         'author whose Freesound name is an email address is credited through the recording\'s page. The recordings themselves are CC0 1.0.')
 
 
 def example_files(folder=REPO / 'skills' / 'sound-effects' / 'examples'):
@@ -69,7 +82,8 @@ def example_files(folder=REPO / 'skills' / 'sound-effects' / 'examples'):
             if value.get('type') == 'sample':
                 takes = value.get('file')
                 for take in takes if isinstance(takes, list) else [takes]:
-                    found.add((value.get('library'), take['file'] if isinstance(take, dict) else take))
+                    take = take if isinstance(take, dict) else {'file': take}
+                    found.add((take.get('library', value.get('library')), take['file']))
             for v in value.values():
                 walk(v)
         elif isinstance(value, list):
@@ -174,13 +188,90 @@ def build(library, out, part_bytes=PART_BYTES, log=print, also=None):
     return result
 
 
+def places(path):
+    """{member: (the first of its compressed bytes in the part, how many there are, how many they become)}: read from each member's own
+    header, whose length the zip's directory does not give."""
+    out = {}
+    with zipfile.ZipFile(path) as z, open(path, 'rb') as f:
+        for info in z.infolist():
+            f.seek(info.header_offset)
+            head = f.read(30)
+            if head[:4] != b'PK\x03\x04' or info.compress_type != zipfile.ZIP_DEFLATED or info.flag_bits & 1:
+                raise SystemExit(f'{Path(path).name}: {info.filename} is not a plain deflated member')
+            name, extra = struct.unpack('<HH', head[26:30])
+            out[info.filename] = (info.header_offset + 30 + name + extra, info.compress_size, info.file_size)
+    return out
+
+
+def shown(text):
+    """Text without the characters that do not show (a control character in a title), which no list should pass on."""
+    return ''.join(c for c in text if unicodedata.category(c) not in ('Cc', 'Cf', 'Zl', 'Zp', 'Co', 'Cs'))
+
+
+def as_listed(row):
+    """An entry of the packs' index as the list gives it."""
+    return dict(row, title=shown(row['title']), author=shown(row['author']), tags=[shown(tag) for tag in row['tags']])
+
+
+def make_list(packs, folder=catalogue.FOLDER, url=None, log=print):
+    """Write the list of the recordings in the folder `packs` into `folder`: the packs of the release fsd50k.py names, whose index has the sum
+    it pins. Every recording is read back from its place first, and its SHA-256 compared."""
+    packs, folder = Path(packs), Path(folder)
+    index = fsd50k.read_pack_index(packs)
+    where = {}
+    for number, part in enumerate(index['parts']):
+        path = packs / part['name']
+        if fsd50k.sha256_of(path) != part['sha256']:
+            raise SystemExit(f"{part['name']} is not the one the index names")
+        with open(path, 'rb') as f:
+            for name, (start, size, full) in places(path).items():
+                f.seek(start)
+                where[name] = [number, start, size, full, _sha256(zlib.decompress(f.read(size), -zlib.MAX_WBITS))]
+    tables = {}
+    for pack in PACKS:
+        head, lines, size, count = _line(catalogue.COLUMNS), [], 0, 0
+        for r in (r for r in index['files'] if r['library'] == pack):
+            *place, sha256 = where[r['path']]
+            if sha256 != r['sha256']:
+                raise SystemExit(f"{r['path']}: the bytes at its place are not the recording")
+            line = _line(catalogue.line_of(as_listed(r), place))
+            if not lines or size + len(line) > TABLE_BYTES:
+                count, size = count + 1, len(head)
+                lines = tables[f'{pack}-{count}.csv'] = [head]
+            lines.append(line)
+            size += len(line)
+    listing = {'schema': catalogue.SCHEMA, 'about': ABOUT, 'url': fsd50k.RELEASE_URL if url is None else url,
+               'index_sha256': fsd50k.sha256_of(packs / fsd50k.PACK_INDEX), 'recordings': len(index['files']), 'packs': index['packs'],
+               'parts': [{'name': p['name'], 'bytes': p['bytes']} for p in index['parts']], 'tables': list(tables)}
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / catalogue.RELEASE).write_bytes((json.dumps(listing, ensure_ascii=False, indent=1) + '\n').encode('utf-8'))
+    for name, lines in tables.items():
+        (folder / name).write_bytes(b''.join(lines))
+    left = sorted(f.name for f in folder.iterdir() if f.name != catalogue.RELEASE and f.name not in tables)
+    log(f"{folder}: {len(index['files'])} recordings in {len(tables)} tables, {sum(len(line) for lines in tables.values() for line in lines) / 1e6:.2f} MB"
+        + (f"; not of this list, to be removed by hand: {', '.join(left)}" if left else ''))
+    return listing
+
+
+def _line(values):
+    text = io.StringIO(newline='')
+    csv.writer(text, lineterminator='\n').writerow(values)
+    return text.getvalue().encode('utf-8')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('library', help='a sample library holding the fsd50k-eval and fsd50k-dev packs')
-    parser.add_argument('out', help='a new folder for the packs')
+    parser.add_argument('library', nargs='?', help='a sample library holding the fsd50k-eval and fsd50k-dev packs')
+    parser.add_argument('out', nargs='?', help='a new folder for the packs')
     parser.add_argument('--part-bytes', type=int, default=PART_BYTES, help='audio bytes per part')
+    parser.add_argument('--list', metavar='PACKS_FOLDER', help="write the skill's list of the recordings in this folder of packs")
     args = parser.parse_args()
-    build(args.library, args.out, args.part_bytes)
+    if args.list:
+        make_list(args.list)
+    elif args.library and args.out:
+        build(args.library, args.out, args.part_bytes)
+    else:
+        parser.error('name a library and a new folder, or --list and a folder of packs')
 
 
 if __name__ == '__main__':

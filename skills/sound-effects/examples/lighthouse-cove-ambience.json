@@ -1,7 +1,7 @@
 {
   "schema": "sound-effects/1",
   "title": "Lighthouse Cove Ambience",
-  "notes": "Weather loops for a small coastal exploration game, heard behind everything else. Stereo, ten-second loops, every sound on its recipe's defaults first.",
+  "notes": "Weather loops for a small coastal exploration game, heard behind everything else. Stereo, ten-second loops, every sound on its recipe's defaults first; the recipes stand in for recordings, which a game's own weather starts from.",
   "channels": 2,
   "variants": 2,
   "sounds": [

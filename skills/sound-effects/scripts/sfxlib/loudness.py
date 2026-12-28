@@ -165,6 +165,20 @@ def brief(x):
     return _loudest_window(x, BRIEF_WINDOW)
 
 
+def over(x, y, loop=False):
+    """How far `x` lies over `y`, two parts of one sound, in LU: by the loudest 200 ms of each or by the whole of each, whichever puts `x` higher (a long soft creak
+    and the short loud latch after it are both heard). A `loop`'s period is read as it plays on, across its end. None where one of them is silent."""
+    read = []
+    for part in (x, y):
+        power = k_power(part)
+        window = min(BRIEF_WINDOW, len(power))
+        sums = np.concatenate([[0.0], np.cumsum(np.concatenate([power, power[:window]]) if loop else power)])
+        read.append((float(np.max(sums[window:] - sums[:len(sums) - window])), float(np.sum(power))))
+    if not all(value > 0 for part in read for value in part):
+        return None
+    return max(10 * math.log10(a / b) for a, b in zip(*read))
+
+
 @functools.lru_cache(maxsize=1)
 def _oversampling_filter(factor=4, taps_per_phase=32, beta=8.0):
     """Low-pass FIR for `factor` times oversampling: a Kaiser-windowed sinc with its cut-off at the original Nyquist

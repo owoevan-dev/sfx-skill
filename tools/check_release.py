@@ -1,7 +1,10 @@
 """What a published release depends on outside this repository is still there.
 
 Usage: python tools/check_release.py                    every pack of the release answers with its size, the index is
-                                                        the one this version names, the dataset's record answers
+                                                        the one this version names, the list that ships with the skill is
+                                                        that index's, the recordings of the recorded example and one of
+                                                        every pack come when fetched one at a time and the example
+                                                        renders from them, the dataset's record answers
        python tools/check_release.py --full DATA LIB    instead downloads the packs (the index checked against the sum
                                                         this version names, every part against the index), imports them
                                                         into a new library and renders the recorded example from it (about
@@ -19,7 +22,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / 'skills' / 'sound-effects' / 'scripts'))
-from sfxlib import fsd50k, project, render  # noqa: E402
+sys.path.insert(0, str(REPO / 'tools'))
+from make_fsd50k_packs import as_listed  # noqa: E402
+from sfxlib import catalogue, fetch, fsd50k, project, render  # noqa: E402
 
 DATASET = 'https://zenodo.org/records/4060432'
 EXAMPLE = REPO / 'skills' / 'sound-effects' / 'examples' / 'hollow-road-recorded.json'
@@ -47,13 +52,42 @@ def check_links():
         blob = reply.read()
     if hashlib.sha256(blob).hexdigest() != fsd50k.RELEASE_INDEX_SHA256:
         raise SystemExit(f'{fsd50k.PACK_INDEX} on the release is not the one this version names')
-    parts = json.loads(blob)['parts']
+    index = json.loads(blob)
+    parts = index['parts']
     for part in parts:
         got = size_of(f"{base}/{part['name']}")
         if got != int(part['bytes']):
             raise SystemExit(f"{part['name']}: {got} bytes on the release, {part['bytes']} in the index")
+    check_list(index)
+    check_fetching()
     dataset_answers()
     print(f'{len(parts)} packs on the release answer with their sizes; the index is the one named; the dataset record was asked')
+
+
+def check_list(index):
+    """The list that ships with the skill says of every recording what the release's index says, and names its parts."""
+    listing = catalogue.load()
+    said = {r['path']: {k: v for k, v in r.items() if k != 'at'} for r in listing['files']}
+    kept = {r['path']: as_listed(r) for r in index['files'] if not fsd50k.withdrawn(r['library'], r['file'])}
+    wrong = sorted(path for path in said.keys() | kept.keys() if said.get(path) != kept.get(path))
+    if wrong or listing['url'] != fsd50k.RELEASE_URL or listing['parts'] != [{'name': p['name'], 'bytes': p['bytes']} for p in index['parts']]:
+        raise SystemExit(f"the list of recordings that ships with the skill is not the release's: {', '.join(wrong[:5]) or 'its address or parts differ'}")
+    print(f"the skill's list of {len(said)} recordings says what the release's index says")
+
+
+def check_fetching():
+    """The recordings of the recorded example, and one of every part, come one at a time as a person's command brings them, and the example renders."""
+    example = project.load(EXAMPLE)
+    names = [fetch.name_of(r) for r in fetch.lacking(example, None)[0]]
+    names += {r['at'][0]: fetch.name_of(r) for r in catalogue.load()['files']}.values()
+    with tempfile.TemporaryDirectory() as scratch:
+        library = Path(scratch) / 'library'
+        got = fetch.fetch(names, library)
+        report = render.render(example, Path(scratch) / 'render', samples=library, page=False)
+        notes = json.loads((Path(scratch) / 'render' / 'check.json').read_text(encoding='utf-8'))['notes']
+    print(f"{len(got['fetched'])} recordings fetched one at a time; {EXAMPLE.name} from them: {report['files']} files, {report['flags']} flags, {len(notes)} notes")
+    if report['flags'] or notes:
+        raise SystemExit('the recorded example has flags or notes when rendered from recordings fetched one at a time')
 
 
 def check_install(data, library):

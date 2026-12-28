@@ -78,7 +78,7 @@ https://github.com/user-attachments/assets/23ff56ba-839f-43e6-ab21-d8557511ab95
 6. **改你指出的地方。** 改过的音效，都能和上一版对照着听。
 7. **放进游戏。** 为 Godot、Unity、Unreal、Roblox 和网页输出文件，附上建议设置的清单。Godot 和 Unity 的导出已实际导入引擎确认；Unreal 和 Roblox 的则依照官方文档制作，欢迎[反馈](https://github.com/owoevan-dev/sfx-skill/issues)使用结果。
 
-**角色也能说话，不用任何真实语言。** 一句台词会变成虚构语言的音节，并对齐对话框逐字出现；也有一字一音的哔声、可套用任何文字的音节库，以及生物叫声。声音为角色风格化设计，不模仿真人。
+**角色也能说话，不用任何真实语言。** 一句台词会变成虚构语言的音节，语调随标点和你指定的重音起伏，并对齐对话框逐字出现；也有一字一音的哔声、可套用任何文字的音节库，以及同一个角色自己的短促叫声。声音为角色风格化设计，不模仿真人。
 
 ## 随时都能改
 
@@ -94,12 +94,12 @@ https://github.com/user-attachments/assets/23ff56ba-839f-43e6-ab21-d8557511ab95
 
 | 来源 | 适合做什么 | 需要什么 |
 |---|---|---|
-| 合成 | 界面、复古、科幻、魔法 | 装好就能用 |
-| 真实录音 | 门、脚步、金属、水、动物 | 6,718 段 CC0 录音，agent 问过你才下载 |
+| 真实录音 | 现实里存在的声音：人、动物、门、脚步、金属、水 | 从 6,718 段 CC0 录音里只取这组音效用到的，agent 问过你才下载 |
+| 合成 | 现实里没有的声音：界面、复古、科幻、魔法 | 装好就能用 |
 | 你的文件 | 你录的、买的、下载的，或用其他工具做的声音 | 把文件夹或 zip 交给 agent |
 | Surge XT 和采样乐器 | 会自己流动、鸣响的声音，还有旋律 | 安装 [music-skill](https://github.com/owoevan-dev/music-skill) |
 
-几种可以叠在一起用：一扇沉重的门，可以是一段真实的门声，底下再垫一层合成的低音。录音要下载 2.9 GB，导入后连同压缩包约占 7.2 GB，压缩包之后可以自行删除。
+几种可以叠在一起用：一扇沉重的门，可以是一段真实的门声，底下再垫一层合成的低音。录音的目录随 skill 附上，agent 不联网就能查找；大多数录音下载不到 1 MB。
 
 **也需要配乐？** [music-skill](https://github.com/owoevan-dev/music-skill) 能写出可编辑的原创器乐和游戏循环音乐。两个都装好后，agent 能读出配乐的速度、段落和和弦，把主题旋律引用进音效，你也能在试听页上把音效叠在配乐上听。用其他工具做的配乐，也能从 MIDI 文件引用。它的安装也会带来 [Surge XT](https://surge-synthesizer.github.io)，效果器能用在单个音层上。两个 skill 都能单独使用。
 
@@ -140,7 +140,7 @@ npx skills add owoevan-dev/sfx-skill
 
 **可选。** PATH 上有 [FFmpeg](https://ffmpeg.org)，才能导出 Ogg、MP3、FLAC，以及导入非 WAV 的音效。装了 [music-production](https://github.com/owoevan-dev/music-skill) skill（来自 music-skill），才能用采样乐器和 Surge XT 做音层。
 
-**它会运行、下载和发送什么。** skill 在你的电脑上运行自己的 Python 脚本，以及你已安装的 FFmpeg，全程离线渲染。只有在你同意下载录音时才会联网，来源是本项目的 Release 或数据集在 Zenodo 的页面，每个文件都会比对公开的校验码。它不会把任何东西发送出去。详见 [PRIVACY.md](PRIVACY.md) 和 [SECURITY.md](SECURITY.md)。
+**它会运行、下载和发送什么。** skill 在你的电脑上运行自己的 Python 脚本，以及你已安装的 FFmpeg，全程离线渲染。只有在你同意下载录音时才会联网，来源是本项目的 Release 或数据集在 Zenodo 的页面，每个文件都会比对公开的校验码。它不会发送你的任何东西；和一般下载一样，对方网站看得到你的网络地址和请求了哪些文件。详见 [PRIVACY.md](PRIVACY.md) 和 [SECURITY.md](SECURITY.md)。
 
 </details>
 
@@ -162,7 +162,7 @@ npx skills add owoevan-dev/sfx-skill
 <details>
 <summary><b>录音，以及录下它们的人</b></summary>
 
-只用合成不需要其他东西。想要真实的起音和质感时，skill 可以叠上录音：
+只用合成不需要其他东西。现实里存在的声音从录音做起，录音有两种：
 
 - **FSD50K。** 本项目的 Release 收录了 [FSD50K](https://doi.org/10.5281/zenodo.4060432) 的一部分。这是西班牙庞培法布拉大学音乐技术研究组公开的研究数据集。收录的 6,718 段录音，都是作者在 [Freesound](https://freesound.org) 上以 CC0 贡献到公有领域、并经过本 skill 质量筛选的录音；读过说明后，来源、使用条件或内容仍有疑虑的一律不收。用它们做出来的音效不需要标注来源。Release 里列出每段录音的标题和页面，以及作者名称（名称是 email 的除外）。
 - **你已经有的音效。** 把文件夹或 zip 交给 agent（“用这些脚步声”），它就会导入。agent 会把随附的许可内容拿给你确认一次。之后用到它们的渲染、试听页和导出，都会写出许可的要求并列出作者。包里附的版权或免责声明，分享成品时要由你一并附上：导入时留下的文件在音效库里，其他的在你原来的包里。
@@ -195,7 +195,7 @@ npx skills add owoevan-dev/sfx-skill
 
 **哪些 agent 能用？** 任何能加载 Agent Skills 并运行 Python 的 agent：Claude Code（插件）、Codex，以及通过 `npx skills` 安装的其他 agent。
 
-**需要网络或 GPU 吗？** 只有下载录音时需要网络，而且只要一次。渲染全程在 CPU 上离线完成。
+**需要网络或 GPU 吗？** 只有下载录音时需要网络，每段只要下载一次。渲染全程在 CPU 上离线完成。
 
 **可以用我自己的音效吗？** 可以，把 WAV、FLAC、Ogg、MP3 或 AIFF 的文件夹或 zip 交给 agent 就好。
 
@@ -203,7 +203,7 @@ npx skills add owoevan-dev/sfx-skill
 
 **它会用 AI 生成声音吗？** skill 本身没有音频生成模型，声音来自合成、录音和你给的文件。用其他工具做的声音也能交给它编辑，只要你有权使用。
 
-**一定要下载录音吗？** 不用。界面、复古、科幻等很多音效都是合成的。录音最能帮上忙的，是难以合成得逼真的声音：门、脚步、金属、引擎、水。
+**一定要下载录音吗？** 不用。界面、复古、科幻和魔法音效都是合成的。现实里存在的声音（人、动物、门、脚步、金属、水）会从真实录音做起，agent 会先问你一次，说明要几段、一共多大。你说不要，它就改用合成，并告诉你是哪几个。
 
 </details>
 

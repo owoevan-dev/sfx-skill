@@ -8,7 +8,7 @@ skills/sound-effects/      the skill: SKILL.md, references/, examples/ (original
 tests/                     unit and integration tests (unittest), helpers.py; browser/ opens the audition page in
                            real browsers
 tools/                     check_all.py (every test), make_fsd50k_packs.py (the packs of FSD50K's CC0 recordings a
-                           release publishes), ci_render.py and ci_compare.py (one project rendered alike on every
+                           release publishes, and the skill's list of them), ci_render.py and ci_compare.py (one project rendered alike on every
                            system), check_release.py (what a release depends on outside the repository)
 assets/brand/              the logo and icons
 work/                      scratch output of tools and tests (not committed, never cleared by scripts)
@@ -75,3 +75,7 @@ A release may publish packs of FSD50K's CC0 recordings, so that users need not f
 3. Publish everything in `OUT` as the release's assets, and set `RELEASE_URL` and `RELEASE_INDEX_SHA256` in
    `skills/sound-effects/scripts/sfxlib/fsd50k.py` to that release and that sum, so that the skill fetches the packs and
    accepts no other index.
+4. `python tools/make_fsd50k_packs.py --list OUT` then writes `skills/sound-effects/assets/recordings`: tables with each
+   recording's entry and where its bytes lie in the parts, all read back and compared first. `sfx.py samples` searches them and
+   fetches by them what is not on the computer; `tests/test_catalogue.py` checks that they belong to the release named in step 3.
+   A recording that has to go is added to `WITHDRAWN` in `fsd50k.py`, which takes it out of the list at once.

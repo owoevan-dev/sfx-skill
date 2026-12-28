@@ -7,7 +7,7 @@ import numpy as np
 
 import helpers
 import test_samples
-from sfxlib import project, samples, stretch, synth
+from sfxlib import instruments, project, samples, stretch, synth
 
 RATE = 48000
 
@@ -173,6 +173,76 @@ class Layer(unittest.TestCase):
         for bad in ({'factor': 0.1}, {'factor': 40}, {'factor': 2, 'method': 'magic'}, {}, 2,
                     {'factor': 2, 'keep_attack_ms': -1}, {'factor': 2, 'speed': 1}):
             self.assertTrue(errors(bad), bad)
+
+
+class LetThrough(unittest.TestCase):
+    """How far a layer lets each frame of a recording through that it plays stretched (the side of a stereo recording that a mono sound takes goes by what is left): by its envelope where the frame lands."""
+
+    def test_by_the_envelope_where_it_lands(self):
+        env = np.concatenate([np.ones(24000), np.zeros(24000), np.full(24000, 0.5)])               # open for half a second, shut, half open: at twice the length a recording's 0 to 0.25, 0.5 to 0.75 s
+        for method in stretch.METHODS:
+            g = stretch.let_through(RATE, env, {'factor': 2.0, 'method': method})
+            np.testing.assert_allclose(g[:11900], 1.0, err_msg=method)
+            self.assertEqual(np.max(np.abs(g[12100:23900])), 0.0, method)
+            np.testing.assert_allclose(g[24100:35900], 1.0, err_msg=method)                          # the envelope itself comes after the stretch
+            self.assertEqual(np.max(np.abs(g[36100:])), 0.0, method)                                # past the layer's end
+
+    def test_in_a_fade_it_is_heard_as_loud_as_the_envelope_is_there(self):
+        """However far the stretch spreads it back into what is louder: 5 ms of noise that lands where a fade of so many dB a second is 26 dB down, held against the same without an envelope."""
+        t = np.arange(4 * RATE) / RATE
+        for ts, fall in (({'factor': 4.0}, 270), ({'factor': 0.5}, 1600), ({'factor': 2.0, 'method': 'smear'}, 95), ({'factor': 0.5, 'method': 'smear'}, 185), ({'factor': 4.0, 'method': 'smear'}, 50)):
+            env = np.minimum(10 ** (-(fall * (t - 0.5025 * ts['factor']) + 26) / 20), 1.0)
+            levels = np.zeros(3)
+            for seed in range(6):
+                x = np.zeros(RATE)
+                x[RATE // 2:RATE // 2 + 240] = np.random.default_rng(seed).standard_normal(240)
+                plays = lambda part: stretch.stretch(part, ts['factor'], ts.get('method', 'phase-locked'), 0.0, seed)
+                y, turned = plays(x), plays(x * stretch.let_through(RATE, env, ts))
+                levels += [np.sum(y ** 2), np.sum((y * env[:len(y)]) ** 2), np.sum((turned * env[:len(y)]) ** 2)]
+            whole, smeared, heard = 10 * np.log10(levels)
+            self.assertGreater(smeared - whole, -23.0, ts)              # without it, smeared up the fade
+            self.assertAlmostEqual(heard - whole, -26.0, delta=1.5, msg=ts)
+
+    def test_after_a_kept_attack_the_stretch_reaches_no_further_back_than_the_crossfade(self):
+        """An open attack and a soft rest: 5 ms of noise that lands in the rest, 26 dB down, is heard 26 dB down, though the envelope is open for the first 2.5 ms of the crossfade."""
+        env = np.where(np.arange(RATE) < 3960, 1.0, 0.05)                                           # the attack ends at frame 3840
+        for method, factor in (('smear', 2.0), ('phase-locked', 4.0)):
+            ts = {'factor': factor, 'method': method, 'keep_attack_ms': 80}
+            whole = heard = 0.0
+            for seed in range(6):
+                x, at = np.zeros(RATE // 4), 3840 + int(1440 / factor)
+                x[at:at + 240] = np.random.default_rng(seed).standard_normal(240)
+                y = stretch.stretch(x, factor, method, 80, seed)
+                turned = stretch.stretch(x, factor, method, 80, seed, stretch.let_through(len(x), env, ts))
+                whole += np.sum(y ** 2)
+                heard += np.sum((turned * env[:len(y)]) ** 2)
+            self.assertAlmostEqual(10 * np.log10(heard / whole), -26.0, delta=1.5, msg=method)
+        # a recording that ends 360 frames after the attack, 90 once they are a quarter as long: the crossfade is no longer than that, so the rest is in while the envelope is still open
+        g = stretch.let_through(4200, np.where(np.arange(4000) < 3900, 1.0, 0.003), {'factor': 0.25, 'keep_attack_ms': 80})
+        self.assertLess(np.max(g[4120:]), 0.05)
+
+    def test_moved_in_pitch_too_it_is_what_it_is_at_the_recordings_own_speed(self):
+        t = np.arange(2 * RATE) / RATE
+        fade = lambda seconds: np.minimum(10 ** (-(400 * (seconds - 0.3) + 20) / 20), 1.0)
+        for ts in ({'factor': 4.0}, {'factor': 2.0, 'method': 'smear', 'keep_attack_ms': 100}, {'factor': 0.5, 'method': 'smear'}):
+            for speed in (0.5, 2.0):
+                moved, still = stretch.let_through(RATE, fade(t * speed), ts, speed), stretch.let_through(RATE, fade(t), ts)
+                keep = ts.get('keep_attack_ms', 0.0) / 1000
+                lands = keep + (t[:RATE] - keep) * ts['factor']
+                seen = (lands > 0.2) & (lands < 0.35)
+                self.assertLess(np.min(still[seen]), 0.8, (ts, speed))
+                np.testing.assert_allclose(moved[seen], still[seen], rtol=0.02, err_msg=f'{ts} {speed}')
+
+    def test_a_kept_attack_stays_and_what_is_stretched_after_it_goes_by_where_it_lands(self):
+        x = np.random.default_rng(2).standard_normal((RATE, 2))
+        for method in stretch.METHODS:
+            y = stretch.stretch(x, 4.0, method, 100, 0, np.zeros(RATE))                             # the attack ends at frame 4800, the crossfade 480 later
+            np.testing.assert_array_equal(y[:4800], x[:4800])
+            np.testing.assert_allclose(y[4800:5280], x[4800:5280] * (0.5 + 0.5 * np.cos(np.pi * np.arange(480) / 480))[:, None], atol=1e-12)
+            self.assertEqual(np.max(np.abs(y[5280:])), 0.0, method)
+            g = stretch.let_through(RATE, np.ones(12000), {'factor': 4.0, 'method': method, 'keep_attack_ms': 100})     # a layer of 12000 frames: what lies up to frame 6600 lands in it
+            np.testing.assert_allclose(g[4800:6598], 1.0, atol=1e-6, err_msg=method)
+            self.assertEqual(np.max(g[6602:]), 0.0, method)
 
 
 if __name__ == '__main__':

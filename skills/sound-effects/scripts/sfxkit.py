@@ -11,7 +11,7 @@ readable and editable in the file it writes. references/building-blocks.md lists
         rec('fsd50k-dev', '216872', 0.0, 0.5, offset=0.02),
         thump(0.01, 110, 48, 0.25, gain=-6),
     ], chain={'room': {'size': 0.7, 'decay': 0.6, 'mix': 0.12}})
-    save('project.json', 'My game', [slam], variants=3)
+    save('doors.sfx.json', 'My game', [slam], variants=3)
 
 The default times and levels here are this skill's starting points, to be changed for the sound."""
 import json
@@ -130,13 +130,13 @@ def rec(pack, file, start, length, offset=0.0, cents=0, gain=0.0, env=None, filt
 
 def looped(pack, file, seconds, fade, offsets, cents=0, gain=0.0, filt=None, pan=None, stretch=None):
     """The layers of a seamless loop `seconds` long from one recording: two takes from unrelated moments (`offsets`), each half
-    the loop plus a crossfade of `fade` seconds, the second running over the loop's end into its start. The recording must
-    hold `seconds / 2 + fade` after each offset (at the speed `cents` plays it)."""
+    the loop plus a crossfade of `fade` seconds, the second running over the loop's end into its start; both marked as its bed.
+    The recording must hold `seconds / 2 + fade` after each offset (at the speed `cents` plays it)."""
     if len(offsets) != 2:
         raise ValueError('a loop from a recording takes two offsets')
     half = seconds / 2
-    return [rec(pack, file, i * half, half + fade, offset=at, cents=cents, gain=gain, env=equal_power(half + fade, fade), filt=filt,
-                pan=pan, stretch=stretch) for i, at in enumerate(offsets)]
+    return [dict(rec(pack, file, i * half, half + fade, offset=at, cents=cents, gain=gain, env=equal_power(half + fade, fade), filt=filt,
+                     pan=pan, stretch=stretch), bed=True) for i, at in enumerate(offsets)]
 
 
 def tone(start, length, pitch, wave='sine', env=None, gain=0.0, filt=None, vibrato=None, tremolo=None):
@@ -231,14 +231,20 @@ def voice(name, syllables, start=0.0, notes=None, gain=0.0, pan=None):
     return out
 
 
-def babble(name, text, emotion='neutral', question='rise', start=0.0, gain=0.0, pan=None):
+def babble(name, text, emotion='neutral', question=None, start=0.0, gain=0.0, pan=None, stress=None, contour=None):
     """A voice of the project speaking a line of text in any language in its dialect (`emotion`: neutral, happy, angry, sad, afraid,
-    tender; `question`: rise, fall or level), with a timing table for each character. Give it a sound of the `voice` category."""
+    tender; `question`: rise, fall or level, and one rises where this is not given; `stress`: a word of the text, or a list of them, said higher
+    and longer; `contour`: semitones from the voice's pitch spread over the line, in place of the pitch line the text gets), with a timing table
+    for each character. Give it a sound of the `voice` category."""
     source = {'type': 'babble', 'voice': name, 'text': text}
     if emotion != 'neutral':
         source['emotion'] = emotion
-    if question != 'rise':
+    if question is not None:
         source['question'] = question
+    if stress:
+        source['stress'] = [stress] if isinstance(stress, str) else list(stress)
+    if contour is not None:
+        source['contour'] = [contour] if isinstance(contour, (int, float)) else list(contour)
     out = {'source': source, 'start': start, 'gain_db': gain}
     if pan is not None:
         out['pan'] = pan
@@ -260,7 +266,7 @@ def blips(name, text, emotion='neutral', wave='square', start=0.0, gain=0.0, pan
 
 
 def call(name, kind, start=0.0, gain=0.0, pan=None):
-    """A creature's call in a voice of the project: `kind` idle, alert, attack, hurt or death."""
+    """A short cry of a character who talks in a voice of the project: `kind` idle, alert, attack, hurt or death."""
     out = {'source': {'type': 'call', 'voice': name, 'call': kind}, 'start': start, 'gain_db': gain}
     if pan is not None:
         out['pan'] = pan
@@ -300,14 +306,33 @@ def sound(sid, category, notes, layers, chain=None, **extra):
     return out
 
 
+def _sounds_in(path):
+    """The ids of the sounds in the project at `path`; None when what is there is no sound project."""
+    try:
+        data = json.loads(path.read_text(encoding='utf-8-sig'))
+        return {s['id'] for s in data['sounds']} if data['schema'] == _project.SCHEMA else None
+    except (OSError, ValueError, LookupError, TypeError):
+        return None
+
+
 def save(path, title, sounds, **extra):
-    """Check the project and write it to `path` (returned). A mistake raises ValueError listing what is wrong and where, and
-    nothing is written. `extra` takes the project's other fields: variants, seed, style, flows, level, notes, voices, dialects."""
-    data = {'schema': 'sound-effects/1', 'title': title, 'sounds': sounds, **extra}
+    """Check the project and write it to `path` (returned), over the one an earlier run saved there. A mistake raises ValueError
+    listing what is wrong and where. A file there that is no sound project, or one with sounds that are not in `sounds`, such as
+    an earlier set, raises FileExistsError. Nothing is written then. `extra` takes the project's other fields: variants, seed,
+    style, flows, level, notes, voices, dialects."""
+    data = {'schema': _project.SCHEMA, 'title': title, 'sounds': sounds, **extra}
     try:
         _project.validate(json.loads(json.dumps(data)))
     except _project.ProjectError as error:
         raise ValueError('\n'.join(error.errors)) from None
     path = Path(path)
+    if path.exists():
+        there = _sounds_in(path)
+        if there is None:
+            raise FileExistsError(f'{path} is there already and is no sound project, so it is left as it is: save under another name')
+        others = sorted(there - {s['id'] for s in sounds})
+        if others:
+            raise FileExistsError(f'{path} is there already with sounds that this set does not have ({", ".join(others)}), so it is left as it '
+                                  'is: save under another name, or, if they are meant to go, move that file away first')
     path.write_text(json.dumps(data, indent=1, ensure_ascii=False) + '\n', encoding='utf-8', newline='\n')
     return path

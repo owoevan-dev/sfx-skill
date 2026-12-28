@@ -2,7 +2,9 @@
 
 A project's voices speak made-up syllables, the "talking" of characters in games that show their words as text: a `voice` layer says
 syllables you write, a `babble` layer a line of text in any language, a `blips` layer the same line as a tone a character, a `bank` gives a
-game syllables to play while any text appears, and a `call` is a creature's grunt or cry. Read this before writing one.
+game syllables to play while any text appears, and a `call` is a grunt or cry of a character who talks so. Read this before writing one. The
+cries of anyone who does not talk so, a soldier's as much as a wolf's or a monster's, are recordings, cut and layered
+([building-blocks.md](building-blocks.md), "Cries").
 
 **The first rule: every voice is a character's, stylized on purpose.** Small or big, cute, gruff, eerie or mechanical, a voice here is made
 for a game's character and never imitates a real person or a game's own voice; nothing here makes intelligible speech or sings. A voice
@@ -17,7 +19,7 @@ nearest and change it for the character.
 4. [A line of text (`babble`)](#a-line-of-text-babble)
 5. [Blips (`blips`)](#blips-blips)
 6. [A bank of syllables (`bank`)](#a-bank-of-syllables-bank)
-7. [Creature calls (`call`)](#creature-calls-call)
+7. [A character's calls (`call`)](#a-characters-calls-call)
 8. [How it is made](#how-it-is-made)
 9. [Reading what you made](#reading-what-you-made)
 10. [Sources](#sources)
@@ -28,8 +30,8 @@ Name voices once, under the project's `voices`, and give each to the layers that
 
 ```json
 "voices": {
-  "mira":  {"kind": "human", "size": 0.75, "pitch": 290, "range": 8, "rate": 9.5, "breath": 0.2},
-  "ogre":  {"kind": "human", "size": 1.5, "pitch": 80, "range": 4, "rate": 6.5, "rough": 0.6},
+  "mira":  {"kind": "human", "size": 0.75, "pitch": 290, "range": 14, "rate": 9.5, "breath": 0.2},
+  "ogre":  {"kind": "human", "size": 1.5, "pitch": 80, "range": 7, "rate": 6.5, "rough": 0.6},
   "zib":   {"kind": "critter", "size": 0.4, "pitch": 620, "rate": 11},
   "unit7": {"kind": "robot", "pitch": 140, "range": 0}
 }
@@ -40,7 +42,7 @@ Name voices once, under the project's `voices`, and give each to the layers that
 | `kind` | `human` | `human`: voiced vowels and consonants. `critter`: the same, smaller and quicker by default. `robot`: a buzz instead of the glottal pulse, the pitch stepping from syllable to syllable and the resonances changing in short steps. `whisper`: breath alone through the tract, no pitch |
 | `size` | 0.8, 0.5, 1, 1 | the vocal tract's length against an adult man's (about 17 cm), chosen for the character. Every resonance and its width is divided by it, as when a voice is scaled to another speaker's size (Smith and Patterson 2005). What the numbers mean: 1 is that man's, about 0.85 a woman's and 0.75 a child's, 0.3 to 0.6 a small creature's, 1.3 to 2 a giant's. A tract longer than an adult's gets more resonances below the same top frequency |
 | `pitch` | by kind and size | the middle of the voice in Hz (40 to 1500). Without it: 130 Hz divided by size squared, within 50 to 1200 (about 203 Hz at a person's default size; a robot 120). For reference, adult men speak near 130 Hz, women near 220 and children near 240 (Hillenbrand et al. 1995) |
-| `range` | 7, 8, 0, 3 | semitones (0 to 24) the pitch moves within a line |
+| `range` | 12, 14, 0, 3 | how widely a line's pitch moves, in semitones (0 to 24): over a voice's lines, nine tenths of what is said lies within about this many, half of them above `pitch` and half under it; a short line may lie on one side of it, and a stressed word or a question's end beyond. Lines at 8, 10, 15 and 18 vary about as much as speech of low, moderate, high and very high liveliness (Traunmüller and Eriksson 1994) |
 | `rate` | 9, 10, 8, 7 | syllables a second (1 to 15). For reference only: people reading aloud average about 6.6 syllables a second, from about 4.3 to 9.1 across speakers (Coupé et al. 2019), and adults read text shown whole at about 18 letters a second (Brysbaert 2019; text shown piece by piece, as a dialogue box shows it, was not in that review). At 9, babble shows about 12 letters a second of short words, with their spaces and marks, and about 20 of long ones |
 | `breath` | 0.05, 0.1, 0, 1 | aspiration noise beside the voicing (0 to 1): a breathy voice above 0.3 |
 | `rough` | 0 | 0 to 1: more jitter of each period's length and shimmer of its height; above 0.5 every other period lower, a subharmonic an octave down (a growl) |
@@ -66,10 +68,10 @@ Six starting points, each a voice and, where it has its own, a dialect: copy the
     "machine_talk": {"consonants": ["p", "t", "k", "b", "d", "g"], "vowels": "aeiou", "syllables": 12}
   },
   "voices": {
-    "sprite": {"kind": "critter", "size": 0.45, "pitch": 560, "range": 8, "rate": 10, "dialect": "sprite_talk"},
-    "hero": {"kind": "human", "size": 0.8, "range": 7, "rate": 9, "breath": 0.05},
-    "elder": {"kind": "human", "size": 0.9, "pitch": 150, "range": 5, "rate": 6.5, "breath": 0.3, "rough": 0.2},
-    "brute": {"kind": "human", "size": 1.4, "pitch": 95, "range": 4, "rate": 7, "rough": 0.4, "dialect": "brute_talk"},
+    "sprite": {"kind": "critter", "size": 0.45, "pitch": 560, "range": 14, "rate": 10, "dialect": "sprite_talk"},
+    "hero": {"kind": "human", "size": 0.8, "range": 12, "rate": 9, "breath": 0.05},
+    "elder": {"kind": "human", "size": 0.9, "pitch": 150, "range": 9, "rate": 6.5, "breath": 0.3, "rough": 0.2},
+    "brute": {"kind": "human", "size": 1.4, "pitch": 95, "range": 7, "rate": 7, "rough": 0.4, "dialect": "brute_talk"},
     "ghost": {"kind": "whisper", "size": 1.1, "rate": 5.5},
     "machine": {"kind": "robot", "size": 0.9, "pitch": 150, "rate": 8, "dialect": "machine_talk"}
   }
@@ -88,7 +90,7 @@ Six starting points, each a voice and, where it has its own, a dialect: copy the
 The vowels, the paces and every amount are this skill's choice. The sources studied names, not speech: made-up names shown in writing
 and judged by speakers of Japanese and English (Kumagai), and a game's existing creature names set beside the creatures' sizes (Kawahara,
 Noto and Kumagai). Their sounds in made-up speech are this skill's analogy, and they tie sounds to size and softness, not a cast to an order.
-`examples/wayside-inn-voices.json` makes an innkeeper and a guard from the hero and the brute, beside a sprite and a wolf.
+`examples/wayside-inn-voices.json` makes an innkeeper and a guard from the hero and the brute, beside a sprite.
 
 ## A voice layer
 
@@ -100,8 +102,9 @@ Noto and Kumagai). Their sounds in made-up speech are this skill's analogy, and 
   `f s sh` and `v z`; `h`; nasals `m n`; `l r`; glides `w y`. A consonant sounds by its closure, its voicing and the move of the resonances
   into its vowel, with no noise of its own: a voiceless one (`p t k f s sh h`) has no sound, only a gap up to its vowel, into which the sound
   before it may ring. `","` pauses for one and a half syllables, `"."` for three.
-- `notes` (optional): semitones from the voice's pitch, one a syllable (pauses take none). Without them the line falls slowly, each
-  syllable steps within the voice's `range`, and the syllable before a phrase's end falls and lasts longer.
+- `notes` (optional): semitones from the voice's pitch, one a syllable (pauses take none), each held over its syllable. Without them the
+  line rises and falls within the voice's `range` as a [babble line](#a-line-of-text-babble) does, `","` holding it up and `"."` or the
+  line's end letting it fall. The syllable before a pause lasts longer.
 - The layer's length is its syllables' (and a short release), so leave `length` out. Each syllable lasts 1 / `rate`, a little longer or
   shorter by a draw from its own text and place, so a line always sounds the same; its consonant takes a share by its kind. Let a voice
   layer's envelope reach its first vowel: one that closes inside a voiceless first consonant, before its voicing begins, leaves the layer
@@ -127,7 +130,7 @@ The text may be in any language and any script, mixed too; no language is listed
   writing) is one syllable; a small kana (ゃ, ュ, ッ) joins the one before it and a long-vowel mark (ー) lengthens it.
 - Letters of any alphabet (Latin, Cyrillic, Greek, Arabic, Hebrew, Devanagari, Thai...) make words, and a word becomes about one syllable for
   every two and a half letters, at least one, so that a long word speaks longer. An apostrophe or a hyphen inside a word joins it, as do
-  Armenian's question, exclamation and emphasis marks, which stand over a vowel inside the word (the phrase is then not said as a question).
+  Armenian's question, exclamation and emphasis marks, which stand over a vowel inside the word (its phrase still ends as the first two ask).
 - A digit is one syllable; a space is a short gap; punctuation is a pause, longer where a sentence ends (Unicode's sentence-ending marks,
   full-width ones such as `！？。` among them, and `…`); a run of marks (`?!`, `……`) is one pause, the strongest. Before the first word, a
   mark or a space takes no time (a line that opens with a quotation mark or a bracket starts at once).
@@ -145,11 +148,41 @@ reading them, judged cute (the `soft` set itself is this skill's grouping), and 
 fewer (the six soft consonants with five vowels make 30). A field a named dialect leaves out takes the default's (`{"syllables": 24}` is
 24 soft syllables): write `"consonants": "all"` for every consonant, or `"hard"` for the stops and fricatives alone.
 
-The line's prosody, this skill's choice: each syllable lasts 1 / `rate`, a little longer or shorter by a draw from its text, longer before a
-phrase's end; the pitch falls slowly over each phrase and steps within the voice's `range`; a statement's last syllable falls and a
-question's rises (`question`: `rise`, `fall` or `level`; in many languages a yes-no question rises, though not in all, Grawunder and Winter);
-an exclamation sits higher and moves wider. `emotion` moves the pace, the pitch, its range, the breath and the roughness, and sets the
-sound's default `trim_db`:
+**How a line rises and falls.** Each syllable lasts 1 / `rate`, a little longer or shorter by a draw from its text, longer before a pause.
+The pitch falls slowly over each phrase (what stands between two pauses), and accents rise from it, one every 0.3 to 0.7 s, about as far
+apart as stresses come in languages of very different rhythm (Dauer 1983, as others summarize it), or on every other syllable where a slow
+voice's are longer than that. Each is on the first syllable of the longest word in reach, and a very long word (`Congratulations!`) has a
+second further on: longer words are rarer ones (Bentz and Ferrer-i-Cancho 2016), and rarer ones are accented more often (Pan and
+McKeown 1999). Where a character is a word or a syllable by itself, any may have it, a hiragana last. Each move takes the time a voice needs
+for one of its size (Xu and Sun 2002), and the last syllable goes where the phrase's mark sends it, so the marks direct the line:
+
+| The phrase ends on | Its last syllable |
+|---|---|
+| a full stop, a closing quotation mark or bracket, or no mark | falls |
+| `!` | falls, after higher accents |
+| any script's question mark: `?`, `؟`, Greek's `;`, Armenian's `՞` in the word that asks | rises above every accent, or as `question` says: `rise`, `fall` or `level` (in many languages a yes-no question rises, though not in all: Grawunder and Winter) |
+| `…` or `...` | stays level, on the pitch the line has come to: it trails off |
+| any other mark with more said after it; at the line's end a comma, colon, semicolon or dash | stays up, well over where a sentence ends: the line goes on (Chen 2007) |
+
+Cut a line short with `—`, let it trail off with `…`. The directions are the sources', the amounts this skill's choice, parts of the voice's
+`range`: a default voice's lines vary about as much as lively speech does. The rule cannot know what a line means, so two fields say more:
+
+- **`stress`: the word that matters**, `"text": "I told you not to touch that!", "stress": ["not"]`. Its first syllable takes the phrase's
+  highest pitch (a question's end still rises over it), its syllables last a quarter longer (the timing table too), and the accents after it
+  shrink, as speakers mark a word they mean (Xu, Xu and Sun 2004). Choose it from the scene: what this character insists on, corrects or has just found out. Most lines need
+  none; one word is usually enough, since a line with every word stressed has none. The list holds 1 to 16 words as the text writes them,
+  each stressed wherever it stands. A part of a word or of a number (`14` in `$3.14`) is refused by the whole one's name; in writing with no
+  space between words (Chinese, Japanese, Thai...) and in Korean any run of characters will do (a syllable of Thai, Lao, Khmer or Burmese,
+  or of half-width katakana, may take in the end of the word before), and several words (`"right now"`) are one run with its peak on the
+  first syllable, and on the first after each pause inside it. A whisper, and a robot you give no `range`, only say it longer.
+- **`contour`: the whole line's shape**, 1 to 32 numbers of semitones from the voice's pitch (-24 to 24), spread evenly from the first
+  syllable's start to the last one's end, pauses included, and joined by straight lines: `[0, 7, -5]` rises to the middle and sinks, `[4]` is
+  level. For a shape no mark describes: a sing-song, a chant, a sneer. It replaces the pitch the text would get, so it goes with neither
+  `stress` nor `question`; `emotion` still moves the voice's pitch and pace, not the numbers. A robot steps along it; a whisper has no pitch
+  to follow it. It may not take the voice, its variants' `pitch_cents` counted in, under 30 Hz, where single pulses are heard and no pitch;
+  under 40 or so a voice already breaks into pulses.
+
+`emotion` moves the pace, the pitch, its range, the breath and the roughness, and sets the sound's default `trim_db`:
 
 | `emotion` | Pace | Pitch | Range | Breath, rough | `trim_db` | Pauses |
 |---|---|---|---|---|---|---|
@@ -387,13 +420,15 @@ sounding too, and an empty line leaves the text empty.
 What games do about a sound for every letter (practice, not a rule): skip spaces and punctuation, play a syllable every second letter when
 the text runs fast, and vary the pitch a little.
 
-## Creature calls (`call`)
+## A character's calls (`call`)
 
 ```json
 {"id": "zib_hurt", "category": "voice", "layers": [{"source": {"type": "call", "voice": "zib", "call": "hurt"}}]}
 ```
 
-A short call in a voice: `idle`, `alert`, `attack`, `hurt` or `death`. Across many birds and mammals, a hostile animal's call is low, harsh
+A short call in a voice: `idle`, `alert`, `attack`, `hurt` or `death`, for a character who talks in that voice, so that all it
+utters is one character's. The cries of any other person, animal or monster start from recordings ([building-blocks.md](building-blocks.md),
+"Cries"), and a render of the whole project notes a sound whose only cry is a call in a voice that nobody in the project talks in. Across many birds and mammals, a hostile animal's call is low, harsh
 and rough and a fearful or appeasing one's high and tonal (Morton 1977, as Ohala restates him); the calls take those directions, and their
 shapes and amounts are this skill's choice:
 
@@ -407,7 +442,7 @@ shapes and amounts are this skill's choice:
 
 A call's shape is its own and it goes at the voice's `rate` times the shape's own, held to the 1 to 15 syllables a second a voice may have,
 so a quicker voice calls shorter (and the slowest voices call alike); variants move its pitch and pace as for any voice layer. A call is not a timed line: it may take Surge XT
-effects (`surge_fx`), which suit a monster.
+effects (`surge_fx`), which suit a monster who talks.
 
 ## How it is made
 
@@ -431,6 +466,7 @@ resonances ring at every step, which crackles where one sound meets the next).
 | Consonants | Klatt 1980, Table III: their loci (the formants they move from) and bandwidths |
 | Levels | Klatt's: a sonorant or nasal 10 dB under its vowel, a voiced fricative's voicing 13 dB under; a voiced stop's closure (its voice bar) 20 dB under, this skill's choice |
 | Breath | the voicing's, `breath` / 2 of it, held steady at the root of the mean power of a ride on the open phase (0.62 for a person or a critter, 0.51 for a robot); a whisper's is all its voicing |
+| Pitch | in parts of `range`: a phrase's base line from 0.15 under `pitch` to 0.40 under it (half as far where the phrase does not end low), an accent 0.42 to 0.70 over that line, a stressed word 0.85 over `pitch` (0.70 in a question that rises); a sentence ends 0.65 under it, a question 0.65 over it (0.95 where a word of it is stressed), a phrase that goes on 0.30 over its line; an exclamation's line stands 0.10 higher and its accents and stressed words a quarter taller. A move of d semitones takes at least 89.6 + 8.7 d ms up and 100.4 + 5.8 d ms down (Xu and Sun 2002) and is half-way where the next vowel starts, sooner or later where an accent must be reached before it is left; between a stressed word and a question's end the voice comes down no further than both moves have the time for. The amounts are this skill's choices |
 | Timing | a consonant takes about 0.3 to 0.42 of its syllable; a stop's closure about half of that; a pause, a phrase's lengthening (1.3) and the release: this skill's choices |
 
 The line's level is set by the render's level step like any sound's. A minute of voice takes about three seconds of processor time on a
@@ -440,7 +476,8 @@ recent desktop computer, and two or three times that on a shared cloud machine.
 
 You cannot hear the voice. `sfx.py readout` reads it like any sound: its bands over time, its strongest harmonics as tonal lines and its
 sudden rises (a syllable after a stop's closure or a pause) as events. The voice's own tests check that each vowel's resonances lie where
-they are set, that the pitch follows its notes, that no click falls where vowels join, that no consonant makes noise of its own in any voice
+they are set, that the pitch follows its notes, its line's rule or its contour, that no click falls where vowels join,
+that no consonant makes noise of its own in any voice
 and the breath does not beat with the glottal cycle, and that, for lines of sonorants and of nasals, their three orders taken together, a
 person's or a creature's joins stand over its vowels at most 3 dB further than the default voice's at the median and 5 dB for the loudest
 tenth (a voice smaller than the default may instead keep its joins where they were). A single join may stand further. A whisper has no
@@ -450,8 +487,11 @@ can draw the breath of its lines anew).
 
 ## Sources
 
+- Bentz, C. and Ferrer-i-Cancho, R. (2016). Zipf's law of abbreviation as a language universal. *Proceedings of the Leiden Workshop on Capturing Phylogenetic Algorithms for Linguistics*, University of Tübingen.
 - Brysbaert, M. (2019). How many words do we read per minute? A review and meta-analysis of reading rate. *Journal of Memory and Language* 109, 104047.
+- Chen, A. (2007). Language-specificity in the perception of continuation intonation. In C. Gussenhoven and T. Riad (eds), *Tones and Tunes* 2: Experimental Studies in Word and Sentence Prosody, 107-142. Mouton de Gruyter, Berlin.
 - Coupé, C., Oh, Y. M., Dediu, D. and Pellegrino, F. (2019). Different languages, similar encoding efficiency: Comparable information rates across the human communicative niche. *Science Advances* 5(9), eaaw2594.
+- Dauer, R. M. (1983). Stress-timing and syllable-timing reanalyzed. *Journal of Phonetics* 11(1), 51-62.
 - Grawunder, S. and Winter, B. The Frequency Code: (re-)evaluating its use. Conference on phonetic universals, Max Planck Institute for Evolutionary Anthropology, Leipzig (abstract).
 - Hillenbrand, J., Getty, L. A., Clark, M. J. and Wheeler, K. (1995). Acoustic characteristics of American English vowels. *Journal of the Acoustical Society of America* 97(5), 3099-3111. The vowel means here are from their data's descriptive statistics (`vowdata.ds`), read from the copy at https://github.com/santiagobarreda/hillenbrand_et_al_1995 (hosted with Jim Hillenbrand's permission).
 - Juslin, P. N., Laukka, P. and Bänziger, T. (2018). The mirror to our soul? Comparisons of spontaneous and posed vocal expression of emotion. *Journal of Nonverbal Behavior* 42(1), 1-40.
@@ -464,5 +504,9 @@ can draw the breath of its lines anew).
 - Morton, E. S. (1977). On the occurrence and significance of motivation-structural rules in some bird and mammal sounds. *The American Naturalist* 111, 855-869.
 - Ohala, J. J. (1984). An ethological perspective on common cross-language utilization of F0 of voice. *Phonetica* 41, 1-16.
 - Ohala, J. J. (1996). Ethological theory and the expression of emotion in the voice. *Proceedings of ICSLP 96*, Philadelphia.
+- Pan, S. and McKeown, K. R. (1999). Word informativeness and automatic pitch accent modeling. *Joint SIGDAT Conference on Empirical Methods in Natural Language Processing and Very Large Corpora*, 148-157.
 - Rosenberg, A. E. (1971). Effect of glottal pulse shape on the quality of natural vowels. *Journal of the Acoustical Society of America* 49, 583-590.
 - Smith, D. R. R. and Patterson, R. D. (2005). The interaction of glottal-pulse rate and vocal-tract length in judgements of speaker size, sex, and age. *Journal of the Acoustical Society of America* 118(5), 3177-3186.
+- Traunmüller, H. and Eriksson, A. (1994). The size of F0 excursions in speech production and perception. *Working Papers* 43, 136-139. Department of Linguistics and Phonetics, Lund University.
+- Xu, Y. and Sun, X. (2002). Maximum speed of pitch change and how it may relate to speech. *Journal of the Acoustical Society of America* 111(3), 1399-1413.
+- Xu, Y., Xu, C. X. and Sun, X. (2004). On the temporal domain of focus. *Speech Prosody 2004*, Nara.

@@ -226,7 +226,12 @@ def build_parser():
     sm.add_argument('--page', help='where the sounds of --add came from (recorded for credits)')
     sm.add_argument('--ffmpeg', help='the FFmpeg executable (decodes FLAC, Ogg, MP3 and AIFF); default: '
                     '$SFX_SKILL_FFMPEG, the one music-production names (--config), or ffmpeg on the PATH')
-    sm.add_argument('--find', help='only recordings whose name, pack, title, tags or labels hold this text')
+    sm.add_argument('--find', help="recordings whose name, pack, title, tags or labels hold this text: the library's, then those of "
+                    "this project's release that are not on the computer, each with its size (nothing is downloaded to search them)")
+    sm.add_argument('--fetch', nargs='+', action='extend', metavar='PACK/FILE', help="bring these recordings of this project's release into the "
+                    'library, each on its own (ask the person first, saying how many and how large: --find gives the sizes)')
+    sm.add_argument('--fetch-project', metavar='PROJECT', help='bring the recordings a project plays that are not in the library')
+    sm.add_argument('--sound', action='append', metavar='ID', help='with --fetch-project: only what this sound plays (repeatable)')
     sm.add_argument('--passing', action='store_true', help="only recordings that pass their library's screens")
     sm.add_argument('--map', metavar='PACK/FILE', help='print the time map of one recording: level, peak, centroid, '
                     'low share and pitch per frame, and its quietest stretch (for finding events and noise)')
@@ -237,8 +242,8 @@ def build_parser():
     sm.add_argument('--end', type=float, help='the time map ends here (seconds)')
     sm.add_argument('--limit', type=int, help=f'list at most this many recordings or strikes (a search shows the best {FIND_SHOWN}, '
                     f'--events the first {EVENTS_SHOWN}; 0 for all)')
-    sm.add_argument('--labels', action='store_true', help='the classes the library is labelled with, and how many recordings '
-                    'carry each (FSD50K: 200 everyday sounds)')
+    sm.add_argument('--labels', action='store_true', help="the classes the library and this project's release are labelled with, and how "
+                    'many recordings carry each (FSD50K: 200 everyday sounds)')
     sm.add_argument('--min-gap', type=float, metavar='S', help='with --events: strikes closer than this count as one (a heel '
                     'and a toe as one step; about 0.3 for a walk)')
     sm.add_argument('--even', action='store_true', help="with --events: give each take the gain that brings it to the level "
@@ -247,7 +252,7 @@ def build_parser():
                     'building on it (repeatable)')
     sm.add_argument('--output', help='with --spectrogram: the folder for the pictures (default: here)')
     sm.add_argument('--not', dest='exclude', action='append', metavar='WORD', help='with --find: leave out recordings '
-                    'holding this word (repeatable)')
+                    'holding any of these words (repeatable)')
     sm.add_argument('--min-seconds', type=float, help='with --find: at least this long')
     sm.add_argument('--max-seconds', type=float, help='with --find: at most this long')
     sm.add_argument('--download-fsd50k', metavar='DATA_FOLDER', help="fetch FSD50K's CC0 recordings into this folder and "
@@ -263,7 +268,7 @@ def build_parser():
     sm.add_argument('--no-md5-check', action='store_true', help='skip checking the FSD50K files against their MD5 '
                     'sums (when they were checked already)')
     sm.add_argument('--config', help="music-production's configuration (another place to find FFmpeg)")
-    sm.add_argument('--json', action='store_true', help='print the library listing as JSON')
+    sm.add_argument('--json', action='store_true', help="print the listing as JSON (with --find, `to_fetch` holds the release's recordings that are not on the computer)")
     sm.set_defaults(func=cmd_samples)
 
     bk = sub.add_parser('banks', help='list the sample banks recorded layers may use', description="List the sample "

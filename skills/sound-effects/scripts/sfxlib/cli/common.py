@@ -3,7 +3,7 @@ import json
 import sys
 from pathlib import Path
 
-from .. import ffmpeg, mpbridge, project, samples
+from .. import catalogue, fetch, ffmpeg, mpbridge, project, samples
 
 
 LIMITED_SHOWN = 5                   # how many limited files a render or a check names
@@ -29,6 +29,17 @@ def _load_project(path):
         for line in error.errors:
             print(f'  {line}')
         return None
+
+
+def _only(proj, sounds, label):
+    """`proj` with only the sounds named (--sound), or all of them when none is; None, said, when it does not have one."""
+    unknown = sorted(set(sounds or ()) - {s['id'] for s in proj['sounds']})
+    if unknown:
+        print(f"{label}: no sound {', '.join(unknown)} in the project (it has: {', '.join(s['id'] for s in proj['sounds'])})")
+        return None
+    if not sounds:
+        return proj
+    return dict(proj, sounds=[s for s in proj['sounds'] if s['id'] in sounds], flows=[f for f in proj['flows'] if set(f['sounds']) <= set(sounds)])
 
 
 def _print_flags(report):
@@ -106,6 +117,21 @@ def _library(args, must_exist=True):
     if must_exist and not (lib / samples.INDEX).is_file():
         return None
     return lib
+
+
+def _at_the_default(named, keys, read=False):
+    """The default library's folder and those of `keys`, (pack, file), that it holds, when the command named other folders (`named`); None and an empty set when it
+    named that one or there is none. A folder named by mistake, a pack's name for one, is no reason to fetch what is on this computer. With `read`, those of the release
+    whose files still are what it holds: a fetch copies them, and brings the others."""
+    default = samples.default_library()
+    if any(Path(folder).resolve() == default.resolve() for folder in named):
+        return None, set()
+    try:
+        library = samples.Library(default)
+    except samples.SampleError:
+        return None, set()
+    listed = catalogue.listed() if read else {}
+    return default, {key for key in keys if fetch.is_here(library, key) and (not read or fetch.beside(listed[key], default) is not None)}
 
 
 def _print_traits(report):

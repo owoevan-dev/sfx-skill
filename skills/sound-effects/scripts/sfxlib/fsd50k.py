@@ -34,6 +34,7 @@ import hashlib
 import http.client
 import io
 import json
+import os
 import re
 import struct
 import time
@@ -211,33 +212,51 @@ def withdrawn(library, file):
 
 # ---------------------------------------------------------------- download
 
+def _alone(folder, log):
+    """One download at a time into a folder, as two would write into the same partial file: the second waits, and finds what the first has brought."""
+    from . import samples
+    return samples.locked(folder, lambda: log(f'another download into {folder} is at work; waiting for it to end'))
+
+
 def download(folder, which='eval', opener=None, sleep=time.sleep, log=print):
     """Fetch the files a set needs into `folder` from Zenodo's files API, skipping those already there with the known
     MD5; a partly downloaded file (NAME.part) is resumed when the server honours the range, also after a dropped
     connection or a restart of the machine; a damaged one is set aside as NAME.bad-N. Returns the file names.
     `opener(url, headers)` returns a response with .status, .headers and .read(n) (tests pass their own)."""
     opener = opener or _urlopen
-    folder = Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    wanted = files_for(which)
-    todo = [n for n in wanted if not ((folder / n).is_file() and md5_of(folder / n) == KNOWN_MD5[n])]
-    if not todo:
+    folder, wanted = Path(folder), files_for(which)
+    with _alone(folder, log):
+        todo = [n for n in wanted if not ((folder / n).is_file() and md5_of(folder / n) == KNOWN_MD5[n])]
+        if not todo:
+            return wanted
+        blob = _answer(opener, FILES_API, "the dataset's list of the files")
+        try:
+            entries = {e['key']: e for e in json.loads(blob.decode('utf-8'))['entries']}
+        except (ValueError, LookupError, TypeError):
+            raise FSD50KError("what arrived is not the dataset's list of the files: a network's sign-in page can take its place. Open a page in the browser, or try "
+                              'another network, and run the same command again') from None
+        for name in todo:
+            e = entries.get(name)
+            if e is None:
+                raise FSD50KError(f'{name} is not in the Zenodo record any more; the dataset has changed')
+            if e.get('checksum') != f'md5:{KNOWN_MD5[name]}':
+                raise FSD50KError(f'{name} on Zenodo has another checksum than the one known here; the dataset has changed')
+            sleep(CRAWL_DELAY_S)
+            _fetch(opener, e['links']['content'], folder, name, int(e.get('size', 0)), log, sleep)
         return wanted
-    listing = json.loads(_read_all(opener(FILES_API, {})).decode('utf-8'))
-    entries = {e['key']: e for e in listing.get('entries', [])}
-    for name in todo:
-        e = entries.get(name)
-        if e is None:
-            raise FSD50KError(f'{name} is not in the Zenodo record any more; the dataset has changed')
-        if e.get('checksum') != f'md5:{KNOWN_MD5[name]}':
-            raise FSD50KError(f'{name} on Zenodo has another checksum than the one known here; the dataset has changed')
-        sleep(CRAWL_DELAY_S)
-        _fetch(opener, e['links']['content'], folder, name, int(e.get('size', 0)), log, sleep)
-    return wanted
 
 
-def _urlopen(url, headers):
-    return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60)
+class _StaysOnHttps(urllib.request.HTTPRedirectHandler):
+    """Redirects followed as urllib follows them, but not from an https address to one without it."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if req.type == 'https' and not newurl.lower().startswith('https:'):
+            raise FSD50KError('the server sends the request on to an address without https, and it was not followed: try another network')
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _urlopen(url, headers, timeout=60):
+    return urllib.request.build_opener(_StaysOnHttps).open(urllib.request.Request(url, headers=headers), timeout=timeout)
 
 
 def _read_all(resp):
@@ -245,6 +264,14 @@ def _read_all(resp):
     for block in iter(lambda: resp.read(CHUNK), b''):
         out += block
     return bytes(out)
+
+
+def _answer(opener, url, what):
+    """All that `url` answers; FSD50KError when it ends early."""
+    try:
+        return _read_all(opener(url, {}))
+    except http.client.HTTPException as error:
+        raise FSD50KError(f'{what} did not arrive whole ({error}): run the same command again') from None
 
 
 def _set_aside(part, name, log):
@@ -265,18 +292,20 @@ def _range_start(resp):
 def _fetch(opener, url, folder, name, size, log, sleep=time.sleep, good=None):
     """Fetch one file into NAME.part and move it to NAME once its sum is right (`good(path)`; by default the MD5 known
     here). A connection that drops is resumed
-    from the bytes already there, waiting longer each time nothing arrived; after ATTEMPTS tries in a row without a
-    byte of progress it stops, keeping the part for the next run."""
+    from the bytes already there, waiting longer each time nothing arrived; after ATTEMPTS tries in a row that came no
+    further than one before them (each may start over, behind a proxy that ignores ranges) it stops, keeping the part for
+    the next run, and after as many whole files that were damaged, whatever came between them."""
     part = folder / f'{name}.part'
     if is_link(part):
         raise FSD50KError(f'{part} is a link, and a download does not write through one: move it away and run this again')
-    idle = 0
+    idle = damaged = furthest = 0
     last = ''
-    while idle < ATTEMPTS:
+    while idle + damaged < ATTEMPTS:
         have = part.stat().st_size if part.is_file() else 0
         if size and have > size:
             _set_aside(part, name, log)
             have = 0
+        furthest = max(furthest, have)
         if not size or have < size:
             try:
                 resp = opener(url, {'Range': f'bytes={have}-'} if have else {})
@@ -289,9 +318,10 @@ def _fetch(opener, url, folder, name, size, log, sleep=time.sleep, good=None):
                 last = str(error)
             now = part.stat().st_size if part.is_file() else 0
             if size and now < size or last:
-                idle = 0 if now > have else idle + 1
+                idle = 0 if now > furthest else idle + 1
+                furthest = max(furthest, now)
                 last = ''
-                if idle < ATTEMPTS:
+                if idle + damaged < ATTEMPTS:
                     log(f'{name}: the connection dropped at byte {now}; trying again')
                     sleep(CRAWL_DELAY_S * 2 ** min(idle, 4))
                 continue
@@ -299,7 +329,8 @@ def _fetch(opener, url, folder, name, size, log, sleep=time.sleep, good=None):
             part.replace(folder / name)
             return
         _set_aside(part, name, log)
-        idle += 1
+        idle, furthest = 0, 0
+        damaged += 1
         sleep(CRAWL_DELAY_S)
     raise FSD50KError(f'{name}: the download keeps failing; run the download again later (it resumes from what it has)')
 
@@ -570,12 +601,35 @@ def add(folder, library, which='eval', check_md5=True, log=print):
     """Import a set's CC0 recordings from the dataset's files in `folder` into the library folder (the pack
     'fsd50k-<set>'); returns {'pack', 'status', 'files', 'passing', 'folder'}. Recordings already written by an
     interrupted import are kept when they match the archive's CRC-32; nothing is replaced or removed. A set already in
-    the library has only its metadata fields and screens refreshed (from the metadata and ground-truth files)."""
+    the library has only its metadata fields and screens refreshed (from the metadata and ground-truth files), and its recordings whose files
+    are gone brought back where `folder` holds the audio archive too: `restored` and `gone` count those that are back and those that are not."""
     from . import samples                     # samples imports this module's names lazily too
     if which not in SETS:
         raise FSD50KError(f"no set '{which}' (sets: {', '.join(SETS)})")
     with samples.locked(samples.made(library)):
         return _add_locked(folder, Path(library), which, check_md5, log)
+
+
+def _bring_back(folder, library, which, rows, check_md5):
+    """Write those of a set's recordings in the library (`rows`) whose files are gone back out of its audio archive, where `folder` holds that; (how many are
+    back, how many are still gone)."""
+    from . import samples
+    gone = {r['file']: r for r in rows if not os.path.lexists(library / r['path']) and r['file'] not in WITHDRAWN}
+    names = [name for name in files_for(which) if name not in (META_ZIP, TRUTH_ZIP)]
+    if not gone or not all((Path(folder) / name).is_file() for name in names):
+        return 0, len(gone)
+    _check_md5(folder, names, check_md5)
+    parts, back = Parts(Path(folder) / f"{SETS[which]['audio']}.zip"), 0
+    try:
+        for m in members(parts):
+            at = Path(m.name.replace('\\', '/'))
+            row = gone.get(at.stem) if at.suffix.lower() == '.wav' else None
+            blob = read_member(parts, m) if row else b''
+            if row and hashlib.sha256(blob).hexdigest() == row['sha256']:
+                back += samples._put_back(library, row, blob)
+    finally:
+        parts.close()
+    return back, len(gone) - back
 
 
 def _add_locked(folder, library, which, check_md5, log):
@@ -592,9 +646,10 @@ def _add_locked(folder, library, which, check_md5, log):
                 _describe(row, meta[row['file']])
         there = index['packs'][pack_id]
         there['passing'] = sum(1 for r in rows if not r['screen'])
+        restored, gone = _bring_back(folder, library, which, rows, check_md5)
         samples._write_index(library, index)
         return {'pack': pack_id, 'status': 'already imported, metadata refreshed', 'files': there['files'],
-                'passing': there['passing'], 'folder': str(library / pack_id)}
+                'passing': there['passing'], 'folder': str(library / pack_id), 'restored': restored, 'gone': gone}
     _check_md5(folder, names, check_md5)
     meta = metadata(folder, which)
     cc0 = {f for f, v in meta.items() if CC0_URL in v['license'] and f not in WITHDRAWN}
@@ -616,7 +671,7 @@ def _add_locked(folder, library, which, check_md5, log):
                     raise FSD50KError(f'{path} differs from the archive; import into a new library folder')
             else:
                 blob = read_member(parts, m)
-                samples._write_new(path, blob)
+                samples._write_whole(path, blob)
             x, info = wav.read(path)
             row = {'library': pack_id, 'file': stem, 'path': f'{pack_id}/{stem}.wav',
                    'sha256': hashlib.sha256(blob).hexdigest(), 'seconds': round(len(x) / info['rate'], 6),
@@ -693,29 +748,29 @@ def download_packs(folder, url=None, index_sha256=None, opener=None, sleep=time.
     expected = RELEASE_INDEX_SHA256 if index_sha256 is None else index_sha256
     opener = _from_release(opener or _urlopen)
     folder = Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / PACK_INDEX
-    if not (expected and path.is_file() and sha256_of(path) == expected):          # without a known sum, always fresh
-        blob = _read_all(opener(f'{url}/{PACK_INDEX}', {}))
-        if expected and hashlib.sha256(blob).hexdigest() != expected:
-            raise FSD50KError(f'{PACK_INDEX} is not the one this version of the skill expects')
-        tmp = folder / f'{PACK_INDEX}.part'
-        if is_link(tmp):
-            raise FSD50KError(f'{tmp} is a link, and a download does not write through one: move it away and run this again')
-        tmp.write_bytes(blob)
-        tmp.replace(path)
-    index = read_pack_index(folder, expected)
-    for part in index['parts']:
-        name, digest = part['name'], part['sha256']
-        if (folder / name).is_file() and sha256_of(folder / name) == digest:
-            continue
-        _fetch(opener, f'{url}/{name}', folder, name, int(part['bytes']), log, sleep,
-               good=lambda p, d=digest: sha256_of(p) == d)
-    return index
+    with _alone(folder, log):
+        path = folder / PACK_INDEX
+        if not (expected and path.is_file() and sha256_of(path) == expected):          # without a known sum, always fresh
+            blob = _answer(opener, f'{url}/{PACK_INDEX}', f"the release's list of the files, {PACK_INDEX},")
+            if expected and hashlib.sha256(blob).hexdigest() != expected:
+                raise FSD50KError(f'{PACK_INDEX} is not the one this version of the skill expects')
+            tmp = folder / f'{PACK_INDEX}.part'
+            if is_link(tmp):
+                raise FSD50KError(f'{tmp} is a link, and a download does not write through one: move it away and run this again')
+            tmp.write_bytes(blob)
+            tmp.replace(path)
+        index = read_pack_index(folder, expected)
+        for part in index['parts']:
+            name, digest = part['name'], part['sha256']
+            if (folder / name).is_file() and sha256_of(folder / name) == digest:
+                continue
+            _fetch(opener, f'{url}/{name}', folder, name, int(part['bytes']), log, sleep,
+                   good=lambda p, d=digest: sha256_of(p) == d)
+        return index
 
 
 def add_packs(folder, library, log=print):
-    """Import a folder of packs into the library; returns {'added', 'files', 'packs', 'folder'}. Before anything is
+    """Import a folder of packs into the library; returns {'added', 'restored' (known, and their files were gone), 'files', 'packs', 'folder'}. Before anything is
     written, every part is checked against the index and the parts must hold exactly the recordings it names; every
     recording is checked against its own SHA-256, and a file already there with other bytes is an error (nothing is
     replaced)."""
@@ -741,6 +796,20 @@ def add_packs(folder, library, log=print):
         return _add_packs_locked(folder, library, index, log)
 
 
+def hold(index, packs, rows):
+    """Put the release's entries `rows` into a library's index, each in place of an older one of the same recording, and count its `packs` again. A pack
+    imported from the dataset's own archives keeps that status; any other is a release pack, whether all of its recordings are there or a few, so that
+    a whole import can still follow."""
+    have = {(r['library'], r['file']): r for r in index['files']}
+    have.update({(r['library'], r['file']): dict(have.get((r['library'], r['file']), {}), **r) for r in rows})         # the release's entry is the newer
+    index['files'] = sorted(have.values(), key=lambda r: (r['library'], r['file']))
+    for pack_id, pack in packs.items():
+        mine = [r for r in index['files'] if r['library'] == pack_id]
+        there = index['packs'].get(pack_id)
+        status = there['status'] if there and there.get('status') != PACK_STATUS else PACK_STATUS
+        index['packs'][pack_id] = dict(pack, status=status, files=len(mine), passing=sum(1 for r in mine if not r.get('screen')))
+
+
 def _add_packs_locked(folder, library, index, log):
     from . import samples
     held = samples.load_index(library) if (library / samples.INDEX).is_file() else samples.new_index()
@@ -749,7 +818,7 @@ def _add_packs_locked(folder, library, index, log):
     for key, row in rows.items():
         if key in have and have[key].get('sha256') != row['sha256']:
             raise FSD50KError(f"{row['path']} differs from the pack; import into a new library folder")
-    written = 0
+    written = restored = 0
     for part in index['parts']:
         with zipfile.ZipFile(folder / part['name']) as z:
             infos = [i for i in z.infolist() if not i.is_dir()]
@@ -766,18 +835,12 @@ def _add_packs_locked(folder, library, index, log):
                 if hashlib.sha256(blob).hexdigest() != row['sha256']:
                     raise FSD50KError(f"{info.filename} in {part['name']} is damaged")
                 out.mkdir(parents=True, exist_ok=True)
-                samples._write_new(dest, blob)
+                samples._write_whole(dest, blob)
                 written += 1
+                restored += (row['library'], row['file']) in have
                 if written % 500 == 0:
                     log(f'{written} recordings written')
     added = sum(1 for key in rows if key not in have)
-    have.update({key: dict(have.get(key, {}), **row) for key, row in rows.items()})   # the index's entry is the newer
-    held['files'] = sorted(have.values(), key=lambda r: (r['library'], r['file']))
-    for pack_id, pack in index['packs'].items():
-        mine = [r for r in held['files'] if r['library'] == pack_id]
-        there = held['packs'].get(pack_id)
-        status = there['status'] if there and there.get('status') != PACK_STATUS else PACK_STATUS
-        held['packs'][pack_id] = dict(pack, status=status, files=len(mine),
-                                      passing=sum(1 for r in mine if not r.get('screen')))
+    hold(held, index['packs'], index['files'])
     samples._write_index(library, held)
-    return {'added': added, 'files': len(rows), 'packs': sorted(index['packs']), 'folder': str(library)}
+    return {'added': added, 'restored': restored, 'files': len(rows), 'packs': sorted(index['packs']), 'folder': str(library)}

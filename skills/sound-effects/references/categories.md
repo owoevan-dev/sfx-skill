@@ -4,6 +4,8 @@ What the recipes of the other categories do and the rules they encode. Each rule
 themselves (the figures, times, levels and defaults) are this skill's own design, tuned during development against
 measurements of CC0 game sound libraries and judged by ear on the audition page: starting points, to be changed for
 the game. `python scripts/sfx.py recipes --name retro.coin` prints any recipe with its parameters, ranges and rules.
+The `impact` and `ambience` recipes and `scifi.explosion` stand in for real things: start those from a recording
+([sound-design.md](sound-design.md), section 6) unless the user wants none.
 
 ## Retro (`retro.*`): chip voices after the NES
 
@@ -37,12 +39,10 @@ is, rather than folded as a naive digital copy would be.
 - `metal_hit`: an object's modes damped by its hold or load (`hit_td`), a faint free ring of higher modes at the steel
   decay (the cue to metal), and a bright contact; `metal_clang` is the free ring alone, long and bell-like.
 
+The rules for stacks, punch and the decay of materials are in [sound-design.md](sound-design.md), sections 3 and 4; the others:
+
 | Rule | Source |
 |---|---|
-| A big hit is built from parts with separate jobs: an attack, a sustain and release that may come from other sounds, a low "sweetener" for weight, and detail such as debris for what broke | Metcalfe, Designer Sounds (2013); Bazil, Layers Of Complexity (2012) |
-| Punch is a short period of significant change in power, tied to the energy at that moment and to the loudness around it | Fenton, Lee and Wakefield (2015) |
-| Material is heard mostly in how fast the sound decays: fast for rubber and wood, slow for glass and steel | Klatzky, Pai and Krotkov (2000) |
-| Each mode falls to 1/e in t_d / f; the materials use the study's regression estimates of the t_d at which half its listeners would choose them (about 10^0.46 rubber, 10^0.50 wood, 10^2.10 glass, 10^2.65 steel; it tested t_d from 3 to 300, so steel's lies beyond them) | Klatzky, Pai and Krotkov (2000) |
 | Modes of a bar free at both ends lie about in the ratio (2n + 1)^2 | Russell, Flexural Vibration of a Rectangular Bar |
 | A swung object's tone follows the air speed (f = St u / d) and a drag tone sits at twice the frequency, its fluctuating force about a tenth of the lift's | Selfridge, Moffat and Reiss (2017) |
 
@@ -91,25 +91,9 @@ lower `turbulence` if one swell repeats too plainly.
 ## Sources
 
 - NESdev Wiki: APU Pulse, APU Triangle, APU Noise, APU Envelope, APU Frame Counter, APU Mixer.
-- Klatzky, R. L., Pai, D. K. and Krotkov, E. P. (2000). Perception of material from contact sounds. *Presence* 9(4).
-- Russell, D. A. Flexural vibration of a rectangular bar. Penn State, Acoustics and Vibration Animations.
 - Selfridge, R., Moffat, D. and Reiss, J. D. (2017). Sound synthesis of objects swinging through air using physical
   models. *Applied Sciences* 7(11), 1177.
-- van den Doel, K. (2004). Physically-based models for liquid sounds. *Proceedings of ICAD 04*.
-- Material Design 2: Sound attributes.
-- Metcalfe, N. (2013). Designer Sounds. *Sound On Sound*, October 2013.
-- Bazil, E. (2012). Layers Of Complexity. *Sound On Sound*, November 2012.
-- Fenton, S., Lee, H. and Wakefield, J. (2015). Hybrid multiresolution analysis of 'punch' in musical signals. *AES
-  138th Convention*, paper 9229.
-- Brewster, S. A., Wright, P. C. and Edwards, A. D. N. *Guidelines for the Creation of Earcons*. University of Glasgow.
-- van den Doel, K., Kry, P. G. and Pai, D. K. (2001). FoleyAutomatic: physically-based sound effects for interactive
-  simulation and animation. *Proceedings of ACM SIGGRAPH 2001*.
-- Arnal, L. H., Flinker, A., Kleinschmidt, A., Giraud, A.-L. and Poeppel, D. (2015). Human screams occupy a privileged
-  niche in the communication soundscape. *Current Biology* 25(15), 2051-2056.
-- Arnal, L. H., Kleinschmidt, A., Spinelli, L., Giraud, A.-L. and Mégevand, P. (2019). The rough sound of salience enhances
-  aversion through neural synchronisation. *Nature Communications* 10, 3671.
-- Blumstein, D. T., Bryant, G. A. and Kaye, P. (2012). The sound of arousal in music is context-dependent. *Biology
-  Letters* 8(5), 744-747.
+- The others are in [sound-design.md](sound-design.md#sources).
 
 ## Voice (`voice`): characters who speak
 

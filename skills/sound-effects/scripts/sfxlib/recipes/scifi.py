@@ -177,7 +177,7 @@ def _explosion(p):
 
 
 register(Recipe(
-    name='scifi.explosion', category='scifi',
+    name='scifi.explosion', category='scifi', stands_for='explosion',
     summary='an explosion: a crack, a falling boom, a blast closing from bright to dull, a crunch, debris and rumble',
     params=(_hz('boom_hz', 110.0, 50.0, 200.0, help='where the boom starts falling from'), _len(1.6, 0.6, 4.0),
             Param('crunch_db', 0.0, -30.0, 6.0, 'dB', vary='db', amount=1.5, help='level of the mid-range crunch'),
