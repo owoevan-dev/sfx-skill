@@ -33,6 +33,8 @@ sfx-skill은 AI 에이전트가 게임 효과음 한 세트를 통째로 디자�
 
 https://github.com/user-attachments/assets/23ff56ba-839f-43e6-ab21-d8557511ab95
 
+<sub>이 영상과 아래 효과음은 2026년 11월에 버전 0.1로 만들었습니다. 이후 버전에서는 캐릭터가 가상 언어로 말하는 등 할 수 있는 일이 더 많아졌습니다.</sub>
+
 <table>
 <tr>
 <td width="33%" valign="top"><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-3.mp3"><img src="assets/listen/iron-gate.jpg" alt="무거운 철문의 소리 스펙트로그램"></a><br><b><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-3.mp3">무거운 철문</a></b><br>같은 문의 세 가지 버전: <a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-1.mp3">평범하게 닫힘</a> / <a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-2.mp3">훨씬 무겁고 종처럼 울리지 않음</a> / <a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-3.mp3">천천히 밀어 열고 쾅 닫힘</a></td>

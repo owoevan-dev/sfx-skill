@@ -33,6 +33,8 @@ sfx-skill は、AI エージェントがゲームの効果音を一式まるご�
 
 https://github.com/user-attachments/assets/23ff56ba-839f-43e6-ab21-d8557511ab95
 
+<sub>この動画と下の効果音は、2026 年 11 月にバージョン 0.1 で作ったものです。その後のバージョンでは、キャラクターが架空の言語で話すなど、できることが増えています。</sub>
+
 <table>
 <tr>
 <td width="33%" valign="top"><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-3.mp3"><img src="assets/listen/iron-gate.jpg" alt="鉄の門の音のスペクトログラム"></a><br><b><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-3.mp3">鉄の門</a></b><br>1 つの門の 3 つのバージョン：<a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-1.mp3">普通に閉まる</a> / <a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-2.mp3">ずっと重く、鈴のように鳴らない</a> / <a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-3.mp3">ゆっくり開いて、激しく閉まる</a></td>

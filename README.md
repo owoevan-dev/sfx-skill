@@ -33,6 +33,8 @@ A short scene from an original game and six sounds. An agent built each sound wi
 
 https://github.com/user-attachments/assets/23ff56ba-839f-43e6-ab21-d8557511ab95
 
+<sub>This scene and the sounds below were made with version 0.1, in November 2026. Later versions can do more, such as characters who talk in a made-up language.</sub>
+
 <table>
 <tr>
 <td width="33%" valign="top"><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-3.mp3"><img src="assets/listen/iron-gate.jpg" alt="Iron Gate: a picture of its sound"></a><br><b><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-3.mp3">Iron Gate</a></b><br>One gate, three versions: <a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-1.mp3">a plain close</a> / <a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-2.mp3">much heavier, no bell-like ring</a> / <a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-3.mp3">pushed open slowly, then slammed</a></td>

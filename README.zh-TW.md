@@ -33,6 +33,8 @@ sfx-skill 是一個 [Agent Skill](https://agentskills.io)，讓 AI agent 替你�
 
 https://github.com/user-attachments/assets/23ff56ba-839f-43e6-ab21-d8557511ab95
 
+<sub>這段影片和下面的音效都是 2026 年 11 月用 0.1 版做的。之後的版本能做的更多，例如讓角色用虛構的語言說話。</sub>
+
 <table>
 <tr>
 <td width="33%" valign="top"><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-3.mp3"><img src="assets/listen/iron-gate.jpg" alt="重鐵門的聲音頻譜"></a><br><b><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-3.mp3">重鐵門</a></b><br>同一扇門的三個版本：<a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-1.mp3">單純關上</a> / <a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-2.mp3">重很多、不像鈴鐺</a> / <a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-3.mp3">慢慢推開再重重撞上</a></td>
