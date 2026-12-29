@@ -21,13 +21,13 @@
 
 <p align="center"><strong>효과음 한 세트를 통째로 디자인하고, 언제든 고치세요.</strong></p>
 
-sfx-skill은 AI 에이전트가 게임 효과음 한 세트를 통째로 디자인하게 해 주는 [Agent Skill](https://agentskills.io)입니다. 먼저 세트 전체의 스타일을 정하고, 소리 하나하나를 레이어(어택, 바디, 저음의 무게, 테일)로 쌓고, 변형과 루프를 만들고, 라우드니스를 맞춘 뒤, 사용 중인 게임 엔진에 맞게 내보냅니다.
+sfx-skill은 AI 에이전트가 게임 효과음 한 세트를 통째로 디자인하게 해 주는 [Agent Skill](https://agentskills.io)입니다. 먼저 세트 전체의 스타일을 정하고, 소리 하나하나를 레이어(어택, 바디, 묵직함을 더하는 저음, 테일)로 쌓고, 변형과 루프를 만들고, 라우드니스를 맞춘 뒤, 사용 중인 게임 엔진에 맞게 내보냅니다.
 
 재료는 합성음, 실제 현장 녹음, 이미 가지고 있는 파일 모두 괜찮습니다. 모든 소리는 프로젝트 파일 안의 읽을 수 있는 설정입니다. 몇 주 뒤에 문소리를 더 묵직하게 하고 싶어지면 그 레이어만 바꾸면 되고, 처음부터 다시 만들 필요가 없습니다.
 
 ## 들어보기
 
-오리지널 게임의 짧은 장면과 효과음 여섯 가지입니다. 각 소리는 에이전트가 이 스킬로 합성음과 CC0 현장 녹음을 사용해 편집 가능한 레이어로 만들었습니다. 다듬은 예시이며 첫 결과물 그대로는 아닙니다. 사람이 직접 듣고 버전을 고르고 한 소리는 다시 만들게 했으며, 장면 속 소리의 배치와 믹스는 별도 스크립트로 작업했습니다.
+오리지널 게임의 짧은 장면과 효과음 여섯 가지입니다. 각 소리는 에이전트가 이 스킬로 합성음과 CC0 현장 녹음을 사용해 편집 가능한 레이어로 만들었습니다. 처음 나온 결과물을 다듬어 만든 예시입니다. 사람이 직접 여러 버전을 들어 보고 골랐고, 효과음 하나는 수정을 요청했습니다. 장면에 소리를 배치하고 믹싱하는 작업에는 별도 스크립트를 썼습니다.
 
 **소리를 켜 주세요.** 《비 내리는 신사》, 0:40: 빗속에서 철문을 지나면 어둠 속의 괴물. 봉인과 일격 끝에 유물을 손에 넣고 다시 빗속으로. [MP3](https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/the-rain-shrine.mp3)
 
@@ -76,7 +76,7 @@ https://github.com/user-attachments/assets/23ff56ba-839f-43e6-ab21-d8557511ab95
 2. **레이어로 디자인합니다.** 레이어마다 음원, 길이, 음높이, 필터, 음량 변화가 있습니다. 재질, 크기, 힘을 표현하는 규칙은 출처와 함께 가이드에 있습니다. 43개의 레시피는 손봐서 쓰는 출발점입니다.
 3. **세트를 맞춥니다.** 각 소리를 변형과 함께 48 kHz 24-bit WAV로 출력하고, 세트 전체를 트루 피크 상한 아래에서 같은 라우드니스로 맞춥니다.
 4. **듣지 못하는 에이전트 대신 검사합니다.** 스킬이 각 파일을 측정합니다. 클릭, 잘린 끝부분, 루프 이음새, 가장 큰 순간, 대역별 시간 변화입니다.
-5. **직접 듣습니다.** 시청 페이지는 파일 하나입니다. 각 변형, 빠른 연타, 루프를 재생하고, 게임 음악 위에 겹쳐서도 들을 수 있습니다. 유지·수정·제외를 고르고 메모를 에이전트에게 붙여 넣습니다.
+5. **직접 듣습니다.** 시청 페이지는 파일 하나입니다. 각 변형, 빠른 연타, 루프를 재생하고, 게임 음악 위에 겹쳐서도 들을 수 있습니다.
 6. **짚어 준 곳을 고칩니다.** 바뀐 소리는 이전 버전과 비교해 들을 수 있습니다.
 7. **게임에 넣습니다.** Godot, Unity, Unreal, Roblox, 웹용 파일과 권장 설정이 담긴 매니페스트를 출력합니다. Godot와 Unity 내보내기는 실제로 엔진에 가져와 확인했습니다. Unreal과 Roblox 내보내기는 각 엔진의 문서를 따랐으며, 사용해 본 결과를 [알려 주시면](https://github.com/owoevan-dev/sfx-skill/issues) 큰 도움이 됩니다.
 
@@ -99,11 +99,11 @@ https://github.com/user-attachments/assets/23ff56ba-839f-43e6-ab21-d8557511ab95
 | 현장 녹음 | 현실에 있는 소리: 사람, 동물, 문, 발소리, 금속, 물 | CC0 녹음 6,718개 가운데 세트에 필요한 것만, 에이전트가 물어본 뒤 내려받음 |
 | 합성 | 현실에 없는 소리: UI, 레트로, SF, 마법 | 더 설치할 것 없음 |
 | 내 파일 | 직접 녹음했거나, 샀거나, 내려받았거나, 다른 도구로 만든 소리 | 폴더나 zip을 에이전트에게 건네기 |
-| Surge XT와 샘플 악기 | 스스로 움직이고 울리는 소리, 선율 | [music-skill](https://github.com/owoevan-dev/music-skill) 설치 |
+| Surge XT와 샘플 악기 | 음색이 저절로 변하고 여운이 남는 소리, 선율 | [music-skill](https://github.com/owoevan-dev/music-skill) 설치 |
 
 서로 겹쳐 쓸 수도 있습니다. 묵직한 문이라면 실제 문 녹음 아래에 합성한 저음을 깔 수 있습니다. 녹음 목록은 스킬에 들어 있어 에이전트가 오프라인으로 찾을 수 있고, 대부분 내려받는 크기가 1 MB 미만입니다.
 
-**음악도 필요하신가요?** [music-skill](https://github.com/owoevan-dev/music-skill)은 편집 가능한 음표로 독창적인 기악곡과 게임용 루프를 만듭니다. 둘 다 설치하면 에이전트가 음악의 템포, 구간, 화성을 읽고 주제 선율을 효과음에 인용할 수 있으며, 시청 페이지에서 효과음을 음악 위에 겹쳐 들을 수 있습니다. 다른 도구로 만든 음악도 MIDI 파일에서 인용할 수 있습니다. 설치에는 [Surge XT](https://surge-synthesizer.github.io)도 함께 들어 있으며, 그 이펙트는 레이어 하나에 걸 수 있습니다. 두 스킬은 각각 따로 사용할 수 있습니다.
+**음악도 필요하신가요?** [music-skill](https://github.com/owoevan-dev/music-skill)은 편집 가능한 음표로 독창적인 기악곡과 게임용 루프를 만듭니다. 둘 다 설치하면 에이전트가 음악의 템포, 구간, 화성을 읽고 주제 선율을 효과음에 인용할 수 있으며, 시청 페이지에서 효과음을 음악 위에 겹쳐 들을 수 있습니다. 다른 도구로 만든 음악도 MIDI 파일에서 인용할 수 있습니다. music-skill의 기본 설치에는 [Surge XT](https://surge-synthesizer.github.io)도 포함되며, 그 이펙트는 레이어 하나에 걸 수 있습니다. 두 스킬은 각각 따로 사용할 수 있습니다.
 
 ## 더 알아보기
 
@@ -149,7 +149,7 @@ npx skills add owoevan-dev/sfx-skill
 <details>
 <summary><b>사용법</b></summary>
 
-평소 말하듯 에이전트에게 요청하세요:
+이런 식으로도 요청할 수 있습니다:
 
 > 내 퍼즐 게임의 메뉴 소리를 만들어 줘. 커서 이동, 선택, 뒤로, 부드러운 오류음. 따뜻하고 작게.
 
@@ -171,7 +171,7 @@ npx skills add owoevan-dev/sfx-skill
 
 이 안에 여러분의 녹음이나 여러분의 작품이 들어간 소리가 있고 포함되기를 원하지 않는다면 [이슈를 열어 주세요](https://github.com/owoevan-dev/sfx-skill/issues/new?template=remove_recording.yml). 최대한 빨리 릴리스에서 빼겠습니다. Freesound 계정은 없어도 됩니다.
 
-이 녹음들은 누군가 만들어서 아무 대가 없이 나눠 준 덕분에 존재합니다. 이 스킬이 도움이 되었다면 이렇게 그들을 응원할 수 있습니다:
+이 녹음들은 만든 분들이 무료로 나눠 주신 것입니다. 이 스킬이 도움이 되었다면 다음과 같은 방법으로 그분들을 응원할 수 있습니다:
 
 - Freesound는 Music Technology Group이 시작하고 운영하며 [기부](https://freesound.org/donations/donate/)를 받습니다.
 - 연구에 FSD50K를 쓴다면 [논문을 인용해 주세요](THIRD_PARTY_NOTICES.md#recordings).
@@ -182,11 +182,11 @@ npx skills add owoevan-dev/sfx-skill
 </details>
 
 <details>
-<summary><b>어디까지 되나요</b></summary>
+<summary><b>테스트 방법</b></summary>
 
-변경할 때마다 Linux, macOS, Windows의 Python 3.10부터 3.14까지에서 테스트를 실행합니다. 모든 레시피를 렌더링해 측정하고, 라우드니스 미터를 FFmpeg와 대조합니다. CI는 또한 같은 프로젝트를 각 시스템에서 렌더링해 샘플 단위로 비교하고, 시청 페이지를 Chromium, Firefox, WebKit에서 열고, Godot 내보내기를 Godot에서 직접 가져옵니다.
+변경할 때마다 Linux(Python 3.10부터 3.14까지), macOS, Windows에서 테스트를 실행합니다. 모든 레시피를 렌더링해 측정하고, 라우드니스 미터를 FFmpeg와 대조합니다. CI는 또한 같은 프로젝트를 각 시스템에서 렌더링해 샘플 단위로 비교하고, 시청 페이지를 Chromium, Firefox, WebKit에서 열고, Godot 내보내기를 Godot에서 직접 가져옵니다.
 
-소리가 좋은지는 다른 문제이고, 들어 봐야만 알 수 있습니다.
+이런 테스트로는 효과음이 좋은지 판단할 수 없습니다. 직접 들어 봐야 알 수 있습니다.
 
 </details>
 
@@ -226,7 +226,7 @@ npx skills add owoevan-dev/sfx-skill
 | | |
 |---|---|
 | [SKILL.md](skills/sound-effects/SKILL.md) | 에이전트가 따르는 작업 흐름과 모든 명령 |
-| [sound-design.md](skills/sound-effects/references/sound-design.md) | 브리프에서 팔레트, 디자인된 소리까지. 녹음 사용법 포함 |
+| [sound-design.md](skills/sound-effects/references/sound-design.md) | 요청에 맞춰 효과음 한 세트를 만드는 방법: 전체 스타일, 효과음별 레이어 구성, 녹음 활용 |
 | [project-format.md](skills/sound-effects/references/project-format.md) | 프로젝트 파일 |
 | [categories.md](skills/sound-effects/references/categories.md), [ui-sounds.md](skills/sound-effects/references/ui-sounds.md) | 레시피와 그 규칙 및 출처 |
 | [checks.md](skills/sound-effects/references/checks.md) | 레벨 단계와 각 측정의 의미 |

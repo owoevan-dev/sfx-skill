@@ -21,13 +21,13 @@
 
 <p align="center"><strong>设计整套音效，随时都能改。</strong></p>
 
-sfx-skill 是一个 [Agent Skill](https://agentskills.io)，让 AI agent 为你的游戏设计一整套音效。它先定好整组的风格，把每个声音一层一层叠起来（起音、主体、低频重量、尾音），做出变体和循环，调到一致的响度，再导出成你的游戏引擎能用的文件。
+sfx-skill 是一个 [Agent Skill](https://agentskills.io)，让 AI agent 为你的游戏设计一整套音效。它先定好整组的风格，把每个声音一层一层叠起来（起音、主体、增加厚重感的低频、尾音），做出变体和循环，调到一致的响度，再导出成你的游戏引擎能用的文件。
 
 素材可以是合成的声音、真实的现场录音，或你手上已经有的文件。每个音效都是项目文件里看得懂的设置：过几周想让门再重一点，改那一层就好，不必重做。
 
 ## 试听
 
-一段原创游戏场景和六组音效。每个音效都由 agent 用这个 skill，以合成音色和 CC0 实地录音做成可编辑的层。这些是打磨过的示例，不是第一次的结果：由真人试听挑选版本并退回一个音效，场景的编排和混音则用另外的脚本完成。
+一段原创游戏场景和六组音效。每个音效都是 agent 用这个 skill 做的：素材是合成的声音和 CC0 实地录音，一层层叠起来，每一层都还能改。这些示例打磨过，不是一次做好的。有人听过不同版本，挑出要用的，还把一个音效退回去改。场景里的声音是另外用脚本编排、混音的。
 
 **记得打开声音。** 《雨夜神社》，0:40：冒雨穿过铁门，黑暗里的怪物、封印和刀光，找到遗物，再走回雨中。[MP3](https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/the-rain-shrine.mp3)
 
@@ -39,12 +39,12 @@ https://github.com/user-attachments/assets/23ff56ba-839f-43e6-ab21-d8557511ab95
 <tr>
 <td width="33%" valign="top"><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-3.mp3"><img src="assets/listen/iron-gate.jpg" alt="重铁门的声音频谱"></a><br><b><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-3.mp3">重铁门</a></b><br>同一扇门的三个版本：<a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-1.mp3">单纯关上</a> / <a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-2.mp3">重很多、不像铃铛</a> / <a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/iron-gate-3.mp3">慢慢推开再重重撞上</a><br><sub>第一版只用一段墓园铁门的录音；第三版加上吱嘎的木门、关上的金属门和掉落的铁链，全部降低音高，再叠上合成的低沉撞击</sub></td>
 <td width="33%" valign="top"><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/chain-seal.mp3"><img src="assets/listen/chain-seal.jpg" alt="锁链封印的声音频谱"></a><br><b><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/chain-seal.mp3">锁链封印</a></b><br>锁链从两侧收紧，最后一记铁击，4 秒<br><sub>素材：掉落的铁链、金属门关上、倒放的铜锣，以及降低约一个八度的水晶铃和颂钵</sub></td>
-<td width="33%" valign="top"><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/swift-slash.mp3"><img src="assets/listen/swift-slash.jpg" alt="疾风斩的声音频谱"></a><br><b><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/swift-slash.mp3">疾风斩</a></b><br>三连斩加收刀，2 秒<br><sub>素材：挥剑声、挥动的树枝和塑料管、互敲的两把刀和两支锅铲、撕纸、撕布，以及倒放的玻璃碎裂声</sub></td>
+<td width="33%" valign="top"><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/swift-slash.mp3"><img src="assets/listen/swift-slash.jpg" alt="疾风斩的声音频谱"></a><br><b><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/swift-slash.mp3">疾风斩</a></b><br>三连斩，最后再补一刀，2 秒<br><sub>素材：挥剑声、挥动的树枝和塑料管、互敲的两把刀和两支锅铲、撕纸、撕布，以及倒放的玻璃碎裂声</sub></td>
 </tr>
 <tr>
-<td width="33%" valign="top"><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/abyss-growl.mp3"><img src="assets/listen/abyss-growl.jpg" alt="深渊低吼的声音频谱"></a><br><b><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/abyss-growl.mp3">深渊低吼</a></b><br>把录制的低吼降调叠层成更巨大的生物，4 秒<br><sub>素材：狗的低吼和倒放的呼吸声，降低音高，再垫上合成的低音</sub></td>
+<td width="33%" valign="top"><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/abyss-growl.mp3"><img src="assets/listen/abyss-growl.jpg" alt="深渊低吼的声音频谱"></a><br><b><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/abyss-growl.mp3">深渊低吼</a></b><br>把录下的低吼降调，再叠上其他声音，做成巨大生物的吼声，4 秒<br><sub>素材：狗的低吼和倒放的呼吸声，降低音高，再垫上合成的低音</sub></td>
 <td width="33%" valign="top"><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/rain-and-thunder-loop.mp3"><img src="assets/listen/rain-and-thunder.jpg" alt="雨夜远雷的声音频谱"></a><br><b><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/rain-and-thunder-loop.mp3">雨夜远雷</a></b><br>24 秒无缝循环<br><sub>素材：四段不同的雨声、滴水、远处的雷，加上合成的风声</sub></td>
-<td width="33%" valign="top"><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/rare-chest.mp3"><img src="assets/listen/rare-chest.jpg" alt="稀有宝箱的声音频谱"></a><br><b><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/rare-chest.mp3">稀有宝箱</a></b><br>像素宝箱加一段原创旋律，纯合成，3 秒<br><sub>没有用录音，每个音都是合成的</sub></td>
+<td width="33%" valign="top"><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/rare-chest.mp3"><img src="assets/listen/rare-chest.jpg" alt="稀有宝箱的声音频谱"></a><br><b><a href="https://github.com/owoevan-dev/sfx-skill/releases/download/examples-1/rare-chest.mp3">稀有宝箱</a></b><br>像素宝箱加一段原创旋律，只用芯片音色，3 秒<br><sub>没有用录音，每个音都是合成的</sub></td>
 </tr>
 </table>
 
@@ -66,7 +66,7 @@ https://github.com/user-attachments/assets/23ff56ba-839f-43e6-ab21-d8557511ab95
 
    > 这个文件夹里是我录的脚步声。去掉噪声，一步一步分开，变成巨人的脚步。
 
-3. 打开 agent 给你的试听页。播放每个音效和它的变体，标记保留、修改或不要，留下意见，再把反馈贴回给 agent。
+3. 打开 agent 给你的试听页。播放每个音效和它的变体，选“保留”“修改”或“舍弃”，留下意见，再把反馈贴回给 agent。
 
 ## 从需求到一整套音效
 
@@ -76,11 +76,11 @@ https://github.com/user-attachments/assets/23ff56ba-839f-43e6-ab21-d8557511ab95
 2. **一层一层设计。** 每层有自己的来源、长度、音高、滤波和音量变化。材质、大小和力道怎么表现，指南都写了规则和出处。43 个配方是可以改造的起点。
 3. **整组调到一致。** 每个音效连同变体输出成 48 kHz 24-bit WAV，整组在真实峰值上限内调到同一响度。
 4. **替 agent 检查。** agent 听不到声音，所以 skill 替它测量每个文件：爆音、被截断的结尾、循环的接缝、最响的时间点，还有各频带随时间的变化。
-5. **由你来听。** 试听页是单一文件，能播每个变体、快速连发和循环，也能叠在游戏配乐上听。你标记保留、修改或不要，再把意见贴回给 agent。
-6. **改你指出的地方。** 改过的音效，都能和上一版对照着听。
+5. **由你来听。** 试听页是单一文件，能播每个变体、快速连发和循环，也能叠在游戏配乐上听。
+6. **照你的意见修改。** 改过的音效，都能和上一版对照着听。
 7. **放进游戏。** 为 Godot、Unity、Unreal、Roblox 和网页输出文件，附上建议设置的清单。Godot 和 Unity 的导出已实际导入引擎确认；Unreal 和 Roblox 的则依照官方文档制作，欢迎[反馈](https://github.com/owoevan-dev/sfx-skill/issues)使用结果。
 
-**角色也能说话，不用任何真实语言。** 一句台词会变成虚构语言的音节，语调随标点和你指定的重音起伏，并对齐对话框逐字出现；也有一字一音的哔声、可套用任何文字的音节库，以及同一个角色自己的短促叫声。声音为角色风格化设计，不模仿真人。
+**角色也能说话，不用任何真实语言。** 一句台词会变成虚构语言的音节，语调随标点和你指定的重音起伏，并对齐对话框逐字出现；也有一字一音的哔声、可套用任何文字的音节库，以及同一个角色自己的短促叫声。声音会配合角色做风格化处理，不模仿任何真人。
 
 ## 随时都能改
 
@@ -99,11 +99,11 @@ https://github.com/user-attachments/assets/23ff56ba-839f-43e6-ab21-d8557511ab95
 | 真实录音 | 现实里存在的声音：人、动物、门、脚步、金属、水 | 从 6,718 段 CC0 录音里只取这组音效用到的，agent 问过你才下载 |
 | 合成 | 现实里没有的声音：界面、复古、科幻、魔法 | 装好就能用 |
 | 你的文件 | 你录的、买的、下载的，或用其他工具做的声音 | 把文件夹或 zip 交给 agent |
-| Surge XT 和采样乐器 | 会自己流动、鸣响的声音，还有旋律 | 安装 [music-skill](https://github.com/owoevan-dev/music-skill) |
+| Surge XT 和采样乐器 | 音色会自然变化、带有余音的音效，还有旋律 | 安装 [music-skill](https://github.com/owoevan-dev/music-skill) |
 
 几种可以叠在一起用：一扇沉重的门，可以是一段真实的门声，底下再垫一层合成的低音。录音的目录随 skill 附上，agent 不联网就能查找；大多数录音下载不到 1 MB。
 
-**也需要配乐？** [music-skill](https://github.com/owoevan-dev/music-skill) 能写出可编辑的原创器乐和游戏循环音乐。两个都装好后，agent 能读出配乐的速度、段落和和弦，把主题旋律引用进音效，你也能在试听页上把音效叠在配乐上听。用其他工具做的配乐，也能从 MIDI 文件引用。它的安装也会带来 [Surge XT](https://surge-synthesizer.github.io)，效果器能用在单个音层上。两个 skill 都能单独使用。
+**也需要配乐？** [music-skill](https://github.com/owoevan-dev/music-skill) 能写出可编辑的原创器乐和游戏循环音乐。两个都装好后，agent 能读出配乐的速度、段落和和弦，把主题旋律引用进音效，你也能在试听页上把音效叠在配乐上听。用其他工具做的配乐，也能从 MIDI 文件引用。配置 music-skill 的运行环境时，默认会一并安装 [Surge XT](https://surge-synthesizer.github.io)，它的效果器可以应用到单个音层上。两个 skill 都能单独使用。
 
 ## 更多内容
 
@@ -112,7 +112,7 @@ https://github.com/user-attachments/assets/23ff56ba-839f-43e6-ab21-d8557511ab95
 <details>
 <summary><b>安装</b></summary>
 
-**在哪里运行。** 在你自己的电脑上，通过能在那里执行命令的 agent。需要 Python 3.10 以上和 NumPy。请在这个仓库的文件夹里安装（已安装的 skill 文件夹内也有 `requirements.txt`，`doctor` 会打印命令）：
+**在哪里运行。** 这个 skill 在你自己的电脑上跑，agent 要能在本机执行命令。需要 Python 3.10 以上和 NumPy。请在这个仓库的文件夹里安装（已安装的 skill 文件夹内也有 `requirements.txt`，`doctor` 会打印命令）：
 
 ```
 python -m pip install -r skills/sound-effects/requirements.txt
@@ -149,7 +149,7 @@ npx skills add owoevan-dev/sfx-skill
 <details>
 <summary><b>使用方法</b></summary>
 
-用平常说话的方式告诉 agent：
+还可以这样说：
 
 > 给我的解谜游戏做菜单音效：光标移动、选择、返回和轻柔的错误提示，要温暖、小声一点。
 
@@ -164,14 +164,14 @@ npx skills add owoevan-dev/sfx-skill
 <details>
 <summary><b>录音，以及录下它们的人</b></summary>
 
-只用合成不需要其他东西。现实里存在的声音从录音做起，录音有两种：
+只用合成的话，不需要其他东西。现实里存在的声音从录音做起，录音有两种：
 
 - **FSD50K。** 本项目的 Release 收录了 [FSD50K](https://doi.org/10.5281/zenodo.4060432) 的一部分。这是西班牙庞培法布拉大学音乐技术研究组公开的研究数据集。收录的 6,718 段录音，都是作者在 [Freesound](https://freesound.org) 上以 CC0 贡献到公有领域、并经过本 skill 质量筛选的录音；读过说明后，来源、使用条件或内容仍有疑虑的一律不收。用它们做出来的音效不需要标注来源。Release 里列出每段录音的标题和页面，以及作者名称（名称是 email 的除外）。
 - **你已经有的音效。** 把文件夹或 zip 交给 agent（“用这些脚步声”），它就会导入。agent 会把随附的许可内容拿给你确认一次。之后用到它们的渲染、试听页和导出，都会写出许可的要求并列出作者。包里附的版权或免责声明，分享成品时要由你一并附上：导入时留下的文件在音效库里，其他的在你原来的包里。
 
 如果这里面有你的录音，或用到了你的作品，而你不希望被收录，请[开一个 issue](https://github.com/owoevan-dev/sfx-skill/issues/new?template=remove_recording.yml)，我们会尽快从发布版中去掉。不需要 Freesound 账号。
 
-这些录音之所以存在，是因为有人把它们做出来并无偿分享。如果这个 skill 对你有帮助，可以这样支持他们：
+这些录音都是创作者无偿分享给大家的。如果这个 skill 对你有帮助，可以这样支持他们：
 
 - Freesound 由音乐技术研究组创立并维护，接受[捐款](https://freesound.org/donations/donate/)。
 - 如果你在研究中使用 FSD50K，请[引用论文](THIRD_PARTY_NOTICES.md#recordings)。
@@ -182,11 +182,11 @@ npx skills add owoevan-dev/sfx-skill
 </details>
 
 <details>
-<summary><b>效果如何</b></summary>
+<summary><b>怎么测试的</b></summary>
 
-每次改动都会在 Linux、macOS 和 Windows、Python 3.10 到 3.14 上跑测试：渲染每个配方、测量结果，并拿响度计和 FFmpeg 对照。CI 还会在各系统渲染同一个项目并逐采样比对，在 Chromium、Firefox 和 WebKit 打开试听页，并把 Godot 导出实际导入 Godot。
+每次改动都会在 Linux（Python 3.10 到 3.14）、macOS 和 Windows 上跑测试：渲染每个配方、测量结果，并拿响度计和 FFmpeg 对照。CI 还会在各系统渲染同一个项目并逐采样比对，在 Chromium、Firefox 和 WebKit 打开试听页，并把 Godot 导出实际导入 Godot。
 
-至于声音好不好，那是另一回事，只有听了才知道。
+光看测试结果，判断不出音效好不好，得实际听过才知道。
 
 </details>
 
@@ -226,7 +226,7 @@ npx skills add owoevan-dev/sfx-skill
 | | |
 |---|---|
 | [SKILL.md](skills/sound-effects/SKILL.md) | agent 遵循的工作流程和所有命令 |
-| [sound-design.md](skills/sound-effects/references/sound-design.md) | 从需求到调色板、到设计好的音效，以及如何使用录音 |
+| [sound-design.md](skills/sound-effects/references/sound-design.md) | 如何根据需求设计一整套音效，包括整体风格、各个音效的音层和录音的用法 |
 | [project-format.md](skills/sound-effects/references/project-format.md) | 项目文件格式 |
 | [categories.md](skills/sound-effects/references/categories.md)、[ui-sounds.md](skills/sound-effects/references/ui-sounds.md) | 配方、它们遵循的规则和来源 |
 | [checks.md](skills/sound-effects/references/checks.md) | 响度步骤和各项测量的意义 |
@@ -234,7 +234,7 @@ npx skills add owoevan-dev/sfx-skill
 
 ## 参与贡献
 
-欢迎用 [issue](https://github.com/owoevan-dev/sfx-skill/issues) 报告问题和听感意见，问题和想法请到 [Discussions](https://github.com/owoevan-dev/sfx-skill/discussions)。目前不接受外部的 Pull Request，原因和替代做法请见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+欢迎开 [issue](https://github.com/owoevan-dev/sfx-skill/issues) 报告错误或提供试听意见。有疑问或想法，请到 [Discussions](https://github.com/owoevan-dev/sfx-skill/discussions) 讨论。目前不接受外部的 Pull Request，原因和替代做法请见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 许可
 
