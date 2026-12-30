@@ -55,7 +55,7 @@ HEEL_S = 0.17                      # single strikes are further apart than this:
 RUN_OF, RUN_S = 4, 2.0              # a part that holds four strikes or more in more than 2 s is a run of them
 ONE_TICK = 50                      # a clock's tick may be two clicks that lie no further apart than this (ms)
 STRIKES, BEAT, UNEVEN = 4, 4000, 0.08     # strikes come evenly when one to four of them make a beat of at most 4 s, and none is further off it than 8 % of it
-STEP, OFF_BEAT, REST = 10, 0.025, 1.5     # out of step: by more than 10 ms, 2.5 % of the beat and twice what is uneven inside; from one and a half beats on it is a rest
+STEP, OFF_BEAT, REST = 10, 0.025, 1.5     # out of step: by more than 10 ms, 2.5 % of the beat and twice what is uneven inside; one of a beat and a half may be a rest: _rests
 ASIDE_DB = 12.0                    # strikes this far under the usual one may be no part of the beat, and a take this far under those cut with it a bounce or an echo
 ALONE_DB = 20.0                    # strikes with nothing much between them: most of the clip lies this far under them
 SWELLS, SWELL, AS_BEFORE = 2.2, 40, 0.85     # it swells evenly where its loudness (every 5 ms) comes again more than twice, 0.2 s or more apart, and this alike
@@ -484,7 +484,8 @@ def _beat(strikes):
 
 def _beaten(x):
     """(the levels of a clip, its strikes, their beat as `_beat` has it, whether little lies between them). A soft second click here and there may be no part of the
-    beat; and two ticks have one, that is, two strikes each of which has gone down as far as that within a tenth of a second: two barks come when they come."""
+    beat; and two ticks have one, that is, two strikes each of which has gone down as far as that within a tenth of a second: two barks come when they come. A beep that
+    sounds from the first moment on has no beginning to be found by, and is one of the strikes where the next comes a beat later."""
     levels, strikes = _levels(x), _ticks(x)
     alone, found = np.median(levels) <= np.max(levels) - ALONE_DB, _beat(strikes)
     if not found:
@@ -498,24 +499,43 @@ def _beaten(x):
             return np.max(levels[at + 2 * ONE_TICK:until], initial=-math.inf) <= np.max(levels) + db - ASIDE_DB
         if b - a <= BEAT and dies(a, b - 2 * LEAD_IN, first) and dies(b, None, second):
             found = 1, float(b - a), 0.0
+    if found:
+        many, beat, _ = found
+        first = float(np.max(levels[:STEP]) - np.max(levels))
+        if first >= np.median([db for _, db in strikes]) - ASIDE_DB and abs(strikes[many - 1][0] - beat) <= max(STEP, UNEVEN * beat):
+            strikes = [(0, first), *strikes]
     return levels, strikes, found, alone
 
 
-def _round_its_end(levels, strikes, many):
-    """How long (ms) after each of the last strikes of a clip that goes round as it is the first ones come again."""
+def _over_its_end(levels, strikes, found):
+    """(how long (ms) after its last strikes the first ones come again in a clip that goes round as it is, of the strikes that make a beat the one furthest off it; whether it is in
+    time so; whether what passes there is a rest of its own). A clock that was cut out anywhere is silent for less than a beat at either end, so for less than two in all: it is a rest
+    where a strike is missing at one end alone, or as good as two beats pass. Of two strikes it is not known that they come evenly: a beat and a half may be what lies between two pairs."""
+    many, beat, uneven = found
     at = np.array([ms for ms, _ in strikes])
-    return len(levels) + at[:many] - at[-many:]
+    before, after = at[:many], len(levels) - at[-many:]
+    round_it, off = before + after, max(STEP, uneven)
+    rests = (round_it >= REST * beat) & ((np.maximum(before, after) >= beat + off) | (round_it >= 2 * beat - off) | (len(at) < 3))
+    furthest = float(round_it[np.argmax(np.abs(round_it - beat))])
+    return furthest, abs(furthest - beat) <= max(STEP, OFF_BEAT * beat, 2 * uneven), bool(np.any(rests))
 
 
 def in_step(x):
-    """Whether the strikes of a clip, where they come evenly, come evenly round its end too. A clock that was cut out where it happened to be is silent at both its
-    ends, and they join; but it would tick early or late each time round. A longer rest at the end is the clip's own."""
+    """Whether the strikes of a clip, where they come evenly, come evenly round its end too, or with a rest of its own there. A clock that was cut out where it happened to be is
+    silent at both its ends, and they join; but it would tick early or late each time round."""
     levels, strikes, found, _ = _beaten(x)
-    if not found:
-        return True
-    many, beat, uneven = found
-    round_it = _round_its_end(levels, strikes, many)
-    return not np.any((np.abs(round_it - beat) > max(STEP, OFF_BEAT * beat, 2 * uneven)) & (round_it < REST * beat))
+    return not found or any(_over_its_end(levels, strikes, found)[1:])
+
+
+def _said_of_its_join(beat, over):
+    return f'its beat is {beat / 1000:.2f} s, and {over / 1000:.2f} s over its join'
+
+
+def at_its_join(x):
+    """What to say of a clip that goes round as it is where its strikes come evenly, but not over its join, or with a rest there; else ''."""
+    levels, strikes, found, _ = _beaten(x)
+    over, in_time, _ = _over_its_end(levels, strikes, found) if found else (0, True, False)
+    return '' if in_time else _said_of_its_join(found[1], over)
 
 
 def _as_far(levels, a, b):
@@ -538,22 +558,20 @@ def _faded(tail, head, r=None):
     return (tail * (1 - t) + head * t) / np.sqrt((1 - t) ** 2 + t ** 2 + 2 * r * t * (1 - t))
 
 
-def from_strike_to_strike(x, whole=False):
+def from_strike_to_strike(x, whole=False, beaten=None):
     """What `closed` gives for a clip that beats evenly, or ticks just twice, else None: it goes round from just before one strike to just before another some beats on,
     or whole where it rests at its end. So the beat is the recording's own and no strike is laid over another: the end fades into what lies before the first of them."""
-    levels, strikes, found, alone = _beaten(x)
+    levels, strikes, found, alone = beaten or _beaten(x)
     if not found:
         return None
     many, beat, _ = found
-    first, usually = float(np.max(levels[:STEP]) - np.max(levels)), np.median([db for _, db in strikes])
-    if first >= usually - ASIDE_DB and abs(strikes[many - 1][0] - beat) <= max(STEP, UNEVEN * beat):           # a beep that is there from the first moment on
-        strikes = [(0, first), *strikes]
-    at, rests = [ms for ms, _ in strikes], np.any(_round_its_end(levels, strikes, many) >= REST * beat)
+    at, (over, _, rests) = [ms for ms, _ in strikes], _over_its_end(levels, strikes, found)
     if rests and not alone:                                                # a bed with some strikes in it
         return None
     if rests:
-        lead, end, said = 0, len(x), 'goes round with the rest it has'
+        lead, end = 0, len(x)
         first = fade = max(0, min(at[0] - LEAD_IN, (len(levels) - at[-1]) // 2, int(1000 * CROSSFADE_S))) * RATE // 1000
+        said = f'goes round with the rest it has: {_said_of_its_join(beat, over - 1000 * first / RATE)}'
     else:
         usual = [float(np.median([db for _, db in strikes[k::many]])) for k in range(many)]
         full = [i for i, (_, db) in enumerate(strikes) if whole or db >= usual[i % many] - STEADY_DB]          # but for what was faded in and out
@@ -595,7 +613,8 @@ def _bed(x):
 
 def closed(x, whole=False):
     """(one period of a loop made of the clip, the frames of it that were used, what to say): its end faded into its start. `whole`: its softer ends too."""
-    if beats := from_strike_to_strike(x, whole):
+    beaten = _beaten(x)
+    if beats := from_strike_to_strike(x, whole, beaten):
         return beats
     long, (first, last) = len(x), (0, len(x)) if whole else _bed(x)
     x = x[first:last]
@@ -614,7 +633,8 @@ def closed(x, whole=False):
     at += int(np.argmax(alike[max(0, at - BESIDE):at + BESIDE + 1])) - min(at, BESIDE)
     y = x[:len(x) - fade - lags + at].copy()
     y[:fade] = _faded(tail[at:at + fade], head, float(alike[at]))
-    return y, (first, last), f'{"its softer ends left out, " if (first, last) != (0, long) else ""}its end faded into its start over {fade / RATE:.1f} s'
+    beside = at_its_join(y) if beaten[2] else ''                           # strikes in a bed, or too close together to be cut from the one to the other
+    return y, (first, last), f'{"its softer ends left out, " if (first, last) != (0, long) else ""}its end faded into its start over {fade / RATE:.1f} s{"; " + beside if beside else ""}'
 
 
 def _loudness(x):

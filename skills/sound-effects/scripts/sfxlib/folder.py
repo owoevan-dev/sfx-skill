@@ -121,13 +121,17 @@ def engine_of(folder):
     return None
 
 
-def sounds_in(folder):
-    """The sound files of a folder and those inside it, in order. What starts with a dot is passed over, and what the folder links to is not part of it."""
-    found = []
+def folders_in(folder):
+    """(it, the names of its files) for a folder and each one inside it, in order. What starts with a dot is passed over, and what the folder links to is not part of it."""
     for top, folders, names in os.walk(folder) if Path(folder).is_dir() else ():
         folders[:] = sorted(f for f in folders if not f.startswith('.') and not is_link(Path(top) / f))
-        found += [Path(top) / n for n in sorted(names) if Path(n).suffix.lower() in samples.AUDIO and not n.startswith('.') and not is_link(Path(top) / n)]
-    return found
+        yield Path(top), sorted(names)
+
+
+def sounds_in(folder):
+    """The sound files of a folder and those inside it, in order."""
+    return [top / n for top, names in folders_in(folder) for n in names
+            if Path(n).suffix.lower() in samples.AUDIO and not n.startswith('.') and not is_link(top / n)]
 
 
 def _once_free(do, *given, **named):
@@ -226,12 +230,14 @@ def _set_down(folder, read):
             if not isinstance(held, dict) or not str(held.get('made_by')).startswith(f'{MADE_BY} '):
                 continue                                   # ours lies somewhere in it
             lists = {f"{r['library']}/{r['file']}": r for r in held.get('recordings', ())}
-            files = [(s, f, f.get('recordings', ())) for s in held['sounds'] for f in s.get('variants') or s['files']]
-            if any(n not in lists for _, _, names in files for n in names):
+            files = [(f.get('file') or f['path'], s, f, f.get('recordings', ())) for s in held['sounds'] for f in s.get('variants') or s['files']]
+            if any(n not in lists for *_, names in files for n in names):
                 raise ValueError('a sound in it names a recording that it does not list')
+            if not all(isinstance(name, str) for name, *_ in files):
+                raise ValueError('a sound in it has something else for a name')
             asks = {n for n, r in lists.items() if licences.conditions(r['licence'])}
-            return {_same(f.get('file') or f['path']): {'owed': [lists[n] for n in names if n in asks], 'by': f"designed with {held['made_by']}", 'loop': bool(s.get('loop')) or s.get('use') == 'loop',
-                                                        'frames': f['loop']['end'] if isinstance(f.get('loop'), dict) and isinstance(f['loop'].get('end'), int) else None} for s, f, names in files}
+            return {name: {'owed': [lists[n] for n in names if n in asks], 'by': f"designed with {held['made_by']}", 'loop': bool(s.get('loop')) or s.get('use') == 'loop',
+                           'frames': f['loop']['end'] if isinstance(f.get('loop'), dict) and isinstance(f['loop'].get('end'), int) else None} for name, s, f, names in files}
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
             read.setdefault('unread', {})[record] = f'{record} cannot be read ({error}): mend it, or move it away, and run this again'
     return {}
@@ -245,8 +251,11 @@ def rendered(path, read, strict=False):
                 read[at] = _set_down(at, read)
             if strict and (why := next((read['unread'][at / name] for name in RENDERED if at / name in read.get('unread', ())), None)):
                 raise FolderError(why)
-            if (key := _same(p.relative_to(at).as_posix())) in read[at]:
-                return read[at][key]
+            name = p.relative_to(at).as_posix()
+            if name not in read[at]:                       # called otherwise since: where a disk tells capitals apart, a name that is another file's says nothing of this one
+                name = next((n for n in read[at] if _same(n) == _same(name) and (_one_file(at / n, p) or not (at / n).exists())), None)
+            if name is not None:
+                return read[at][name]
     return {}
 
 
@@ -286,11 +295,26 @@ def recorded(folder):
                for p in _ways(folder))
 
 
-def asking(path, read):
-    """The recordings in a sound that are to be credited or ask for more, by the record that has it or the list of the render or export it lies in. `read` as for `told`;
-    FolderError where one of these is there and cannot be read."""
+def terms(path, data, read):
+    """What the record that has a sound says of whose it is, or the list of the render or export it lies in; None where neither has it. {'owed': the recordings in it that are
+    to be credited or ask for more, 'free': its own recording where that one asks for nothing, 'made': whether it was made with this skill of nothing else, 'unsaid': clips in it of
+    which nobody has said whose they are, 'from': what the person had written down}. `data()` gives its bytes: of one that somebody has changed since, only what is owed holds, and
+    their words. `read` as for `told`; FolderError where a record or list is there and cannot be read."""
     row = told(path, read, strict=True)
-    return list(owed(row)) if row else rendered(path, read, strict=True).get('owed', [])
+    if row is None:
+        held = rendered(path, read, strict=True)
+        return {'owed': held['owed'], 'free': None, 'made': not held['owed'], 'unsaid': [], 'from': ''} if held else None
+    asks, same = list(owed(row)), as_it_was(data(), row.get('sha256'))
+    free = _credit(row) if same and not asks and row.get('licence') else None
+    return {'owed': asks, 'free': free, 'made': same and not asks and not free and _made_here(row), 'unsaid': unsaid(row) if asks else [], 'from': licences.one_line(row.get('from') or '')}
+
+
+def _made_here(row):
+    """Whether what a row of the record tells of is this skill's own work, out of recordings that ask for nothing at the most."""
+    if row.get('made') == 'recipe' or row.get('by'):
+        return True
+    within = [other for other in (row['parts'] if isinstance(row.get('parts'), list) else [row.get('origin')]) if isinstance(other, dict)]
+    return bool(within) and all(_made_here(other) or other.get('licence') and not licences.conditions(str(other['licence'])) for other in within)
 
 
 def whose(row):
@@ -639,7 +663,7 @@ class Folder:
             work.append((target, f['data'], found if there else None))
         if taken:
             raise Taken('; '.join(taken))
-        made, staged, drafts, moved = [], [], [], []
+        made, staged, drafts, moved, written, stuck = [], [], [], [], [], []
         try:
             for target, data, _ in work:
                 made += self._made(target.parent)
@@ -649,8 +673,11 @@ class Folder:
                 if staged[-1].read_bytes() != data:
                     raise OSError(f'{target.name} could not be written whole')
             for record, rows in records.items():           # all that needs room on the disk comes first, and then only names change
-                drafts.append((record.parent / f'.{secrets.token_hex(6)}.tmp', record))
-                drafts[-1][0].write_bytes(self._text(rows).encode('utf-8'))
+                new, old, data = record.parent / f'.{secrets.token_hex(6)}.tmp', record.parent / f'.{secrets.token_hex(6)}.tmp', self._text(rows).encode('utf-8')
+                drafts.append((new, old, record, data))
+                new.write_bytes(data)
+                if record.exists():                        # as it is now, to go back where another of them cannot be written
+                    old.write_bytes(_once_free(record.read_bytes))
             for tmp, (target, data, over) in zip(list(staged), work):
                 aside = None
                 if over:                                   # out of the way first: it can be put back
@@ -661,9 +688,16 @@ class Folder:
                         raise Taken(f'{target.relative_to(self.path).as_posix()} was changed while this was written: it is left as it is')
                 _settle(tmp, target)
                 moved.append((target, aside, data))
-            for tmp, record in drafts:
-                _once_free(os.replace, tmp, record)
-        except BaseException:
+            for new, old, record, data in drafts:
+                _once_free(os.replace, new, record)
+                written.append((old, record, data))
+        except BaseException as error:
+            for old, record, data in reversed(written):    # each tells of the sounds that are taken back
+                try:
+                    if _once_free(record.read_bytes) == data:
+                        _once_free(os.replace, old, record) if old.exists() else _once_free(_own_away, record)
+                except OSError:
+                    stuck.append((old, record))
             for target, aside, data in reversed(moved):
                 with contextlib.suppress(OSError):         # one that cannot be put back keeps no other from it
                     if data is None:
@@ -681,12 +715,15 @@ class Folder:
                             _own_away(away)
                         else:
                             _settle(away, target)
+            if stuck:
+                raise FolderError('; '.join([str(error) or type(error).__name__, *(f'{record} tells of sounds that were taken back, and another program holds it: '
+                                                                                   f'{old.name} beside it is how it was, so put that in its place' for old, record in stuck)])) from error
             raise
         else:
             staged += [aside for _, aside, data in moved if aside and data is not None]
             made = []
         finally:
-            for own in [*staged, *(tmp for tmp, _ in drafts), *reversed(made)]:
+            for own in [*staged, *(tmp for new, old, record, _ in drafts for tmp in (new, old) if (tmp, record) not in stuck), *reversed(made)]:
                 _own_away(own)
         return done
 

@@ -233,8 +233,8 @@ def licence_url(licence):
 
 
 def one_line(text):
-    """Somebody else's words as a part of a line of ours: what would end the line, or steer the terminal, is a space."""
-    return re.sub('[\x00-\x1f\x7f-\x9f\u2028\u2029]+', ' ', str(text))
+    """Somebody else's words as a part of a line of ours: what would end the line, steer the terminal or is no character at all is a space."""
+    return re.sub('[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]+', ' ', str(text))
 
 
 def credit(rec):

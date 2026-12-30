@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import RATE, VERSION, catalogue, check, clips, fetch, fsd50k, licences, listen, loudness, measure, pace, project, recipes, samples
+from .. import RATE, VERSION, catalogue, check, clips, export, fetch, fsd50k, licences, listen, loudness, measure, mpbridge, pace, project, recipes, samples
 from .. import folder as places
 from .common import _ffmpeg, _library
 
@@ -26,7 +26,9 @@ LEAST_RATE = 2000                   # a header that says less is a broken one
 GAINS = (-24.0, 12.0)
 LASTS = (0.02, 20.0)                # how long a one-shot of `make` can be asked to last, in seconds
 README = re.compile(r'read[ _-]?me', re.IGNORECASE)
+PAPERS = re.compile(r'docs?|documents?|documentation|licen[cs](?:es?|ing)|legal|credits?|info|about|read[ _-]?me', re.IGNORECASE)       # a pack's folder for its texts
 RECORDING = re.compile(r'[a-z0-9][a-z0-9-]{0,63}/[A-Za-z0-9_.-]{1,128}')
+ONE_THAT_HAS_IT = 'One that has it is given with --ffmpeg (Homebrew\'s is ffmpeg-full: "$(brew --prefix ffmpeg-full)/bin/ffmpeg")'
 OPTION = re.compile(rf",\s*(?:{'|'.join(CLIP)})\s*(?:=\s*x?[+-]?[0-9.]+\s*)?$")
 PARTS = {'from', 'to', 'takes', 'strikes', 'take'}                              # those that take a part of a clip,
 CUTS = PARTS | {'keep'}                                                         # and that say how it is cut
@@ -157,10 +159,22 @@ def _as_they_are(here, items, both=()):
     return {**{loop: form['level'] for loop, form in folders.items() if both and form['count']}, **alike}
 
 
+def _lacking(args, ff, ending):
+    """The encoder that files of this ending need and this FFmpeg was built without, or None."""
+    coder = export.ENCODERS.get(ending[1:], (None,))[0]
+    if ff is None or coder is None:
+        return None
+    if getattr(args, 'coders', None) is None:              # asked for the first file that is no WAV, not for each
+        args.coders = mpbridge.encoders(ff)
+    return coder if args.coders and coder not in args.coders else None
+
+
 def _unwritable(args, items, ff):
     """The endings asked for that this computer cannot write."""
     asked = sorted({item['ending'] or (f'.{args.format}' if args.format else '.wav') for item in items} - {'.wav'})
-    return [f"{', '.join(asked)}: writing it needs FFmpeg (--ffmpeg PATH, or ffmpeg on the PATH)"] if asked and ff is None else []
+    if asked and ff is None:
+        return [f"{', '.join(asked)}: writing it needs FFmpeg (--ffmpeg PATH, or ffmpeg on the PATH)"]
+    return [f'{ending}: this FFmpeg ({ff}) has no {coder} encoder, which it needs. {ONE_THAT_HAS_IT}' for ending in asked if (coder := _lacking(args, ff, ending))]
 
 
 def _form(args, here, item, name, ff, notes):
@@ -176,6 +190,9 @@ def _form(args, here, item, name, ff, notes):
     form['ext'] = item['ending'] or (f'.{args.format}' if args.format else old[0][0].suffix.lower() if old else form['ext'])
     if form['ext'] != '.wav' and ff is None:
         notes.append(f'The sounds there are {form["ext"][1:].upper()}, which needs FFmpeg: written as WAV')
+        form['ext'] = '.wav'
+    if coder := _lacking(args, ff, form['ext']):
+        notes.append(f'The sounds there are {form["ext"][1:].upper()}, and this FFmpeg has no {coder} encoder: written as WAV. {ONE_THAT_HAS_IT}')
         form['ext'] = '.wav'
     if item['loop'] and form['ext'] == '.mp3':
         notes.append('An MP3 cannot go round without a gap: loops are written as WAV')
@@ -516,11 +533,17 @@ def _make(args, tokens, ff):
         return _faults(wrong + faults)
     notes = _said_inside(items, args.into)
     try:
-        here = _the_folder(args, ff, [name for item in items for name in item['names']], items)
-
         def lasting(item):
-            item['first'], item['sound'], item['how'] = pace.lasting(item['sound'], item['seed'], item['seconds'], item['nth'])
-        _all(lasting, [item for item in items if item['seconds'] and item['how'] is None])
+            try:
+                item['first'], item['sound'], item['how'] = pace.lasting(item['sound'], item['seed'], item['seconds'], item['nth'], item['how'])
+            except pace.TooShort as error:
+                return item, f"{item['name']}: {error}"
+        short = list(filter(None, _all(lasting, [item for item in items if item['seconds']])))
+        wrong += [why for _, why in short]
+        items = [item for item in items if not any(item is other for other, _ in short)]
+        if not items:
+            return _faults(wrong)
+        here = _the_folder(args, ff, [name for item in items for name in item['names']], items)
 
         def one(work):
             item, v = work
@@ -749,7 +772,7 @@ def _origin(path, library, options, lies=None):
     except (places.FolderError, samples.SampleError) as error:
         raise Fault(str(error)) from None
     if lies:
-        return {**known, 'clip': f"{lies['library']}/{lies['file']}", 'credit': {k: lies[k] for k in places.CREDITED if lies.get(k)}, 'owed': [lies] if lies['conditions'] else []}
+        return {**known, 'clip': f"{lies['library']}/{lies['file']}", 'credit': {k: lies[k] for k in (*places.CREDITED, 'from') if lies.get(k)}, 'owed': [lies] if lies['conditions'] else []}
     if not kept:
         owed, round_it = set_down.get('owed', []), set_down.get('loop', False) and not given & PARTS
         also = [{'clip': f"{rec['library']}/{rec['file']}", **{k: rec[k] for k in places.CREDITED if rec.get(k)}} for rec in owed]
@@ -842,7 +865,8 @@ def _cut(item, ff):
             again = clips.put_in_step(clips.rated(x, rate, RATE))
         if meets and not again:
             frames = None if moved else lambda r, n=len(x): n if r == rate else max(1, int(round(n * r / rate)))
-            return [(tuned(y), (first / rate, last / rate), frames, [*said, 'a loop that joined already'])]
+            beside = '' if item.get('looped') else clips.at_its_join(clips.rated(x, rate, RATE))
+            return [(tuned(y), (first / rate, last / rate), frames, [*said, 'a loop that joined already' + (f'; {beside}' if beside else '')])]
         y, (start, end), words = again or clips.closed(clips.rated(x, rate, RATE), whole=item['keep'])
         words += '; its ends met as they were, out of step: loop,keep leaves it so' if again else ''
         return [(clips.levelled(tuned(y), around=True), (first / rate + start / RATE, min(last / rate, first / rate + end / RATE)), None, [*said, words])]
@@ -934,21 +958,42 @@ def _paths(item):
     return [part['path'] for part in item.get('parts') or [item]]
 
 
+def _papers(at):
+    """The texts named like a licence in a folder, and in those right inside it that by their names are there for a pack's texts."""
+    try:
+        beside = sorted(p for p in at.iterdir() if PAPERS.fullmatch(p.name) and p.is_dir() and not places.is_link(p))
+    except OSError:
+        beside = []
+    return [text for folder in (at, *beside) for text in samples.licence_texts(folder)]
+
+
 def _came_with(items, into, folders):
-    """The texts named like a licence that came with clips from outside: a pack that was bought or found says there what it asks for. They are those from a clip's own
-    folder up to the outermost of `folders`, which were named; and where there are none but readmes, those of the next over them: two over the clip's at the most, or
-    all below the folder one works in. Those over the folder the sounds go into are the game's own."""
-    found, held, here = {}, {}, Path.cwd()
+    """The texts named like a licence that came with clips from outside: a pack that was bought or found says there what it asks for. They are all that lie in one of
+    `folders`, which were named; those from a clip's own folder up to the outermost of these; and where there are none but readmes, those of the next over them: two
+    over the clip's at the most, or all below the folder one works in. Those over the folder the sounds go into are the game's own, and so are those in it."""
+    found, held, here, out = {}, {}, Path.cwd(), Path(os.path.realpath(into))
     own = {at for path in (into, os.path.expanduser('~')) for way in places._ways(Path(path, 'x')) for at in way.parents}
+    clips = [part['path'] for item in items for part in item.get('parts') or [item] if not part['credit']]
+    holds, told = {at for path in clips for at in Path(os.path.realpath(path)).parents}, set()       # the folders with clips in them, and those of which a licence says what they ask
+    for folder in folders:
+        top = Path(os.path.realpath(folder))
+        for at, _ in places.folders_in(os.path.abspath(folder)) if top in holds else ():
+            real = top / at.relative_to(os.path.abspath(folder))
+            if top in out.parents and out in (real, *real.parents):
+                continue
+            for p in samples.licence_texts(at):
+                found[os.path.realpath(p)] = p.as_posix()
+                if samples._is_licence_name(README.sub(' ', p.name)):
+                    told.add(next(over for over in (real, *real.parents) if over in holds))
     folders = {way for path in folders for way in places._ways(path)}
-    for path in (way for item in items for part in item.get('parts') or [item] if not part['credit'] for way in reversed(places._ways(part['path']))):
-        up, asks = list(path.parents), False                               # as it is named, and where it truly lies
+    for path in (way for clip in clips for way in reversed(places._ways(clip))):                      # as it is named, and where it truly lies
+        up, asks = list(path.parents), any(at in told for at in Path(os.path.realpath(path)).parents)
         within = max((n + 1 for n, at in enumerate(up) if at in folders), default=0)
         for n, at in enumerate(up[:max(within + 1, 3, up.index(here) if here in up else 0)]):
             if n >= within and (asks or at in own):
                 break
             if at not in held:
-                held[at] = samples.licence_texts(at)
+                held[at] = _papers(at)
             for p in held[at]:
                 found.setdefault(os.path.realpath(p), p.as_posix())
             asks = asks or any(samples._is_licence_name(README.sub(' ', p.name)) for p in held[at])
@@ -1051,12 +1096,14 @@ def _fit(args, tokens, ff):
                     if more != 'attribution':                                  # which the credit is for
                         asks.setdefault(licences.one_line(f"{rec['licence']}: {licences.MEANING[more]}"), {})[item['name']] = None
         for what, names in asks.items():
-            print(f'{what} ({_names(list(names))})')
+            print(f'{what} ({", ".join(names) if len(names) <= NAMED or len(names) < len(went) else f"all {len(names)}"})')
         if texts := _came_with(went, args.into, folders):
             print(f"Came with them: {', '.join(texts)}. Tell the user what it asks of a game that uses these sounds (a credit, say)")
-        nobody = [clip for f in files for clip in places.unsaid(here.row(f['name'] + f['ext']) or f['row'])]
+        rows = [here.row(f['name'] + f['ext']) or f['row'] for f in files]
+        nobody = list(dict.fromkeys(clip for row in rows for clip in places.unsaid(row)))                # each of them is told, or that it is every one
         if nobody:
-            print(f'Not on record: who made {_names(list(dict.fromkeys(nobody)))}. Ask the user; the same command again with --from TEXT writes it down')
+            every = len(nobody) > NAMED and all(len(places.unsaid(row)) == len(row.get('parts') or [row]) for row in rows)
+            print(f"Not on record: who made {f'any of these {len(nobody)} clips' if every else ', '.join(nobody)}. Ask the user; the same command again with --from TEXT writes it down")
     if left:
         print(f"Left out, {len(left)} of {len(items)} clips: " + '; '.join(sorted(f"{item['clip']}: {why}" for item, why in left)))
         return 1

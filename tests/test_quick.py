@@ -68,6 +68,23 @@ class InAGame(unittest.TestCase):
 
 
 class Make(InAGame):
+    def test_what_would_lose_a_note_is_not_made(self):
+        self.make('alert=scifi.console_beep,beeps=6,seconds=0.2')
+        before = digest(self.sounds / 'alert.wav')
+        said = self.make('alert,seconds=x0.5', code=1)
+        self.assertRegex(said, r'alert: 0\.1 s is too short: the last of its 6 notes would not be in it, and 0\.14 s holds them all')
+        self.assertIn('Nothing was written', said)
+        said = self.make('alert,seconds=x0.5', 'coin=retro.coin', 'far=scifi.console_beep,beeps=6,seconds=0.1,variants=2', code=1)
+        self.assertRegex(said, r'(?s)Not made, 2 of 3; the others need not be named again:.*alert: 0\.1 s is too short.*far: 0\.1 s is too short')
+        self.assertEqual((digest(self.sounds / 'alert.wav'), self.written()), (before, ['alert.wav', 'coin.wav']))
+        self.make('alert,seconds=0.14')
+        self.assertAlmostEqual(self.row('alert.wav')['seconds'], 0.14, delta=0.004)
+        self.make('beep=scifi.console_beep,beeps=2,seconds=0.1,variants=2')                    # one of several, whose pace is kept
+        before = digest(self.sounds / 'beep_1.wav')
+        self.assertIn('0.1 s is too short: the last of its 6 notes', self.make('beep_1,beeps=6', code=1))
+        self.assertEqual(digest(self.sounds / 'beep_1.wav'), before)
+        self.assertNotIn('as long as', self.make('blip=retro.blip,seconds=0.1'))
+
     def test_sounds_go_straight_into_the_folder(self):
         said = self.make('coin=retro.coin,base_hz=1175', 'jump=retro.jump', 'ui/open=ui.open')
         self.assertEqual(self.written(), ['coin.wav', 'jump.wav', 'ui/open.wav'])
@@ -537,6 +554,25 @@ class Fit(InAGame):
         self.assertEqual(self.written(), ['door.wav', 'door_2.wav'])
         self.assertIn('Sounds/ at the start of a name is', said)
 
+    def test_every_clip_that_nobody_has_said_the_maker_of_is_told(self):
+        """Of nine such clips the last was "1 more", and nobody could say which."""
+        clips = [self.clip(f'raw/clip_{n}.wav', hit(hz=200 + 40 * n)[:, None]) for n in range(10)]
+        self.make('coin=retro.coin', into=self.top / 'made')
+        said = self.fit(*clips, self.top / 'made/coin.wav')
+        self.assertIn(f"Not on record: who made {', '.join(p.name for p in clips)}. Ask", said)
+        self.assertIn('Not on record: who made any of these 10 clips. Ask', self.fit(*clips, into=self.top / 'other'))        # and where it is every one, that
+        self.assertIn('Not on record: who made clip_0.wav, clip_1.wav. Ask', self.fit(*clips[:2], into=self.top / 'third'))
+
+    def test_every_sound_that_a_licence_binds_is_told(self):
+        names = [f'step_{n}' for n in range(10)]
+        for n, name in enumerate(names):
+            self.clip(f'nc/{name}.wav', hit(hz=300 + 30 * n)[:, None])
+        samples.add(self.clips / 'nc', self.top / 'library', licence='CC-BY-NC-4.0', pack='nc', author='A. Recordist')
+        asked = [f'nc/{name}' for name in names]
+        said = self.run_it('fit', *asked, self.clip('own.wav', hit(hz=900)[:, None]), '--into', self.sounds, '--library', self.top / 'library')
+        self.assertIn(f"({', '.join(names)})", said)
+        self.assertRegex(self.run_it('fit', *asked, '--into', self.top / 'all', '--library', self.top / 'library'), r'CC-BY-NC-4\.0: [^\n]* \(all 10\)')
+
     def test_a_licence_that_came_with_the_clips_is_named(self):
         """A pack that was bought or found says what it asks for in a text of its own, beside the sounds or some folders up."""
         door, step = self.clip('pack/wav/door.wav', hit()[:, None]), self.clip('other/step.wav', hit(hz=300)[:, None])
@@ -589,6 +625,32 @@ class Fit(InAGame):
             told = re.search(r'Came with them: (.*?)\. Tell the user', said)[1].split(', ')
             self.assertEqual([len(told), sum(t.endswith('README.md') for t in told), sum(t.endswith('bundle/LICENSE.txt') for t in told)], [10, 9, 1], said)
         self.assertIn('9 were there already, the same', self.fit(self.clips / 'bundle', into=self.clips / 'bundle/fitted'))       # what it wrote there itself is no clip of the pack
+
+    def came(self, *clips, **more):
+        """The texts that `fit` says came with clips, as they lie in the folder of this test's clips."""
+        told = re.search(r'Came with them: (.*?)\. Tell the user', self.fit(*clips, into=self.top / f'came_{len(list(self.top.iterdir()))}', **more))
+        top = os.path.realpath(self.clips)
+        return [Path(os.path.realpath(t)).relative_to(top).as_posix() for t in told[1].split(', ')] if told else []
+
+    def test_a_licence_that_lies_beside_the_sounds_folder_is_named(self):
+        """A pack with its sounds in Audio and its licence in Docs went in without a word of it."""
+        for n, name in enumerate(('pack/Audio/door.wav', 'set/One/Audio/Steps/run.wav', 'set/Two/ping.wav', 'plain/a/tap.wav', 'odd/Audio/gate.wav')):
+            self.clip(name, hit(hz=300 + 50 * n)[:, None])
+        for name in ('CREDITS.txt', 'pack/Docs/LICENSE.txt', 'pack/More/Paper/Terms.pdf', 'pack/.git/License.txt', 'pack/More/song.txt', 'set/One/Legal/EULA.txt', 'plain/docs/readme.txt', 'far/License.txt', 'odd/Extras/Paper/Terms.txt'):
+            (self.clips / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.clips / name).write_text('CC BY 4.0, by A. Recordist', encoding='utf-8')
+        link_dir(self.clips / 'pack/Linked', self.clips / 'far')
+        self.assertEqual(self.came(self.clips / 'pack'), ['pack/Docs/LICENSE.txt', 'pack/More/Paper/Terms.pdf'])         # and not what lies over a pack that has its own
+        self.assertEqual(self.came(self.clips / 'odd'), ['odd/Extras/Paper/Terms.txt'])
+        self.assertEqual(self.came(f'door={self.clips / "pack/Audio/door.wav"}'), ['pack/Docs/LICENSE.txt'])              # one of it: what is there for such texts by its name
+        self.assertEqual(self.came(f'run={self.clips / "set/One/Audio/Steps/run.wav"}'), ['set/One/Legal/EULA.txt'])
+        self.assertEqual(self.came(self.clips / 'set'), ['CREDITS.txt', 'set/One/Legal/EULA.txt'])                        # the second of the two has none of its own
+        self.assertEqual(self.came(self.clips / 'set/One'), ['set/One/Legal/EULA.txt'])
+        self.assertEqual(self.came(self.clips / 'plain'), ['CREDITS.txt', 'plain/docs/readme.txt'])                       # a readme may say nothing of it
+        within = self.clips / 'pack/fitted'
+        within.mkdir()
+        (within / 'License.txt').write_text('the game', encoding='utf-8')
+        self.assertNotIn('fitted/License', self.fit(self.clips / 'pack', into=within))                                    # what goes in is not where it came from
 
     def test_a_part_is_not_held_against_itself(self):
         path = self.clip('step.wav', np.concatenate([hiss(1.0, -78), hit(0.1), hiss(0.7, -42), hiss(1.0, -78, seed=2)])[:, None])
@@ -678,6 +740,14 @@ class Fit(InAGame):
         self.assertAlmostEqual(wav.info(self.sounds / 'two.wav')['frames'] / RATE, 1.0, delta=0.003)
         self.assertIn('joined already', self.fit(f'as_it_was={self.clip("two.wav", short[:, None])},loop,keep'))
         self.assertEqual(wav.info(self.sounds / 'as_it_was.wav')['frames'], len(short))
+        self.assertRegex(self.fit(f'left={self.clip("two.wav", short[:, None])},loop,keep'), r'a loop that joined already; its beat is 1\.00 s, and 0\.50 s over its join')
+        ends = silence(4.6) + hiss(4.6, -72)                                      # 0.8 s at each of its ends: they were taken for a rest of its own
+        for a in 0.8 + np.arange(4):
+            ends[int(a * RATE):][:5760] += hit(0.12, 1600, 0.02)
+        self.assertRegex(self.fit(f'ends={self.clip("ends.wav", ends[:, None])},loop'), r'ends\.wav .*goes round from strike to strike, 3 beats of 1\.00 s; its ends met as they were, out of step')
+        self.assertAlmostEqual(wav.info(self.sounds / 'ends.wav')['frames'] / RATE, 3.0, delta=0.012)
+        self.assertRegex(self.fit(f'stops={self.clip("stops.wav", np.concatenate([ends, hiss(1.0, -72)])[:, None])},loop'), r'stops\.wav .*its beat is 1\.00 s, and 2\.60 s over its join')
+        self.assertNotIn('its beat', self.fit(f'steady={self.clip("steady.wav", x)},loop'))
         self.fit(f'again={self.sounds / "as_it_was.wav"}')                        # nor is it put into step when it goes on from here
         self.assertEqual(wav.info(self.sounds / 'again.wav')['frames'], len(short))
 
@@ -1867,6 +1937,42 @@ class Fit(InAGame):
         said = self.run_it('fit', f'x=knock/knock+{name}', '--into', self.sounds, '--library', library, code=1)
         self.assertRegex(said, r'(?s)[Aa]sk the person.*samples .*--fetch ' + name)
 
+    def test_a_finished_games_sounds_credit_the_next_game_right(self):
+        """Put into the library for the next game, every sound of the last one was credited to all whom any of them had to name."""
+        library, theirs = self.top / 'library', self.top / 'theirs'
+        for who, name, hz in (('A. Recordist', 'knock', 400), ('B. Other', 'latch', 900)):
+            pack = self.top / name
+            pack.mkdir()
+            wav.write(pack / f'{name}.wav', np.concatenate([silence(0.2), hit(hz=hz), silence(0.3)])[:, None], bits=16)
+            samples.add(pack, theirs, licence='CC-BY-4.0', pack=name, author=who, page=f'https://example.invalid/{name}')
+        self.run_it('fit', 'door=knock/knock', 'bolt=latch/latch', '--into', self.sounds, '--library', theirs)
+        self.run_it('make', 'coin=retro.coin', '--into', self.sounds)
+        asked = self.run_it('samples', '--add', self.sounds, '--library', library, code=1)
+        self.assertIn('and --licence is for the other 1', asked)
+        said = self.run_it('samples', '--add', self.sounds, '--licence', 'own', '--library', library)
+        self.assertRegex(said, r"(?m)^sounds: 3 recordings added .* licence own .*, but 2 of them keep what this skill's own record says:\n    bolt\.wav, by B\. Other, \"latch\": CC-BY-4\.0\n    door\.wav, by A\. Recordist, \"knock\": CC-BY-4\.0$")
+        self.assertRegex(self.run_it('samples', '--library', library), r'(?m)^sounds: sounds \(CC-BY-4\.0: attribution \(2 of them\); own: no credit needed \(1 of them\)\), 3 files$')
+        found = self.run_it('samples', '--find', 'knock', '--library', library)
+        self.assertRegex(found, r"(?m)^  sounds/door  .*'knock' by A\. Recordist, CC-BY-4\.0 \[")
+        self.assertRegex(found, r'(?m)^sounds: ')
+        coin = self.run_it('samples', '--find', 'coin', '--library', library)
+        self.assertRegex(coin, r"(?m)^  sounds/coin  .*'coin' \[")
+        game = self.top / 'next/sounds'
+        for name, who, page in (('door', 'A. Recordist', 'knock'), ('bolt', 'B. Other', 'latch')):
+            line, = re.findall(r'To be credited: (.*)', self.run_it('fit', f'{name}=sounds/{name}', '--into', game, '--library', library))
+            self.assertEqual(line, f'"{page}" by {who} (https://example.invalid/{page}), CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/, changed for this sound')
+        said = self.run_it('fit', 'coin=sounds/coin', '--into', game, '--library', library)
+        self.assertNotRegex(said, 'credited|Not on record')
+
+    def test_what_the_person_wrote_of_a_clip_goes_with_it(self):
+        self.clip('gate.wav', hit()[:, None])
+        self.run_it('fit', self.clips / 'gate.wav', '--into', self.sounds, '--from', 'by Dee: name her')
+        library, game = self.top / 'library', self.top / 'next/sounds'
+        self.assertIn("in the person's own words\n  gate.wav: by Dee: name her", self.run_it('samples', '--add', self.sounds, '--library', library, code=1))
+        self.run_it('samples', '--add', self.sounds, '--licence', 'own', '--library', library)
+        self.run_it('fit', 'gate=sounds/gate', '--into', game, '--library', library)
+        self.assertEqual(json.loads((self.top / 'next/sounds.origin.json').read_text(encoding='utf-8'))['sounds']['gate.wav']['from'], 'by Dee: name her')
+
     def test_a_recording_of_the_library_brings_its_licence(self):
         pack, library = self.top / 'pack', self.top / 'library'
         pack.mkdir()
@@ -1895,21 +2001,21 @@ class Fit(InAGame):
     def test_what_is_cut_out_of_the_games_own_has_the_folders_form(self):
         """'steps.wav,takes=3' wrote WAVs into a folder of Oggs, and 'steps.m4a,takes=3' nothing: how the clip is named is not how its takes are to be written."""
         import subprocess
-        ff = str(helpers.ffmpeg_or_none())
+        ff, ext = str(helpers.ffmpeg_or_none()), '.ogg' if helpers.writes_ogg() else '.wav'
         three = np.concatenate([np.concatenate([hit(0.2), silence(0.4)]) for _ in range(3)])[:, None]
         for k in range(3):
             source = self.clip(f'own_{k}.wav', tone(0.3, hz=300 + 50 * k))
             self.sounds.mkdir(parents=True, exist_ok=True)
-            subprocess.run([ff, '-v', 'error', '-i', str(source), str(self.sounds / f'own_{k}.ogg')], check=True)
+            subprocess.run([ff, '-v', 'error', '-i', str(source), *helpers.ogg_coder(), str(self.sounds / f'own_{k}.ogg')], check=True)
         self.there('steps.wav', three)
         subprocess.run([ff, '-v', 'error', '-i', str(self.sounds / 'steps.wav'), str(self.sounds / 'walk.m4a')], check=True)
         self.fit('steps.wav,takes=3')
         self.fit('walk.m4a,takes=3')
-        self.assertEqual([n for n in self.written() if 'own' not in n], ['steps.wav', *(f'steps_{k}.ogg' for k in (1, 2, 3)), 'walk.m4a', *(f'walk_{k}.ogg' for k in (1, 2, 3))])
+        self.assertEqual([n for n in self.written() if 'own' not in n], ['steps.wav', *(f'steps_{k}{ext}' for k in (1, 2, 3)), 'walk.m4a', *(f'walk_{k}{ext}' for k in (1, 2, 3))])
         (self.sounds / 'steps.wav').rename(self.sounds / 'STRIDE.WAV')             # nor in which letters its ending is
         (self.sounds / 'walk.m4a').rename(self.sounds / 'STROLL.M4A')
         self.fit('stride.wav,takes=2', 'stroll.m4a,strikes=2')
-        self.assertEqual([n for n in self.written() if n.lower()[:3] == 'str'], ['STRIDE.WAV', 'STROLL.M4A', 'stride_1.ogg', 'stride_2.ogg', 'stroll_1.ogg', 'stroll_2.ogg'])
+        self.assertEqual([n for n in self.written() if n.lower()[:3] == 'str'], ['STRIDE.WAV', 'STROLL.M4A', *(f'{name}{ext}' for name in ('stride_1', 'stride_2', 'stroll_1', 'stroll_2'))])
 
     @unittest.skipUnless(helpers.ffmpeg_or_none(), 'no FFmpeg')
     def test_no_loop_is_written_as_mp3_however_it_is_asked_for(self):
@@ -1929,19 +2035,44 @@ class Fit(InAGame):
     @unittest.skipUnless(helpers.ffmpeg_or_none(), 'no FFmpeg')
     def test_a_phones_recording_and_a_folder_of_ogg(self):
         import subprocess
-        ff = helpers.ffmpeg_or_none()
+        ff, ext = helpers.ffmpeg_or_none(), '.ogg' if helpers.writes_ogg() else '.wav'
         source = self.clip('memo.wav', np.concatenate([silence(0.3), hit(), silence(0.3)])[:, None])
         for name in ('memo.m4a', 'memo2.opus', 'memo3.mp3'):
             subprocess.run([str(ff), '-loglevel', 'error', '-i', str(source), '-ar', '48000', str(self.clips / name)], check=True, stdin=subprocess.DEVNULL)
         self.sounds.mkdir(parents=True)
-        subprocess.run([str(ff), '-loglevel', 'error', '-i', str(source), '-c:a', 'libvorbis', str(self.sounds / 'old.ogg')], check=True, stdin=subprocess.DEVNULL)
+        subprocess.run([str(ff), '-loglevel', 'error', '-i', str(source), *helpers.ogg_coder(), str(self.sounds / 'old.ogg')], check=True, stdin=subprocess.DEVNULL)
         with mock.patch.object(quick, '_ffmpeg', return_value=(True, ff)):
             self.fit(f'a={self.clips / "memo.m4a"}', f'b={self.clips / "memo2.opus"}', f'c={self.clips / "memo3.mp3"}')
-            self.assertEqual(self.written(), ['a.ogg', 'b.ogg', 'c.ogg', 'old.ogg'])
+            self.assertEqual(self.written(), [f'a{ext}', f'b{ext}', f'c{ext}', 'old.ogg'])
             before = {n: digest(self.sounds / n) for n in self.written()}
             self.assertIn('3 were there already', self.fit(f'a={self.clips / "memo.m4a"}', f'b={self.clips / "memo2.opus"}', f'c={self.clips / "memo3.mp3"}'))
             self.assertEqual({n: digest(self.sounds / n) for n in self.written()}, before)
 
+    @unittest.skipUnless(helpers.ffmpeg_or_none(), 'no FFmpeg')
+    def test_an_ffmpeg_without_the_encoder_is_said_and_stops_nothing(self):
+        """Homebrew's `ffmpeg` has no libvorbis: into a folder of Oggs `make` and `fit` wrote nothing on a Mac, for 'something in it was not foreseen'."""
+        import subprocess
+        ff = helpers.ffmpeg_or_none()
+        self.assertEqual(quick.mpbridge.encoders(ff), quick.mpbridge.ffmpeg_features(ff)['encoders'])
+        source, made = self.clip('hit.wav', hit()[:, None]), self.top / 'game' / 'made'
+        for folder_of_oggs in (self.sounds, made):
+            folder_of_oggs.mkdir(parents=True)
+            subprocess.run([str(ff), '-v', 'error', '-i', str(source), *helpers.ogg_coder(), str(folder_of_oggs / 'old.ogg')], check=True, stdin=subprocess.DEVNULL)
+        lists = mock.patch.object(quick.mpbridge, 'encoders', return_value={'pcm_s16le', 'libmp3lame', 'flac', 'vorbis'})
+        with lists as asked, mock.patch.object(quick, '_ffmpeg', return_value=(True, ff)):
+            for said in (self.fit(f'a={source}', *(f'b{k}={source},gain_db=-{k}' for k in range(1, 9))), self.make('coin=retro.coin', into=made)):
+                self.assertRegex(said, r'The sounds there are OGG, and this FFmpeg has no libvorbis encoder: written as WAV.*ffmpeg-full')
+                self.assertNotIn('not foreseen', said)
+            self.assertLessEqual(asked.call_count, quick.WORKERS + 1)              # not once a file
+            before = ['a.wav', *(f'b{k}.wav' for k in range(1, 9)), 'old.ogg']
+            self.assertEqual(self.written(), before)
+            self.assertTrue((made / 'coin.wav').is_file())
+            for said in (self.fit(f'c.ogg={source}', code=1), self.fit(f'c={source}', '--format', 'ogg', code=1), self.make('d=retro.jump', '--format', 'ogg', code=1)):
+                self.assertRegex(said, r'\.ogg.*this FFmpeg \(.*\) has no libvorbis encoder.*ffmpeg-full')
+            self.assertEqual(self.written(), before)
+            self.fit(f'e.mp3={source}', f'f.flac={source}')                        # what it can write it writes
+            self.make('g=retro.coin', into=self.top / 'new')
+        self.assertEqual(self.written(), sorted([*before, 'e.mp3', 'f.flac']))
 
 if __name__ == '__main__':
     unittest.main()

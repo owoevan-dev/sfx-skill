@@ -7,6 +7,7 @@ import re
 import shlex
 import sys
 import textwrap
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -265,8 +266,9 @@ def _holds(f, lib, ff):
     return f"; {what}{'' if not parted else f' of {low} s' if low == high else f' of {low} to {high} s'}"
 
 
-def _print_rows(files, text, places=None, lib=None, ff=None):
-    """A line for each recording; one that is not on the computer ends with what fetching it takes (_to_have), one that is in `lib` with how many sounds it holds."""
+def _print_rows(files, text, places=None, lib=None, ff=None, packs=None):
+    """A line for each recording; one that is not on the computer ends with what fetching it takes (_to_have), one that is in `lib` with how many sounds it holds. One that is
+    under another licence than its pack, of the library's `packs`, says which."""
     looked = files[:FIND_SHOWN] if lib and text else []
     with ThreadPoolExecutor(max_workers=4) as pool:
         holds = list(pool.map(lambda f: _holds(f, lib, ff), looked)) + [''] * (len(files) - len(looked))
@@ -274,7 +276,8 @@ def _print_rows(files, text, places=None, lib=None, ff=None):
         line = f"  {f['library']}/{f['file']}  {f['seconds']:.2f} s {'mono' if f['channels'] == 1 else 'stereo'}"
         if f.get('title'):
             m = f.get('measures', {})
-            by = f" by {fsd50k.credited_author(f['author'])}" if f.get('author') else ''
+            by = f" by {fsd50k.author_of(f['library'], f['author'])}" if f.get('author') else ''
+            by += f", {f['licence']}" if packs and f.get('licence', packs[f['library']]['licence']) != packs[f['library']]['licence'] else ''
             line += (f"  '{f['title'][:60]}'{by} [{', '.join(f.get('labels', [])[:4])}] peak {m.get('peak_db')} dB, "
                      f"range {m.get('range_db')} dB, {'; '.join(f['screen']) if f.get('screen') else 'passes'}")
             via = samples.matched_tags(f, text) if text else []
@@ -319,7 +322,7 @@ def _print_sets(files, text, places=None):
           'together and name the cries you need; what they lack, from another recording of its kind at the same height' + (':' if sets else ' (none of these authors has two)'))
     for who, mine in sets:
         named = [f"{f['library']}/{f['file']} '{f.get('title', '')[:40]}'" + (f' ({takes})' if takes else '') for f in mine[:SET_NAMED] for takes in [_to_have(f, places)]]
-        print(f"  by {fsd50k.credited_author(who)}: " + ', '.join(named) + (f' and {len(mine) - SET_NAMED} more' if len(mine) > SET_NAMED else '')
+        print(f"  by {fsd50k.author_of(next((f['library'] for f in mine if f['library'] in fsd50k.PACKS), ''), who)}: " + ', '.join(named) + (f' and {len(mine) - SET_NAMED} more' if len(mine) > SET_NAMED else '')
               + ('' if any(samples.titled(f, text) for f in mine) else f"; found by their tags: none of these titles says '{text}'"))
 
 
@@ -402,14 +405,18 @@ def _listing(args, lib, most, last):
         print(json.dumps(out, indent=1))
         return 0
     named = {f['library'] for f in shown} if args.find else set(index['packs'])
-    for pack_id, pack in sorted(index['packs'].items()):        # a search names only the packs whose licence asks for something
-        if pack_id in named and (not args.find or licences.conditions(pack['licence'])):
-            asks = ', '.join(licences.conditions(pack['licence'])) or 'no credit needed'
+    under = {pack_id: Counter() for pack_id in index['packs']}
+    for f in index['files']:                                    # a sound may have a licence of its own
+        under[f['library']][f.get('licence', index['packs'][f['library']]['licence'])] += 1
+    for pack_id, pack in sorted(index['packs'].items()):        # a search names only the packs with something in them whose licence asks for something
+        held = under[pack_id] or Counter([pack['licence']])
+        if pack_id in named and (not args.find or any(map(licences.conditions, held))):
+            asks = '; '.join(f"{licence}: {', '.join(licences.conditions(licence)) or 'no credit needed'}" + (f' ({n} of them)' if len(held) > 1 else '') for licence, n in held.most_common())
             print(f"{pack_id}: {pack['title']}" + (f" by {pack['author']}" if pack.get('author') else '') +
-                  f" ({pack['licence']}: {asks}), {pack['files']} files")
+                  f" ({asks}), {pack['files']} files")
     places = {(r['library'], r['file']): r['at'] for r in release['files']} if release else None
     ff = _ffmpeg(args, 'samples')[1] if args.find and any(_wants_ffmpeg(f, lib) for f in shown) else None
-    _print_rows(shown, args.find, places, lib, ff)
+    _print_rows(shown, args.find, places, lib, ff, index['packs'])
     if summary:
         print(f"{len(files)} recording{'s' if len(files) != 1 else ''} in all. Search them with --find WORDS, see the classes they are "
               'labelled with by --labels, or list them with --limit N (0 for all)')
@@ -507,7 +514,12 @@ def cmd_samples(args):
                 continue
             asks = ', '.join(r['conditions']) or 'nothing (no credit needed)'
             print(f"{r['pack']}: {r['added']} recordings added ({r['files']} in the pack, {r['passing']} pass every "
-                  f"screen), licence {r['licence']} ({r['licence_status']}); it asks: {asks}")
+                  f"screen), licence {r['licence']} ({r['licence_status']}); it asks: {asks}"
+                  + (f", but {len(r['kept'])} of them keep{'s' if len(r['kept']) == 1 else ''} what {samples.OWN_RECORD} says:" if r['kept'] else ''))
+            for line in r['kept'][:samples.QUOTED_LINES]:
+                print(f'    {line}')
+            if len(r['kept']) > samples.QUOTED_LINES:
+                print(f"    ... and {len(r['kept']) - samples.QUOTED_LINES} more, each as it says there")
             _print_back(r['restored'])
             if r['duplicates']:
                 print(f"  {r['duplicates']} duplicates of recordings already in the library were left out")

@@ -48,7 +48,7 @@ __MARK__
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", "Noto Sans CJK TC", sans-serif; }
 main, header, footer { max-width: 900px; margin: 0 auto; padding: 12px 16px; }
 h1 { font-size: 20px; margin: 8px 0 4px; overflow-wrap: anywhere; }
-p { margin: 4px 0; color: var(--muted); }
+p, details { margin: 4px 0; color: var(--muted); overflow-wrap: anywhere; }
 .bar { position: sticky; top: 0; z-index: 1; background: var(--bg); border-bottom: 1px solid var(--line); }
 .bar > div { max-width: 900px; margin: 0 auto; padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
 button, select, input, textarea { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
@@ -80,7 +80,7 @@ ul { list-style: none; margin: 0; padding: 0; }
   <button id="copy" type="button"></button> <span id="copied" role="status"></span>
   <label><span id="t-language"></span> <select id="language"></select></label>
 </div></div>
-<main><ul id="list"></ul><p id="credits"></p><p id="unsaid"></p></main>
+<main><ul id="list"></ul><p id="credits"></p><details id="unsaid"><summary id="t-unsaid"></summary><p id="whose"></p></details></main>
 <footer><p id="t-marked"></p><textarea id="text" rows="5" readonly aria-labelledby="t-marked"></textarea></footer>
 <script type="application/json" id="data">__DATA__</script>
 __SOUNDS__
@@ -90,6 +90,7 @@ const at = id => document.getElementById(id);
 const DATA = JSON.parse(at('data').textContent);
 const PAGE = 'sound-effects/listen/' + DATA.id;
 const LONG_S = DATA.long_s, JOIN_S = DATA.join_s, BETWEEN_MS = 700, HELD = 20;
+const UNSAID = DATA.sounds.filter(s => s.unsaid).map(s => s.name);
 
 // ---- words
 function pick() {
@@ -266,8 +267,7 @@ function speak() {
   at('t-marked').textContent = say('marked');
   at('copy').textContent = say('copy');
   at('copied').textContent = '';
-  const names = DATA.sounds.filter(s => s.unsaid).map(s => s.name);
-  at('unsaid').textContent = names.length ? say('unsaid', { count: names.length }) + (names.length <= 8 ? ' (' + names.join(', ') + ')' : '') : '';
+  at('t-unsaid').textContent = say('unsaid', { count: UNSAID.length });
   rows.forEach((r, i) => dress(i));
   light(inRow || source ? now : -1);
 }
@@ -297,6 +297,9 @@ document.addEventListener('keydown', e => {
   e.preventDefault();
 });
 at('credits').textContent = DATA.credits.length ? 'To be credited: ' + DATA.credits.join('; ') : '';       // in English, as the licences are
+at('whose').textContent = UNSAID.join(', ');             // all of them: a long list waits for a press
+at('unsaid').hidden = !UNSAID.length;
+at('unsaid').open = UNSAID.length <= 8;
 speak();
 at('language').value = document.documentElement.lang;
 tell();
@@ -411,13 +414,24 @@ def _mp3_alone(data):
     return at > 0
 
 
+def _wav_alone(data):
+    """A WAV's sound for the page. Where one byte of padding would end it, an empty chunk follows: GStreamer 1.24.10 to 1.24.12, with which WebKit
+    reads on Ubuntu 24.04, gives no sound at all of such a file."""
+    data = wav.bare(data)
+    at, long = 12, 0
+    while at < len(data):
+        long = int.from_bytes(data[at + 4:at + 8], 'little')
+        at += 8 + long + long % 2
+    return data[:4] + len(data).to_bytes(4, 'little') + data[8:] + b'JUNK' + bytes(4) if long % 2 else data
+
+
 def _sound_of(data):
     """The bytes of such a file without what it holds beside its sound: a cover picture, who recorded it where. None where that cannot be told from it."""
     while data[:3] == b'ID3' and len(data) >= 10:              # an MP3's, before its sound
         long = sum(byte << 7 * k for k, byte in enumerate(reversed(data[6:10])))
         data = data[10 + long + 10 * (data[5] >> 4 & 1):].lstrip(b'\0')
     if data[:4] == b'RIFF':
-        return wav.bare(data)
+        return _wav_alone(data)
     data = data[:-128] if data[-128:-125] == b'TAG' else data              # after it, and before that a longer one
     data = data[:-227] if data[-227:-223] == b'TAG+' else data
     if data[-32:-24] == b'APETAGEX' or data[-10:-7] == b'3DI' or data.endswith(WRITTEN_AFTER):

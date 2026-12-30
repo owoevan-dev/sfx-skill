@@ -264,6 +264,20 @@ class Searching(unittest.TestCase):
         self.assertIn("'clip 102' by author102 [Door]", out)
         self.assertNotIn('example.org', out)
 
+    def test_a_maker_of_ones_own_library_is_named_as_they_are(self):
+        """A search called them a Freesound user where their name holds an address, though the person had given it for the credits."""
+        self.hold('100', '102')
+        theirs, index = 'studio' + '@' + 'example.org', json.loads((self.library / samples.INDEX).read_text(encoding='utf-8'))
+        for pack, shown in (('fsd50k-eval', fsd50k.NO_ADDRESS), ('mine', theirs)):
+            for row in index['files']:
+                row.update(library=pack, author=theirs)
+            index['packs'][pack] = dict(next(iter(index['packs'].values())), title=pack, author='')
+            samples._write_index(self.library, index)
+            with self.subTest(pack), mock.patch.object(samples, 'VOICE_LABELS', frozenset({'Door'})):
+                out = told('--library', self.library, '--find', 'clip', '--limit', '1')[1]
+                self.assertRegex(out, rf"(?m)^  {pack}/10\d .*'clip 10\d' by {re.escape(shown)} \[Door\]")
+                self.assertRegex(out, rf"(?m)^  by {re.escape(shown)}: {pack}/10\d 'clip 10\d'.*, {pack}/10\d 'clip 10\d'")
+
     def test_whose_cries_go_together_is_read_from_both_lists(self):
         self.hold('100', '102')
         index = json.loads((self.library / samples.INDEX).read_text(encoding='utf-8'))

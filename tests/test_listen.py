@@ -129,6 +129,29 @@ class Held(Page):
         self.assertIn(str(self.page), said)
         self.assertIn('3 sounds', said)
 
+    def test_more_than_a_lone_byte_follows_a_sound_or_nothing(self):
+        """WebKit on Ubuntu 24.04 gives no sound at all of a WAV that ends in one byte of padding, which is every second one of 24 bits in mono."""
+        x = tone(0.2)[:8392]
+        for name, frames, how in (('odd', 8391, {}), ('even', 8392, {}), ('odd_loop', 8391, {'loop': (0, 8391)})):
+            self.there(f'{name}.wav', x[:frames], bits=24, **how)
+        self.listen()
+        data, blobs = self.data()
+        for row, blob in zip(data['sounds'], blobs):
+            with self.subTest(row['name']):
+                file = self.sounds / row['name']
+                at, ends = 12, None
+                while at < len(blob):
+                    long = int.from_bytes(blob[at + 4:at + 8], 'little')
+                    ends = at + 8 + long if blob[at:at + 4] == b'data' else ends
+                    at += 8 + long + long % 2
+                self.assertEqual((at, int.from_bytes(blob[4:8], 'little') + 8), (len(blob), len(blob)))
+                self.assertTrue(ends == len(blob) or len(blob) - ends >= 8, f'{len(blob) - ends} byte behind the sound')
+                (self.top / 'back.wav').write_bytes(blob)
+                np.testing.assert_array_equal(wav.read(self.top / 'back.wav')[0], wav.read(file)[0])
+                self.assertEqual(wav.info(self.top / 'back.wav')['loops'], wav.info(file)['loops'])
+                if row['name'] != 'odd.wav':
+                    self.assertEqual(blob, file.read_bytes())
+
     def test_loops_and_what_each_was_made_from(self):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(sfx.main(['make', 'coin=retro.coin,base_hz=1200', 'rain=ambience.rain_light,seconds=2', '--into', str(self.sounds), '--target', 'godot']), 0)
@@ -313,7 +336,8 @@ class Held(Page):
         if FFMPEG:
             for name in ('g.ogg', 'h.opus'):                                      # notes longer than a page of it, and a player that reckons every page's sum anew
                 (self.top / 'notes.txt').write_text(';FFMETADATA1\ncomment=' + 'at home ' * 20000 + '\nartist=somebody\n', encoding='utf-8')
-                subprocess.run([FFMPEG, '-v', 'error', '-i', str(self.sounds / 'd.wav'), '-f', 'ffmetadata', '-i', str(self.top / 'notes.txt'), '-map_metadata', '1', str(self.sounds / name)], check=True)
+                subprocess.run([FFMPEG, '-v', 'error', '-i', str(self.sounds / 'd.wav'), '-f', 'ffmetadata', '-i', str(self.top / 'notes.txt'), '-map_metadata', '1',
+                                *(helpers.ogg_coder() if name == 'g.ogg' else []), str(self.sounds / name)], check=True)
                 whole = (self.sounds / name).read_bytes()
                 self.listen(self.sounds / name)
                 _, (blob,) = self.data()
@@ -437,14 +461,16 @@ class Used(Page):
         with contextlib.redirect_stdout(io.StringIO()):
             sfx.main(['make', 'coin=retro.coin', '--into', str(self.sounds)])
         self.listen()
-        got = self.play("const first = ids.unsaid.textContent; ids.language.value = 'zh-Hant'; ids.language.fire('change'); return [first, ids.unsaid.textContent];")
-        self.assertEqual(got, ['Not written down: who made 3 of these (a.wav, b.wav, c.wav)', page_text.LISTEN['zh-Hant']['unsaid'].format(count=3) + ' (a.wav, b.wav, c.wav)'])
+        said = 'const said = () => [ids.unsaid.hidden, !!ids.unsaid.open, ids["t-unsaid"].textContent, ids.whose.textContent];'
+        got = self.play(said + "const first = said(); ids.language.value = 'zh-Hant'; ids.language.fire('change'); return [first, said()];")
+        self.assertEqual(got, [[False, True, words.format(count=3), 'a.wav, b.wav, c.wav'] for words in ('Not written down: who made {count} of these', page_text.LISTEN['zh-Hant']['unsaid'])])
         self.listen(self.sounds / 'coin.wav')
-        self.assertEqual(self.play('return ids.unsaid.textContent;'), '')
+        self.assertEqual(self.play(said + 'return said();')[0], True)
         for n in range(6):
             self.there(f'more_{n}.wav', tone(0.2 + n / 50))
         self.listen()
-        self.assertEqual(self.play('return ids.unsaid.textContent;'), 'Not written down: who made 9 of these')          # a long list helps nobody
+        self.assertEqual(self.play(said + 'return said();'), [False, False, 'Not written down: who made 9 of these',                                   # a long list is there for a press, ...
+                                                              'a.wav, b.wav, c.wav, more_0.wav, more_1.wav, more_2.wav, more_3.wav, more_4.wav, more_5.wav'])     # ... and holds each of them
 
     def test_a_press_plays_and_another_stops(self):
         self.listen()

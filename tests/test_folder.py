@@ -188,11 +188,12 @@ class WhereTheRecordIs(InAFolder):
         self.addCleanup(os.chdir, before)
 
     def test_the_folder_one_works_in_holds_its_own(self):
-        work = self.top / 'work'
+        work, marked = self.top / 'work', folder._is_project
         work.mkdir()
         self.run_from(work)
-        self.put('.', 'coin')
-        self.put('sounds', 'jump')
+        with mock.patch.object(folder, '_is_project', lambda at: self.top in (at, *at.parents) and marked(at)):       # the tests' own temporary folder may lie in a project
+            self.put('.', 'coin')
+            self.put('sounds', 'jump')
         self.assertEqual(sorted(p.name for p in work.iterdir() if p.suffix == '.json'), ['origin.json'])
         self.assertEqual([p.name for p in self.top.iterdir()], ['work'])
         os.chdir(self.top)                                         # and from elsewhere it is found where it is
@@ -446,6 +447,48 @@ class Writing(InAFolder):
                 folder.Folder(self.sounds).put([self.new(name, tone(hz=900)) for name in names], replace=True)
             self.assertEqual({f: digest(self.top / f) for f in self.files()}, before)
 
+    def test_of_two_records_the_first_goes_back_when_the_second_is_held(self):
+        """Another program had the second one open: the sounds were taken back, and the first record went on telling of the new ones, by somebody else's name."""
+        (game := self.top / 'game').mkdir()
+        folder.Folder(self.sounds / 'ui').put([self.new('a', clip='oak/a', licence='CC-BY-4.0', author='Alice')])
+        for first in (False, True):                        # the outer folder has no record yet, and has one
+            if first:
+                folder.Folder(self.sounds).put([self.new('coin', clip='oak/coin', licence='CC-BY-4.0', author='Bob')])
+            before, replace = {f: digest(self.top / f) for f in self.files()}, os.replace
+            for names in (('coin', 'ui/a'), ('ui/a', 'coin')):
+                for held in (game / 'sounds.origin.json', self.sounds / 'ui.origin.json'):
+
+                    def held_open(tmp, to):
+                        if Path(to) == held:
+                            raise PermissionError(13, 'The process cannot access the file')
+                        return replace(tmp, to)
+                    with self.subTest(f'{names} {held.name} {first}'), mock.patch.object(folder.os, 'replace', held_open), mock.patch.object(folder, 'TRIES', 1), self.assertRaises(PermissionError):
+                        folder.Folder(self.sounds).put([self.new(name, tone(hz=900), clip='oak/new', licence='CC-BY-4.0', author='Cas') for name in names], replace=True)
+                    self.assertEqual({f: digest(self.top / f) for f in self.files()}, before)
+
+    def test_a_record_that_cannot_go_back_is_named(self):
+        folder.Folder(self.sounds / 'ui').put([self.new('a')])
+        folder.Folder(self.sounds).put([self.new('coin')])
+        first, second, replace, asked = self.top / 'game/sounds.origin.json', self.sounds / 'ui.origin.json', os.replace, []
+        for stop in (PermissionError(13, 'held'), KeyboardInterrupt()):
+            asked.clear()
+
+            def held_open(tmp, to):
+                asked.append(Path(to))
+                if Path(to) == second:
+                    raise stop
+                if asked.count(first) > 1:                 # it went to its place, and is held when it is to go back
+                    raise PermissionError(13, 'held')
+                return replace(tmp, to)
+            with self.subTest(type(stop).__name__), mock.patch.object(folder.os, 'replace', held_open), mock.patch.object(folder, 'TRIES', 1), self.assertRaises(folder.FolderError) as said:
+                folder.Folder(self.sounds).put([self.new('coin', tone(hz=900)), self.new('ui/a', tone(hz=900))], replace=True)
+            self.assertIn('sounds.origin.json', str(said.exception))
+            self.assertNotIn('ui.origin.json', str(said.exception))
+            kept = self.top / 'game' / next(word for word in str(said.exception).split() if word.endswith('.tmp'))
+            self.assertEqual(json.loads(kept.read_text(encoding='utf-8'))['sounds']['coin.wav']['sha256'], digest(self.sounds / 'coin.wav'))
+            replace(kept, first)
+            self.assertEqual(self.files(), ['game/sounds.origin.json', 'game/sounds/coin.wav', 'game/sounds/ui.origin.json', 'game/sounds/ui/a.wav'])
+
     def test_what_somebody_saves_in_the_last_moment_is_kept(self):
         """An editor saved the sound while the new one was being written, after the old one had been looked at: what it had saved was gone."""
         folder.Folder(self.sounds).put([self.new('zap'), self.new('coin')])
@@ -580,6 +623,31 @@ class Writing(InAFolder):
             self.assertIn('by ', licences.credit(*folder.owed(odd)))
             self.assertEqual({type(v) for one in folder.owed(odd) for v in one.values()}, {str})
 
+    def test_a_list_whose_names_are_no_names_cannot_be_read(self):
+        out = helpers.scratch('folder_no_names') / 'out'
+        (out / 'sfx').mkdir(parents=True)
+        wav.write(out / 'sfx/knock.wav', np.zeros((64, 1)), bits=16)
+        for name in (5, 0.5, ['sfx/knock.wav'], True):
+            (out / 'manifest.json').write_text(json.dumps({'made_by': 'sound-effects 0.6.0', 'recordings': [], 'sounds': [{'id': 'knock', 'files': [{'path': name}]}]}), encoding='utf-8')
+            with self.subTest(name), self.assertRaisesRegex(folder.FolderError, r'manifest\.json cannot be read'):
+                folder.rendered(out / 'sfx/knock.wav', {}, strict=True)
+
+    def test_two_names_that_differ_in_capitals_are_two_files_of_an_export(self):
+        """On a disk that tells them apart Door.wav was credited to whoever had door.wav, which came later in the list."""
+        out = self.top / 'export'
+        listed = {'sfx/Door.wav': 'Alice', 'sfx/door.wav': 'Bob', 'sfx/Knock.wav': 'Cas'}
+        (out / 'sfx').mkdir(parents=True)
+        for name in ('manifest.json', 'resolved.json'):
+            rows = [{'id': f's{i}', 'files' if name == 'manifest.json' else 'variants': [{'path' if name == 'manifest.json' else 'file': path, 'recordings': [f'oak/{who}']}]}
+                    for i, (path, who) in enumerate(listed.items())]
+            (out / name).write_text(json.dumps({'made_by': 'sound-effects 0.6.0', 'sounds': rows, 'recordings': [
+                {'library': 'oak', 'file': who, 'licence': 'CC-BY-4.0', 'author': who} for who in listed.values()]}), encoding='utf-8')
+            with self.subTest(name):
+                for path, who in listed.items():
+                    self.assertEqual([one['author'] for one in folder.terms(out / path, None, {})['owed']], [who], path)
+                self.assertEqual([one['author'] for one in folder.terms(out / 'sfx/knock.wav', None, {})['owed']], ['Cas'])       # that name is no other file's: this one, called otherwise since
+            (out / name).unlink()
+
     def test_only_what_it_wrote_itself_is_taken_away(self):
         """The one place in the skill that deletes is given its own drafts, files it has just written, which are to be taken back, and the folders it made for them:
         nothing else that lies there, whether all goes well or not."""
@@ -592,7 +660,8 @@ class Writing(InAFolder):
             def seen(path):
                 given.append(Path(path))
                 if Path(path).is_file() and Path(path).read_bytes()[:4] == b'RIFF':
-                    sounds.add(digest(path))
+                    # on Linux and macOS a file is linked to its place, and its draft's name goes: that file still stands there
+                    sounds.update({digest(path)} - {digest(p) for p in self.sounds.rglob('*.wav') if p != Path(path)})
                 return away(path)
 
             def settled(tmp, target):

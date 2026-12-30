@@ -266,12 +266,13 @@ def build_parser():
     sm.add_argument('--add', action='append', help="a folder or zip of sounds the person has (repeatable): their own "
                     'recordings, a library they downloaded or bought, the game\'s sounds')
     sm.add_argument('--licence', help='the licence of the sounds to --add, as the person says: own, CC0-1.0, public domain, '
-                    'CC-BY-4.0, ... or other. Without it nothing is imported and the licence text that came with them is printed')
+                    'CC-BY-4.0, ... or other. Without it nothing is imported and the licence text that came with them is printed. One that this '
+                    "skill's own record credits somebody for keeps what it says: this, --author and --page are for the others")
     sm.add_argument('--confirm-licence', action='store_true', help='the person has seen what the files of --add say and '
-                    'holds to the --licence named for all of them')
+                    'holds to the --licence named for all of them (but not for one that has its own in this skill\'s record)')
     sm.add_argument('--pack', help='the pack id for --add (default: from the folder or zip name)')
     sm.add_argument('--title', help='a title for the pack of --add')
-    sm.add_argument('--author', help='who made the sounds of --add (recorded for credits)')
+    sm.add_argument('--author', help="who made the sounds of --add (recorded for credits); never somebody whom this skill's own record names for one of them")
     sm.add_argument('--page', help='where the sounds of --add came from (recorded for credits)')
     sm.add_argument('--ffmpeg', help='the FFmpeg executable (decodes FLAC, Ogg, MP3 and AIFF); default: '
                     '$SFX_SKILL_FFMPEG, the one music-production names (--config), or ffmpeg on the PATH or where a package manager puts it')

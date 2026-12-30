@@ -60,6 +60,17 @@ def ffmpeg_or_none():
         return None
 
 
+def ogg_coder():
+    """What makes that FFmpeg write Ogg Vorbis: libvorbis, or its own encoder (in two channels) where it was built without, as Homebrew's `ffmpeg` is."""
+    return ['-c:a', 'libvorbis'] if writes_ogg() else ['-c:a', 'vorbis', '-strict', 'experimental', '-ac', '2']
+
+
+def writes_ogg():
+    """Whether that FFmpeg has the encoder this skill writes Ogg with."""
+    from sfxlib import mpbridge
+    return 'libvorbis' in mpbridge.ffmpeg_features(ffmpeg_or_none())['encoders']
+
+
 def godot_or_none():
     """A Godot 4 console build: the one SFX_TEST_GODOT names, or one in work/godot/bin; None without."""
     if QUICK:

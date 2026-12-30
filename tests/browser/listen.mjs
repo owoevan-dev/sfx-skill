@@ -23,7 +23,12 @@ async function check(name) {
   const n = await page.evaluate(() => DATA.sounds.length);
   want(await page.locator('.row').count() === n, 'a row for each sound');
   want(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the page is wider than its window');
-  want(await page.evaluate(() => DATA.sounds.some(s => s.unsaid) === (at('unsaid').textContent !== '')), 'those of which nobody has said who made them are named, and no others');
+  want(await page.evaluate(() => DATA.sounds.filter(s => s.unsaid).map(s => s.name).join(', ') === at('whose').textContent), 'those of which nobody has said who made them are named, and no others');
+  want(await page.locator('#unsaid').isVisible() === await page.evaluate(() => DATA.sounds.some(s => s.unsaid)), 'and nothing is said where there are none');
+  if (await page.locator('#unsaid').isVisible()) {
+    if (!await page.locator('#whose').isVisible()) await page.locator('#t-unsaid').click();
+    want(await page.locator('#whose').isVisible(), 'their names are there for a press');
+  }
 
   await page.locator('.play').first().click();
   await page.waitForFunction(() => source !== null || inRow === false && now === 0 && !document.querySelector('.row.now'), null, { timeout: 20000 });
@@ -33,7 +38,8 @@ async function check(name) {
     for (let i = 0; i < DATA.sounds.length; i++) out.push([DATA.sounds[i].name, DATA.sounds[i].seconds, (await sound(i)).duration]);
     return out;
   });
-  for (const [file, seconds, heard] of read) want(seconds === null || Math.abs(seconds - heard) < 0.05 + seconds / 50, `${file}: ${heard} s in the page, ${seconds} s in the file`);
+  const wrong = read.filter(([, seconds, heard]) => seconds !== null && !(Math.abs(seconds - heard) < 0.05 + seconds / 50));
+  want(!wrong.length, wrong.map(([file, seconds, heard]) => `${file}: ${heard} s in the page, ${seconds} s in the file`).join('; '));
   want(await page.evaluate(() => decoded.size <= HELD), 'more sounds are held decoded than were to be');
 
   const loop = await page.evaluate(() => DATA.sounds.findIndex(s => s.loop));

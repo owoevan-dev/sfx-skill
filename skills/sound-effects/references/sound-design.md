@@ -167,7 +167,8 @@ record: the evaluation set's 4,914 CC0 recordings (6.3 GB) or, with `--set dev`,
   imports nothing and prints the licence text that came with the sounds, to show them. When the files name another licence
   or a restriction, or cannot be read, it stops and shows the lines: pass `--confirm-licence` if the person holds to one
   licence for every file, or import each licence's files as their own pack. A licence asking for credit needs `--author`
-  each time sounds go into a pack.
+  each time sounds go into a pack. A sound that this skill's own record credits somebody for keeps what it says there,
+  whatever `--licence` and `--author` say of the others.
 
 Never fetch sounds from a site yourself unless its terms and robots.txt allow it; ask the person to download them. Render
 with `--samples LIB` (or let the default library serve); for packs kept in separate libraries, name each one:

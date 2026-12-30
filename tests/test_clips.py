@@ -1,5 +1,6 @@
 """Finished clips made ready for a game (clips.py): silence cut, takes apart, loops closed, and nothing else changed."""
 import math
+import re
 import unittest
 from unittest import mock
 
@@ -690,6 +691,50 @@ class Loops(unittest.TestCase):
                         'three and a rest': self.ticks(1.9, (0.1, 0.4, 0.7)), 'no beat in it': self.ticks(5.0, (0.2, 0.9, 2.6, 3.1, 4.4)), 'two and a rest': self.ticks(1.5, (0.2, 0.6)), 'two of them': self.ticks(1.6, (0.2, 1.0)), 'slower than any beat': self.ticks(17.0, (0.5, 5.5, 10.5)),
                         'steps, as people walk': self.ticks(5.05, 0.2 + np.arange(5) + np.array([0, 0.04, -0.03, 0.03, 0])), 'no strike at all': hiss(4.0, -20)[:, None]}.items():
             self.assertTrue(clips.in_step(x), name)
+
+    def test_the_two_ends_of_a_clock_are_no_rest(self):
+        """Cut out 0.8 s before a tick and 0.8 s after another, it came round 1.6 s after its last one: that was taken for a rest of its own, and left."""
+        pairs = np.sort(np.r_[0.7 + np.arange(3), 0.95 + np.arange(3)])
+        for name, x in {'0.8 and 0.8': self.ticks(4.6, 0.8 + np.arange(4)), '0.6 and 0.95': self.ticks(4.55, 0.6 + np.arange(4)), 'nearly two beats': self.ticks(4.9, 0.95 + np.arange(4)),
+                        'three ticks': self.ticks(3.5, 0.72 + np.arange(3)), 'two strikes to a beat': self.ticks(3.65, pairs)}.items():
+            with self.subTest(name):
+                self.assertTrue(clips.joins(x))
+                self.assertFalse(clips.in_step(x))
+                for made in (clips.put_in_step(x), clips.closed(x), clips.closed(x, whole=True)):
+                    self.assertIn('goes round from strike to strike', made[2])
+                    self.assertLess(abs(len(made[0]) / RATE - round(len(made[0]) / RATE)), 0.012)
+                    self.assertEqual(clips.at_its_join(made[0]), '')
+        for name, x, over in (('a tick is missing at its end', self.ticks(4.3, 0.2 + np.arange(3)), 2.3), ('and at its start', self.ticks(4.3, 1.9 + np.arange(3)), 2.3), ('though less than two beats pass', self.ticks(3.75, 0.1 + np.arange(3)), 1.75),
+                              ('a bar whose first beat is silent', self.ticks(5.0, 1.0 + np.arange(4)), 2),
+                              ('beeps and a pause', self.ticks(1.9, (0.1, 0.4, 0.7)), 1.3), ('two of them, that may be all there is', self.ticks(2.6, (0.8, 1.8)), 1.6)):
+            with self.subTest(name):
+                self.assertTrue(clips.in_step(x))
+                self.assertIsNone(clips.put_in_step(x))
+                y, _, said = clips.closed(x)
+                what, beat, there = re.fullmatch(r'(.*)its beat is (\d\.\d\d) s, and (\d\.\d\d) s over its join', said).groups()
+                self.assertEqual((what, float(beat)), ('goes round with the rest it has: ', 0.3 if over == 1.3 else 1.0))
+                self.assertAlmostEqual(float(there), over - (len(x) - len(y)) / RATE, delta=0.015)                           # less what its end was faded over
+                self.assertRegex(clips.at_its_join(x), rf'^its beat is {beat} s, and {over:.2f}'[:-1] + r'\d s over its join$')
+        for x in (self.ticks(5.0, 0.25 + np.arange(5)), self.ticks(5.0, (0.2, 0.9, 2.6, 3.1, 4.4)), hiss(4.0, -20)[:, None]):                       # in time, no beat, no strike
+            self.assertEqual(clips.at_its_join(x), '')
+
+    def test_a_beep_that_sounds_from_the_first_moment_on_is_one_of_them(self):
+        """It has no beginning to be found by, so the clip was silent for a beat, and what is missing at its other end was taken for the rest of a rest."""
+        def beeps(long):
+            t = seconds(long)
+            return (0.4 * np.sin(2 * np.pi * 700 * t) * np.interp(t % 1, (0, 0.004, 0.296, 0.3), (0, 1, 1, 0)) + hiss(long, -74))[:, None]
+        for long, steady in ((4.6, False), (5.0, True)):
+            x = beeps(long)
+            self.assertGreater(clips.denoise.events(x, RATE)[0]['onset'], 0.9)
+            self.assertEqual((clips.in_step(x), clips.at_its_join(x) == ''), (steady, steady))
+            y, _, _ = clips.closed(x)
+            self.assertLess(abs(len(y) / RATE - round(len(y) / RATE)), 0.012)
+
+    def test_strikes_in_a_bed_that_come_late_over_the_join_are_said(self):
+        x = self.ticks(8.3, 0.2 + np.arange(4)) + hiss(8.3, -22)[:, None]                            # the clock stops, and the rain goes on
+        y, _, said = clips.closed(x)
+        self.assertRegex(said, r'faded into its start.*; its beat is 1\.00 s, and [2-9]\.\d\d s over its join$')
+        self.assertNotIn('its beat', clips.closed(np.convolve(hiss(9.0, -20), np.ones(5) / 5, mode='same')[:, None])[2])
 
     def test_what_a_loop_leaves_out_is_told(self):
         slope = np.minimum(1, np.minimum(seconds(8.0) / 1.0, seconds(8.0)[::-1] / 1.5))
