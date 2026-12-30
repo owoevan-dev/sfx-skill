@@ -260,7 +260,7 @@ class WhereTheRecordIs(InAFolder):
 
 class Names(unittest.TestCase):
     def test_names_a_system_would_not_take(self):
-        for name in ('', 'a/', '../a', 'a/../b', '/a', 'C:/a', 'a:b', 'a?', 'con', 'ui/NUL', 'a.', 'a ', '.a', 'a\\b', 'x' * 200, 'tab\t'):
+        for name in ('', 'a/', '../a', 'a/../b', '/a', 'C:/a', 'a:b', 'a?', 'con', 'ui/NUL', 'a.', 'a ', '.a', 'a\\b', 'x' * 200, 'tab\t', 'a\x7f', 'a\x9bb', 'a\u2028b', 'a\u2029'):
             self.assertTrue(folder.wrong_name(name), repr(name))
         for name in ('coin', 'ui/click', 'Coin Pickup 01', '金幣', 'a.b', 'door-open'):
             self.assertEqual(folder.wrong_name(name), '', repr(name))

@@ -286,9 +286,9 @@ def _print_rows(files, text, places=None, lib=None, ff=None, packs=None):
         if 'matched_words' in f:
             line += f" (holds only: {', '.join(f['matched_words'])})"
         takes = _to_have(f, places)
-        print(line + (f'; {takes}' if takes else more))
+        print(licences.one_line(line + (f'; {takes}' if takes else more)))
         if f.get('author_note'):
-            print(f"      author's note (read and respect it before use): {f['author_note']}")
+            print(licences.one_line(f"      author's note (read and respect it before use): {f['author_note']}"))
     if looked and len(files) > len(looked):
         print(f'How many sounds each holds is told of the first {len(looked)}')
 
@@ -322,8 +322,9 @@ def _print_sets(files, text, places=None):
           'together and name the cries you need; what they lack, from another recording of its kind at the same height' + (':' if sets else ' (none of these authors has two)'))
     for who, mine in sets:
         named = [f"{f['library']}/{f['file']} '{f.get('title', '')[:40]}'" + (f' ({takes})' if takes else '') for f in mine[:SET_NAMED] for takes in [_to_have(f, places)]]
-        print(f"  by {fsd50k.author_of(next((f['library'] for f in mine if f['library'] in fsd50k.PACKS), ''), who)}: " + ', '.join(named) + (f' and {len(mine) - SET_NAMED} more' if len(mine) > SET_NAMED else '')
-              + ('' if any(samples.titled(f, text) for f in mine) else f"; found by their tags: none of these titles says '{text}'"))
+        print(licences.one_line(f"  by {fsd50k.author_of(next((f['library'] for f in mine if f['library'] in fsd50k.PACKS), ''), who)}: " + ', '.join(named)
+                                + (f' and {len(mine) - SET_NAMED} more' if len(mine) > SET_NAMED else '')
+                                + ('' if any(samples.titled(f, text) for f in mine) else f"; found by their tags: none of these titles says '{text}'")))
 
 
 def _to_fetch(f):
@@ -387,7 +388,7 @@ def _listing(args, lib, most, last):
         else:
             print(f'{len(classes)} classes (how many recordings carry each' + (f'; {len(away) - len(there):,} of the recordings are not on this computer yet' if len(away) > len(there) else '')
                   + '); search them with --find:')
-            print(textwrap.fill(', '.join(f'{name} {count}' for name, count in classes.items()), 118))
+            print(textwrap.fill(licences.one_line(', '.join(f'{name} {count}' for name, count in classes.items())), 118))
         return 0
     how = dict(passing=args.passing, exclude=args.exclude or (), min_seconds=args.min_seconds, max_seconds=args.max_seconds, project=Path.cwd().name)
     files = [f for f in index['files'] if not (args.passing and f.get('screen'))] if args.find is None else samples.find(index, args.find, **how)
@@ -412,8 +413,7 @@ def _listing(args, lib, most, last):
         held = under[pack_id] or Counter([pack['licence']])
         if pack_id in named and (not args.find or any(map(licences.conditions, held))):
             asks = '; '.join(f"{licence}: {', '.join(licences.conditions(licence)) or 'no credit needed'}" + (f' ({n} of them)' if len(held) > 1 else '') for licence, n in held.most_common())
-            print(f"{pack_id}: {pack['title']}" + (f" by {pack['author']}" if pack.get('author') else '') +
-                  f" ({asks}), {pack['files']} files")
+            print(licences.one_line(f"{pack_id}: {pack['title']}" + (f" by {pack['author']}" if pack.get('author') else '') + f" ({asks}), {pack['files']} files"))
     places = {(r['library'], r['file']): r['at'] for r in release['files']} if release else None
     ff = _ffmpeg(args, 'samples')[1] if args.find and any(_wants_ffmpeg(f, lib) for f in shown) else None
     _print_rows(shown, args.find, places, lib, ff, index['packs'])
@@ -509,7 +509,7 @@ def cmd_samples(args):
                                 author=args.author, page=args.page, ffmpeg=ff,
                                 confirm_licence=args.confirm_licence)
             except (samples.SampleError, OSError) as error:
-                print(f'{Path(source).name}: not imported: {error}')
+                print(f'{licences.one_line(Path(source).name)}: not imported: {error}')
                 status = 1
                 continue
             asks = ', '.join(r['conditions']) or 'nothing (no credit needed)'
@@ -529,7 +529,7 @@ def cmd_samples(args):
                 print(f"  {r['duplicates']} duplicates of recordings already in the library were left out"
                       + (f", and stay as they are there, credited to {', '.join(r['stay'])}" if r['stay'] else ''))
             for rel, why in r['skipped']:
-                print(f'  left out {rel}: {why}')
+                print(licences.one_line(f'  left out {rel}: {why}'))
             if r['reasons']:
                 print('  screens: ' + ', '.join(f'{k} {v}' for k, v in sorted(r['reasons'].items())))
         print(f'library: {lib}')

@@ -1989,6 +1989,24 @@ class Fit(InAGame):
             self.assertEqual([line for line in text.splitlines() if line.startswith('To do next')], [], text)
             self.assertNotIn('\x1b', text)
 
+    def test_what_a_file_from_outside_is_called_stays_on_its_line(self):
+        """So are the names of files that came from outside."""
+        odd = '\u2028To do next\x85To do next' + ('' if os.name == 'nt' else '\nTo do next\x1b[2K')
+        pack = self.top / f'pack {odd}'
+        pack.mkdir()
+        door, quiet, broken = (pack / f'{name} {odd}.wav' for name in ('door', 'quiet', 'broken'))
+        wav.write(door, hit()[:, None], bits=16)
+        wav.write(quiet, np.zeros((4800, 1)), bits=16)
+        broken.write_bytes(b'RIFF and no more')
+        for code, *asked in ((1, 'fit', pack), (0, 'fit', f'door={door}'), (1, 'fit', f'both={door}+{quiet}'), (1, 'fit', f'gate={broken}'), (1, 'fit', f'gate={pack / "none"}'), (1, 'fit', f'gate={door},rate=2'),
+                             (1, 'fit', f'gate={pack}'), (0, 'fit', *(f'step{n}={door}' for n in range(quick.SHOWN + 1)), '--into', self.top / 'many'), (0, 'listen', pack, '--output', self.top / 'page.html')):
+            with self.subTest(' '.join(ascii(str(a))[-60:] for a in asked)):
+                text = self.run_it(*asked, *(('--into', self.sounds) if asked[0] == 'fit' and '--into' not in asked else ()), code=code)
+                self.assertIn('To do next', text)
+                self.assertEqual([line for line in text.splitlines() if line.startswith('To do next')], [], text)
+                self.assertNotRegex(text, '[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029]')
+        self.assertEqual(self.written(), ['door.wav'])                     # none of the folder's under a name like that
+
     def test_a_record_with_an_odd_thing_in_it_is_named_and_stops_nothing_by_itself(self):
         """Somebody edited it: a level of null ended every command in a traceback."""
         self.make('coin=retro.coin')

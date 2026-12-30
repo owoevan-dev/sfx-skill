@@ -84,7 +84,7 @@ def wrong_name(name):
     for part in parts:
         if part in ('.', '..') or part.startswith('.'):
             return 'a part of it starts with a dot'
-        bad = sorted(set(re.findall(r'[<>:"|?*\\\x00-\x1f]', part)))
+        bad = sorted(set(re.findall(r'[<>:"|?*\\\x00-\x1f\x7f-\x9f\u2028\u2029]', part)))
         if bad:
             return f"it holds {' '.join(repr(c) for c in bad)}"
         if part[-1] in '. ':

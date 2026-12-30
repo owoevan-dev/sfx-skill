@@ -340,8 +340,8 @@ def _put(args, here, files, notes):
 
 
 def _faults(faults):
-    for line in faults:
-        print(line)
+    for line in faults:                                  # with names of files in them, which are somebody else's words
+        print(licences.one_line(line))
     print(f"{len(faults)} fault{'s' if len(faults) != 1 else ''}. Nothing was written")
     return 1
 
@@ -753,7 +753,7 @@ def _clip(path, name, options, asked, library, of=None, lies=None):
     name, ending = _called(name or of) if name or of else (path.stem, None)
     if places.wrong_name(name):
         raise Fault(f"'{name}' cannot be a file's name here: {places.wrong_name(name)}. Give it another: NAME={path.name}")
-    return {**options, 'path': path, 'name': name, 'ending': ending, 'clip': path.name, 'asked': asked, 'credit': {}, 'owed': [], **_origin(path, library, options, lies)}
+    return {**options, 'path': path, 'name': name, 'ending': ending, 'clip': licences.one_line(path.name), 'asked': asked, 'credit': {}, 'owed': [], **_origin(path, library, options, lies)}
 
 
 def _origin(path, library, options, lies=None):
@@ -1119,5 +1119,5 @@ def cmd_listen(args):
     if sys.platform == 'linux' and not args.output:
         print('A browser installed as a snap, as Ubuntu has Firefox, cannot read files there: --output PAGE.html, in a folder of theirs, is for that')
     if left:
-        print(f"Left out, {len(left)}: " + '; '.join(f'{name}: {why}' for name, why in left))
+        print(licences.one_line(f"Left out, {len(left)}: " + '; '.join(f'{name}: {why}' for name, why in left)))
     return 0

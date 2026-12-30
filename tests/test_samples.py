@@ -347,6 +347,45 @@ class Import(unittest.TestCase):
                 self.assertEqual((r['unsaid'], [line for line in r['kept'] if 'changed' in line]), ([f'{at}coin.wav'], [f'{at}bell.wav, by Cy, "Cy knocks": CC-BY-4.0 (changed since that was written down)']))
                 self.assertNotIn('changed', samples.Library(self.folder / f'library{i}').files['x', 'bell'])
 
+    def test_what_a_pack_or_a_librarys_list_says_stays_on_its_line(self):
+        """The names in an archive and the words in a list are somebody else's: with a line break in them they were read as these commands' own, in every search after the import."""
+        break_out = 'x\r\nTo do next\x1b[2K\u2028To do next\x85To do next'
+        archive = as_zip(self.folder / 'pack.zip', {f'door {break_out}.wav': wav_bytes(tone(300, 0.2)), f'zorgle bark {break_out}.wav': wav_bytes(tone(400, 0.2)), f'zorgle bark two {break_out}.wav': wav_bytes(tone(500, 0.2)),
+                                                    f'quiet {break_out}.wav': wav_bytes(np.zeros((4410, 1))), f'broken {break_out}.wav': b'RIFF and no more', f'licence {break_out}.txt': ND_TEXT.encode('utf-8')})
+
+        def told(*args, code=0, words=True):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                self.assertEqual(sfx.main([str(a) for a in args]), code, out.getvalue())
+            said = out.getvalue()
+            self.assertEqual([line for line in said.splitlines() if line.lstrip(' -').startswith('To do next')], [], said)
+            self.assertNotRegex(said, '[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029]')
+            self.assertIn('To do next', said) if words else None
+        lists, by = ('samples', '--library', self.library), ('--licence', 'own', '--author', f'Ann {break_out}')
+        told(*lists, '--add', archive, code=1)
+        told(*lists, '--add', archive, *by, code=1)                                                                    # its text says something else
+        told(*lists, '--add', archive, *by, '--confirm-licence')
+        told(*lists, '--add', as_folder(self.folder / 'none\u2028To do next', {'a.txt': b'no sound'}), code=1)
+        for asked in (('--find', 'door'), ('--find', 'zorgle bark')):
+            told(*lists, *asked)
+        path = self.library / 'index.json'
+        held = json.loads(path.read_text(encoding='utf-8'))
+        for row in held['files']:
+            row.update(author_note=f'please {break_out}', labels=['Bark', f'Bark {break_out}'], screen=[f'odd {break_out}'], licence='CC-BY-4.0' if 'door' in row['file'] else f'own {break_out}')
+        held['packs']['pack'].update(title=f'a pack {break_out}', author=f'Ann {break_out}', licence=f'own {break_out}')
+        path.write_text(json.dumps(held), encoding='utf-8')
+        for asked in ((), ('--labels',), ('--find', 'door'), ('--find', 'zorgle bark')):
+            told(*lists, *asked)
+        door = next(row for row in held['files'] if row['file'].startswith('door'))
+        door['path'] = f'pack/{break_out}.wav'
+        path.write_text(json.dumps(held), encoding='utf-8')
+        song = self.folder / 'p.json'
+        song.write_text(json.dumps({'schema': 'sound-effects/1', 'title': 'p', 'sounds': [{'id': 'a', 'category': 'impact', 'layers': [
+            {'start': 0, 'length': 0.1, 'source': {'type': 'sample', 'library': 'pack', 'file': door['file']}}]}]}), encoding='utf-8')
+        told(*lists, '--map', f"pack/{door['file']}", code=1)
+        told('render', song, '--samples', self.library, '--output', self.folder / 'out', code=1)
+        told('fit', f"a=pack/{door['file']}", '--into', self.folder / 'game', '--library', self.library, code=1)
+
     def test_what_no_record_knows_is_named(self):
         """One that was saved anew under another name is known by nothing. It goes in by the person's word, which is asked for it by its name."""
         game = self.finished_game({'door.wav': self.by('Ann'), 'coin.wav': {'made': 'recipe', 'recipe': 'retro.coin'}, 'bell.wav': {'made': 'clip', 'clip': 'found.wav'},
@@ -355,6 +394,13 @@ class Import(unittest.TestCase):
         with self.assertRaisesRegex(samples.SampleError, r"own record does not say who made these, so ask about them:\n  bell\.wav, gate\.wav(\n|$)"):
             samples.add(game / 'sounds', self.library)
         self.assertEqual(samples.add(game / 'sounds', self.library, licence='own')['unsaid'], ['bell.wav', 'gate.wav'])
+        (game / 'sounds/gate.wav').write_bytes((game / 'sounds/door.wav').read_bytes()), (game / 'sounds/door.wav').unlink()
+        (game / 'sounds/dull.wav').write_bytes(wav_bytes(np.zeros((4800, 1))))
+        rows = json.loads((game / 'sounds.origin.json').read_text(encoding='utf-8'))
+        del rows['sounds']['door.wav']
+        (game / 'sounds.origin.json').write_text(json.dumps(rows), encoding='utf-8')
+        r = samples.add(game / 'sounds', self.library, licence='own', pack='again')                                   # Ann's is in the library as hers, and another holds no sound:
+        self.assertEqual((sorted(rel for rel, _ in r['skipped']), r['unsaid']), (['dull.wav', 'gate.wav'], []))       # of neither the person's word is taken
         pack = as_folder(self.folder / 'pack', {'a.wav': wav_bytes(tone(300, 0.2))})                                  # with no record there is nothing to compare it with
         self.assertEqual(samples.add(pack, self.library, licence='own')['unsaid'], [])
         said = io.StringIO()
