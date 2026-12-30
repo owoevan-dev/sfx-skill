@@ -3,7 +3,7 @@ readout."""
 import json
 from pathlib import Path
 
-from .. import (audition, check, dsp, export, fetch, ffmpeg, mpbridge, readout, recipes, record, render, rounds, samples, spectrogram,
+from .. import (audition, check, dsp, export, fetch, ffmpeg, licences, mpbridge, readout, recipes, record, render, rounds, samples, spectrogram,
                 surge, surgefx, variants, wav)
 from .common import _at_the_default, _configuration, _load_project, _only, _print_flags, _print_level, _ffmpeg, _print_traits
 
@@ -80,7 +80,7 @@ def cmd_validate(args):
         return 1
     files = sum(s['variants'] for s in proj['sounds'])
     n = len(proj['sounds'])
-    print(f"OK: {proj['title']}: {n} sound{'s' if n != 1 else ''}, {files} files to render "
+    print(f"OK: {licences.one_line(proj['title'])}: {n} sound{'s' if n != 1 else ''}, {files} files to render "
           f"(seed {proj['seed']}, level {proj['level']['mode']} under {proj['level']['ceiling_dbtp']} dBTP)")
     if unchecked:
         print(unchecked)
@@ -180,7 +180,7 @@ def cmd_render(args):
         else:
             print(f'render: {error}')
         return 1
-    print(f"{report['title']}: {report['files']} files in {args.output} ({report['seconds']} s)")
+    print(f"{licences.one_line(report['title'])}: {report['files']} files in {args.output} ({report['seconds']} s)")
     if 'surge_takes' in report:
         takes = report['surge_takes']
         print(f"Surge takes: {takes['recorded']} recorded, {takes['played'] - takes['recorded']} replayed; {surge.FOLDER} beside the project holds "
@@ -290,7 +290,7 @@ def cmd_export(args):
     except export.ExportError as error:
         print(f'export: {error}')
         return 1
-    print(f"{manifest['title']}: {manifest['files']} files for {manifest['target']} in {args.output} "
+    print(f"{licences.one_line(manifest['title'])}: {manifest['files']} files for {manifest['target']} in {args.output} "
           f"({', '.join(manifest['formats'])})")
     flags = manifest['flags']
     print(f'{len(flags)} flag(s)' + (':' if flags else ''))

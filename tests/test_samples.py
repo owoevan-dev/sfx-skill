@@ -271,6 +271,10 @@ class Import(unittest.TestCase):
         (game / 'sounds/a copy.wav').write_bytes((game / 'sounds/door.wav').read_bytes())
         r = samples.add(game / 'sounds', self.library, licence='own')
         self.assertEqual((r['added'], r['duplicates'], self.credits('sounds')), (1, 1, {'a_copy': ('CC-BY-4.0', 'Ann', 'Ann knocks')}))
+        for name in ('door', 'a copy'):                                                                       # both edited since: no record has the sum of either
+            (game / f'sounds/{name}.wav').write_bytes(wav_bytes(tone(500, 0.2)))
+        r = samples.add(game / 'sounds', self.library, licence='own', pack='edited')
+        self.assertEqual((r['unsaid'], self.credits('edited')), ([], {'a_copy': ('CC-BY-4.0', 'Ann', 'Ann knocks')}))
 
     def test_the_same_sound_on_other_terms_is_not_passed_over(self):
         """In the library as the person's own since it was put there without its record: that whoever recorded it is to be credited went unsaid."""

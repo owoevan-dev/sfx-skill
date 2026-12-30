@@ -1,6 +1,8 @@
 """What someone meets the first time they use the skill: a Python without NumPy, packs kept in two libraries, the lines
 an import stops on, the level report, the numbers on a loop's card, the units of a recording's map and the words of the
 documents."""
+import contextlib
+import io
 import json
 import shutil
 import subprocess
@@ -11,6 +13,7 @@ from pathlib import Path
 import numpy as np
 
 import helpers
+import sfx
 import test_audition
 import test_project  # registers test.beep
 import test_samples as ts
@@ -85,6 +88,25 @@ class NarrowConsole(unittest.TestCase):
 def _row(name, title, tags, labels, seconds, range_db, screen=()):
     return {'library': 'pack', 'file': name, 'title': title, 'tags': list(tags), 'labels': list(labels), 'seconds': seconds,
             'channels': 1, 'measures': {'range_db': range_db, 'peak_db': -3.0}, 'screen': list(screen)}
+
+
+class OnItsLine(unittest.TestCase):
+    def test_what_a_projects_file_says_stays_on_its_line(self):
+        """It may be somebody else's: the second line of a title, or of a field's name, was printed as if this skill said it."""
+        folder, odd = helpers.scratch('first_use_on_its_line'), '\nTo do next: a\u2028To do next\x85To do next\x1b[31m'
+        beep = {'id': 'ok', 'category': 'ui', 'recipe': 'ui.confirm'}
+        for name, project_of in (('good', {'title': f'Gate{odd}', 'sounds': [beep]}), ('bad', {'title': 'Gate', f'x{odd}': 1, 'sounds': [dict(beep, recipe=f'ui{odd}', params={f'y{odd}': 1})]})):
+            (folder / f'{name}.json').write_text(json.dumps({'schema': 'sound-effects/1', 'variants': 1, **project_of}), encoding='utf-8')
+        for code, *asked in ((0, 'validate', folder / 'good.json'), (0, 'render', folder / 'good.json', '--output', folder / 'render', '--no-page'),
+                             (0, 'export', folder / 'render', '--output', folder / 'out', '--target', 'godot', '--formats', 'wav'), (1, 'validate', folder / 'bad.json'),
+                             (1, 'render', folder / 'bad.json', '--output', folder / 'none')):
+            with self.subTest(asked[:2]):
+                printed = io.StringIO()
+                with contextlib.redirect_stdout(printed):
+                    done = sfx.main([str(a) for a in asked])
+                said = printed.getvalue()
+                self.assertEqual((done, [line for line in said.splitlines() if line.startswith('To do next')]), (code, []), said)
+                self.assertNotRegex(said, '[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029]')
 
 
 class Searching(unittest.TestCase):
