@@ -332,7 +332,8 @@ def _put(args, here, files, notes):
             print(line)
         if len(lines) > SHOWN:
             print(f'... and {len(lines) - SHOWN} more')
-        print('Nothing was written')
+        if not isinstance(error, places.Left):
+            print('Nothing was written')
         return False
     _told(args, here, files, done, notes)
     return True

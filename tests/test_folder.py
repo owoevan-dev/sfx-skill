@@ -3,6 +3,8 @@ import contextlib
 import hashlib
 import json
 import os
+import re
+import shutil
 import stat
 import tempfile
 import unicodedata
@@ -539,6 +541,43 @@ class Writing(InAFolder):
         self.assertEqual(len(wav.read(here)[0]), len(theirs))
         self.assertEqual(self.files(), ['game/sounds/new.wav'])
 
+    def test_a_new_sound_that_is_held_for_a_moment_is_waited_for_when_it_goes_away_again(self):
+        """A virus scanner looks into every new file: what it had open just then was to be left there."""
+        folder.Folder(self.sounds).put([self.new('coin')])
+        before, read, held = {f: digest(self.top / f) for f in self.files()}, Path.read_bytes, {}
+
+        def scanned(path):                                 # twice at its place, and twice by the name it goes away by
+            if held.get(path.suffix) and path.parent == self.sounds:
+                held[path.suffix] -= 1
+                raise PermissionError(13, 'The process cannot access the file')
+            return read(path)
+
+        def no_record(*_):
+            held.update({'.wav': 2, '.tmp': 2})
+            raise OSError(28, 'No space left on device')
+        with (mock.patch.object(Path, 'read_bytes', scanned), mock.patch.object(os, 'replace', no_record), mock.patch.object(folder, 'TRIES', 3), mock.patch.object(folder, 'WAIT_S', 0),
+              self.assertRaisesRegex(OSError, 'No space left')):
+            folder.Folder(self.sounds).put([self.new('coin', tone(hz=900))], replace=True)
+        self.assertEqual(held, {'.wav': 0, '.tmp': 0})
+        self.assertEqual({f: digest(self.top / f) for f in self.files()}, before)
+
+    def test_what_somebody_saves_between_two_looks_at_it_goes_back(self):
+        folder.Folder(self.sounds).put([self.new('coin')])
+        theirs, rename, stopped = tone(0.5, hz=700), os.rename, []
+
+        def no_record(*_):
+            stopped.append(1)
+            raise PermissionError(13, 'The process cannot access the file')
+
+        def meanwhile(old, new):
+            if stopped and Path(old).name == 'coin.wav':   # it was ours when it was looked at
+                wav.write(self.sounds / 'coin.wav', theirs, bits=16)
+            return rename(old, new)
+        with mock.patch.object(os, 'replace', no_record), mock.patch.object(os, 'rename', meanwhile), mock.patch.object(folder, 'TRIES', 1), self.assertRaises(PermissionError):
+            folder.Folder(self.sounds).put([self.new('coin', tone(hz=900))], replace=True)
+        self.assertEqual(len(wav.read(self.sounds / 'coin.wav')[0]), len(theirs))
+        self.assertEqual(self.files(), ['game/sounds.origin.json', 'game/sounds/coin.wav'])
+
     def test_a_disk_that_fills_up_while_a_file_is_copied_to_its_place_loses_nothing(self):
         """Where a file system has no hard links: half the new sound stood there, was taken for one that somebody had saved, and the old one was gone."""
         folder.Folder(self.sounds).put([self.new('coin')])
@@ -602,10 +641,78 @@ class Writing(InAFolder):
             if len(calls) == 4 and Path(new).name == 'b.wav':                                    # ... under whatever name it stands
                 raise PermissionError(13, 'The process cannot access the file')
             return rename(old, new)
-        with mock.patch.object(folder, '_settle', held), mock.patch.object(os, 'rename', by_name), self.assertRaises(OSError):
+        with mock.patch.object(folder, '_settle', held), mock.patch.object(os, 'rename', by_name), self.assertRaises(folder.Left) as left:
             folder.Folder(self.sounds).put([self.new('a', tone(hz=900)), self.new('b', tone(hz=900)), self.new('c')], replace=True)
         self.assertEqual(calls, ['a.wav', 'b.wav', 'c.wav', 'b.wav', 'a.wav'])
         self.assertEqual(digest(self.sounds / 'a.wav'), first['a.wav'])
+        self.assertRegex(str(left.exception), r'No space left on device; b\.wav could not be put back: \.\w+\.tmp beside it is how it was, so put that in its place$')
+        self.assertEqual(digest(self.sounds / re.search(r'\.\w+\.tmp', str(left.exception))[0]), first['b.wav'])
+
+    def test_a_new_sound_that_cannot_be_taken_back_is_named(self):
+        """The game's engine was reading in the new sound and held it: it stayed, the one it had replaced was gone, and the record told of that one without a word."""
+        folder.Folder(self.sounds).put([self.new('coin'), self.new('zap')])
+        before, rename, stopped = {f: digest(self.top / f) for f in self.files()}, os.rename, []
+
+        def no_record(*_):
+            stopped.append(1)
+            raise PermissionError(13, 'The process cannot access the file')
+
+        def held(old, new):
+            if stopped and Path(old).name in ('coin.wav', 'new.wav'):
+                raise PermissionError(13, 'The process cannot access the file')
+            return rename(old, new)
+        with mock.patch.object(os, 'replace', no_record), mock.patch.object(os, 'rename', held), mock.patch.object(folder, 'TRIES', 1), self.assertRaises(folder.Left) as left:
+            folder.Folder(self.sounds).put([self.new('coin', tone(hz=900)), self.new('zap', tone(hz=900)), self.new('new')], replace=True)
+        said, kept = str(left.exception), 'game/sounds/' + re.search(r'\.\w+\.tmp', str(left.exception))[0]
+        self.assertRegex(said, r'; new\.wav is there already and could not be taken away again; coin\.wav is the new one already and could not be taken back: \.\w+\.tmp beside it is how it '
+                               r'was, so put that in its place$')
+        now = {f: digest(self.top / f) for f in self.files()}
+        self.assertEqual(now.pop(kept), before['game/sounds/coin.wav'])
+        self.assertEqual((now.pop('game/sounds/new.wav'), now.pop('game/sounds/coin.wav')), (hashlib.sha256(self.new('new')['data']).hexdigest(), hashlib.sha256(self.new('coin', tone(hz=900))['data']).hexdigest()))
+        self.assertEqual(now, {f: v for f, v in before.items() if not f.endswith('coin.wav')})
+
+    def test_a_command_stopped_or_refused_at_any_step_has_done_it_all_or_nothing(self):
+        """Stopped just after a sound had come to its place, and before that was noted down: it stayed, and the one before it was taken for somebody's later one and thrown away."""
+        steps = ('rename', 'replace', 'link', 'unlink')
+
+        class System:
+            """The os module, where the n-th step on the disk is refused, or the command is stopped as soon as it is done."""
+            def __init__(self, name, n, error):
+                self.name, self.left, self.error = name, n, error
+
+            def __getattr__(self, what):
+                real = getattr(os, what)
+
+                def step(*given):
+                    self.left -= 1
+                    if not self.left and self.error is not KeyboardInterrupt:
+                        raise self.error(28, 'No space left on device')
+                    out = real(*given)
+                    if not self.left:
+                        raise KeyboardInterrupt
+                    return out
+                return step if what in steps else real
+
+        def files(game):
+            return {p.relative_to(game).as_posix(): digest(p) for p in game.rglob('*') if p.is_file() and p.suffix != '.tmp'}
+        folder.Folder(self.sounds / 'ui').put([self.new('a')])
+        folder.Folder(self.sounds).put([self.new('coin')])
+        before, new, seen = files(self.sounds.parent), [self.new(at, tone(hz=900)) for at in ('coin', 'ui/a', 'z')], set()
+        for name, error in ((name, error) for name in sorted({os.name, 'posix'}) for error in (KeyboardInterrupt, OSError)):
+            for n in range(1, 40):
+                game, system = self.top / f'{name}{n}{error.__name__}', System(name, n, error)
+                shutil.copytree(self.sounds.parent, game)
+                with mock.patch.object(folder, 'os', system), contextlib.suppress(KeyboardInterrupt, OSError):
+                    folder.Folder(game / 'sounds').put(new, replace=True)
+                after, rows = files(game), {f'{inside}/{at}': row['sha256'] for inside in ('sounds', 'sounds/ui')
+                                            for at, row in json.loads((game / f'{inside}.origin.json').read_text(encoding='utf-8'))['sounds'].items()}
+                with self.subTest(f'{name}, step {n}, {error.__name__}'):
+                    self.assertEqual({k: v for k, v in after.items() if k.endswith('.wav')}, rows)
+                    self.assertTrue(after == before or len(rows) == 3, sorted(after))
+                seen.add(after == before)
+                if system.left > 0:                        # it was through before it could be stopped
+                    break
+        self.assertEqual(seen, {True, False})
 
     def test_whoever_was_ever_credited_for_a_file_stays_credited(self):
         def by(who):

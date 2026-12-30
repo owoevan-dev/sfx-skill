@@ -68,6 +68,13 @@ class InAGame(unittest.TestCase):
 
 
 class Make(InAGame):
+    def test_what_could_not_be_taken_back_is_said_and_not_that_nothing_was_written(self):
+        self.make('coin=retro.coin')
+        with mock.patch.object(folder.Folder, 'put', side_effect=folder.Left('held; coin.wav could not be put back: .0a.tmp beside it is how it was, so put that in its place')):
+            said = self.make('coin=retro.coin,base_hz=700', '--replace', code=1)
+        self.assertIn('coin.wav could not be put back: .0a.tmp beside it is how it was, so put that in its place', said)
+        self.assertNotIn('Nothing was written', said)
+
     def test_what_would_lose_a_note_is_not_made(self):
         self.make('alert=scifi.console_beep,beeps=6,seconds=0.2')
         before = digest(self.sounds / 'alert.wav')

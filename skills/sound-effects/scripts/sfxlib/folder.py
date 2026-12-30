@@ -66,6 +66,10 @@ class Taken(FolderError):
     """Names that are in use: nothing was written."""
 
 
+class Left(FolderError):
+    """Something failed, and not all of what was done till then could be taken back: the text names what is not as it was, and where that lies."""
+
+
 def _same(name):
     """A name as the most forgiving file system reads it."""
     return unicodedata.normalize('NFC', name).casefold()
@@ -476,6 +480,29 @@ def _settle(tmp, target):
     _own_away(tmp)
 
 
+def _taken_back(target, aside, data):
+    """A new sound goes away again, and the one it replaced, which lies `aside`, back to its place. It goes by what lies there and not by what was done last, for a command may be
+    stopped between any two steps. What somebody has saved there since is the one that counts."""
+    if aside and not aside.exists():                       # it never left its place
+        return
+    if target.exists() and _once_free(target.read_bytes) == data:
+        away = target.parent / f'.{secrets.token_hex(6)}.tmp'
+        _once_free(os.rename, target, away)                # out of the way before it is looked at again: what somebody saves there now is theirs
+        if _once_free(away.read_bytes) == data:
+            _own_away(away)
+        else:
+            _settle(away, target)
+    if aside:
+        try:
+            _settle(aside, target)
+        except FileExistsError:                            # theirs
+            _own_away(aside)
+        except OSError:                                    # a copy needs room on the disk, where a new name does not
+            if target.exists():
+                raise
+            os.rename(aside, target)
+
+
 def own_folder():
     """A folder of this user's for what is to lie in no game: the lock that `put` holds, a page to hear sounds on. Where the temporary folder is everybody's, one
     there that is a link or another user's is not used."""
@@ -668,7 +695,7 @@ class Folder:
             work.append((target, f['data'], found if there else None))
         if taken:
             raise Taken('; '.join(taken))
-        made, staged, drafts, moved, written, stuck = [], [], [], [], [], []
+        made, staged, drafts, moved, written, left = [], [], [], [], [], {}
         try:
             for target, data, _ in work:
                 made += self._made(target.parent)
@@ -684,51 +711,38 @@ class Folder:
                 if record.exists():                        # as it is now, to go back where another of them cannot be written
                     old.write_bytes(_once_free(record.read_bytes))
             for tmp, (target, data, over) in zip(list(staged), work):
-                aside = None
+                aside = target.parent / f'.{secrets.token_hex(6)}.tmp' if over else None
+                moved.append((target, aside, data))        # noted down before it is done
                 if over:                                   # out of the way first: it can be put back
-                    aside = target.parent / f'.{secrets.token_hex(6)}.tmp'
                     _once_free(os.rename, target, aside)
-                    moved.append((target, aside, None))
                     if hashlib.sha256(aside.read_bytes()).hexdigest() != over:
                         raise Taken(f'{target.relative_to(self.path).as_posix()} was changed while this was written: it is left as it is')
                 _settle(tmp, target)
-                moved.append((target, aside, data))
-            for new, old, record, data in drafts:
-                _once_free(os.replace, new, record)
-                written.append((old, record, data))
+            for draft in drafts:
+                written.append(draft)
+                _once_free(os.replace, draft[0], draft[2])
         except BaseException as error:
-            for old, record, data in reversed(written):    # each tells of the sounds that are taken back
+            for new, old, record, data in reversed(written):                             # each tells of the sounds that are taken back
                 try:
-                    if _once_free(record.read_bytes) == data:
+                    if not new.exists() and _once_free(record.read_bytes) == data:
                         _once_free(os.replace, old, record) if old.exists() else _once_free(_own_away, record)
                 except OSError:
-                    stuck.append((old, record))
+                    left[old] = f'{record} tells of sounds that were taken back, and another program holds it: {old.name} beside it is how it was, so put that in its place'
             for target, aside, data in reversed(moved):
-                with contextlib.suppress(OSError):         # one that cannot be put back keeps no other from it
-                    if data is None:
-                        try:
-                            _settle(aside, target)
-                        except FileExistsError:            # somebody has saved one there since: that is the one that counts
-                            _own_away(aside)
-                        except OSError:                    # a copy needs room on the disk, where a new name does not
-                            if not target.exists():
-                                os.rename(aside, target)
-                    else:                                  # out of the way before it is looked at: what somebody saves there now is theirs
-                        away = target.parent / f'.{secrets.token_hex(6)}.tmp'
-                        _once_free(os.rename, target, away)
-                        if away.read_bytes() == data:
-                            _own_away(away)
-                        else:
-                            _settle(away, target)
-            if stuck:
-                raise FolderError('; '.join([str(error) or type(error).__name__, *(f'{record} tells of sounds that were taken back, and another program holds it: '
-                                                                                   f'{old.name} beside it is how it was, so put that in its place' for old, record in stuck)])) from error
+                try:
+                    _taken_back(target, aside, data)
+                except OSError:                            # one that cannot be put back keeps no other from it
+                    name = target.relative_to(self.path).as_posix()
+                    left[aside or target] = (f'{name} could not be put back' if not target.exists() else f'{name} is the new one already and could not be taken back' if aside else
+                                             f'{name} is there already and could not be taken away again') + (f': {aside.name} beside it is how it was, so put that in its place' if aside else '')
+            if left:
+                raise Left('; '.join([str(error) or type(error).__name__, *left.values()])) from error
             raise
         else:
-            staged += [aside for _, aside, data in moved if aside and data is not None]
+            staged += [aside for _, aside, _ in moved if aside]
             made = []
         finally:
-            for own in [*staged, *(tmp for new, old, record, _ in drafts for tmp in (new, old) if (tmp, record) not in stuck), *reversed(made)]:
+            for own in [*staged, *(tmp for draft in drafts for tmp in draft[:2] if tmp not in left), *reversed(made)]:
                 _own_away(own)
         return done
 
