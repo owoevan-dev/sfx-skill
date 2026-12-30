@@ -164,8 +164,10 @@ def load_index(library):
     if not isinstance(data, dict) or data.get('schema') != SCHEMA:
         raise SampleError(f'{path} is not a sample library index ({SCHEMA})')
     packs, files = data.get('packs'), data.get('files')
-    if not isinstance(packs, dict) or not isinstance(files, list) or not all(map(_worded, packs.values())) or not all(_worded(f, ('library', 'file', 'path', 'sha256')) for f in files):
+    if not isinstance(packs, dict) or not isinstance(files, list):
         raise damaged('it holds no list of packs and recordings')
+    if not all(map(_worded, packs.values())) or not all(_worded(f, ('library', 'file', 'path', 'sha256')) for f in files):
+        raise damaged('a pack or a recording in it is not as this skill writes it')
     lost = {f['library'] for f in files} - packs.keys()
     if lost:
         raise damaged(f'it names recordings of {licences.one_line(min(lost))} and no such pack')
