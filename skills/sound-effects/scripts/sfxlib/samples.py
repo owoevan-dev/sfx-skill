@@ -571,7 +571,7 @@ def _listed(words):
 
 def _terms(said, name):
     """{'licence', 'author', 'page', 'title'}: what a sound called `name` goes into the library with where this skill's own record says whose it is (`said`: folder.terms), {} where
-    the person's word holds. A row of the library has one of each: of recordings joined under several licences the names say which is whose."""
+    the person's word holds. A row of the library has one of each, and by its licence it is told what clashes: one joined of recordings under several stays out ('out': why)."""
     if not said['owed'] and not said['free']:
         return {}
     recs = [{k: licences.one_line(rec.get(k) or '').strip() for k in ('licence', 'author', 'page', 'recording', 'file')} for rec in said['owed'] or [said['free']]]
@@ -581,9 +581,10 @@ def _terms(said, name):
     if len(recs) > 1 or said['unsaid']:                  # each with the page and, where they differ, the licence of their own
         for rec in recs:
             by.setdefault(rec['author'] or 'somebody it does not name', {}).update(dict.fromkeys(filter(None, [rec['page'], rec['licence'] if len(under) > 1 else ''])))
-        nobodys = [f"whoever made {_listed(said['unsaid'])}, which nobody has said"] * bool(said['unsaid'])
+        nobodys = [f"whoever made {_listed(list(dict.fromkeys(said['unsaid'])))}, which nobody has said"] * bool(said['unsaid'])
         who, page = _listed([name + (f" ({', '.join(more)})" if more else '') for name, more in by.items()] + nobodys), ''
-    return {'licence': under[0] if len(under) == 1 else 'other', 'author': who, 'page': page, 'title': ' + '.join(dict.fromkeys(rec['recording'] or rec['file'] or name for rec in recs))}
+    out = {'out': 'it is of recordings under each of them, and what lies in the library has a single licence. fit takes it from the folder it lies in, with all of them on record'}
+    return {'licence': _listed(under), 'author': who, 'page': page, 'title': ' + '.join(dict.fromkeys(rec['recording'] or rec['file'] or name for rec in recs)), **(out if len(under) > 1 else {})}
 
 
 def _said_of(rel, terms):
@@ -763,7 +764,7 @@ def _add_locked(source, library, members, audio, licence, status, pack, title, a
         by_record, asks = 'licence' in own.get(rel, {}), licences.conditions(terms['licence'])
         ok, why = licences.usable(terms['licence'])
         if not ok:                                       # the person's was looked at before
-            why = why if terms['licence'] in licences.CONDITIONS else 'it is none this skill knows'
+            why = terms.get('out') or (why if terms['licence'] in licences.CONDITIONS else 'it is none this skill knows')
             skipped.append((rel, f"{OWN_RECORD} gives '{_plain(terms['licence'])}' as its licence: {why}"))
             continue
         blob = read()

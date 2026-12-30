@@ -233,13 +233,33 @@ class Import(unittest.TestCase):
         ann, ben = self.by('Ann', page='https://example.invalid/a'), self.by('Ben', page='https://example.invalid/b')
         game = self.finished_game({'both.wav': {'made': 'clip', 'clip': 'a + b', 'parts': [ann, ben, {'clip': 'coin.wav', 'origin': {'made': 'recipe', 'by': 'synthesized by sound-effects 0.6.0'}}]}, 'one.wav': {'made': 'clip', 'clip': 'a + a', 'parts': [ann, ann]},
                                    'terms.wav': {'made': 'clip', 'clip': 'a + b + c', 'parts': [ann, dict(ben, licence='CC-BY-NC-4.0'), {'clip': 'found.wav'}]},
-                                   'half.wav': {'made': 'clip', 'clip': 'a + c', 'parts': [ann, {'clip': 'found.wav'}, {'clip': 'given.wav'}]}})
-        samples.add(game / 'sounds', self.library, licence='own')
+                                   'half.wav': {'made': 'clip', 'clip': 'a + c', 'parts': [ann, {'clip': 'found.wav'}, {'clip': 'given.wav'}, {'clip': 'found.wav'}]}})
+        r = samples.add(game / 'sounds', self.library, licence='own')
         self.assertEqual(self.credits('sounds'), {
             'both': ('CC-BY-4.0', 'Ann (https://example.invalid/a) and Ben (https://example.invalid/b)', 'Ann knocks + Ben knocks'), 'one': ('CC-BY-4.0', 'Ann', 'Ann knocks'),
-            'half': ('CC-BY-4.0', 'Ann (https://example.invalid/a) and whoever made found.wav and given.wav, which nobody has said', 'Ann knocks'),
-            'terms': ('other', 'Ann (https://example.invalid/a, CC-BY-4.0), Ben (https://example.invalid/b, CC-BY-NC-4.0) and whoever made found.wav, which nobody has said', 'Ann knocks + Ben knocks')})
+            'half': ('CC-BY-4.0', 'Ann (https://example.invalid/a) and whoever made found.wav and given.wav, which nobody has said', 'Ann knocks')})
+        self.assertEqual([rel for rel, _ in r['skipped']], ['terms.wav'])
+        with self.assertRaisesRegex(samples.SampleError, r'terms\.wav, by Ann \(https://example\.invalid/a, CC-BY-4\.0\), Ben \(https://example\.invalid/b, CC-BY-NC-4\.0\) and whoever made found\.wav, which '
+                                                         r'nobody has said, "Ann knocks \+ Ben knocks": CC-BY-4\.0 and CC-BY-NC-4\.0(\n|$)'):
+            samples.add(game / 'sounds', self.library)
         self.assertEqual(samples.Library(self.library).provenance('sounds', 'one')['page'], 'https://example.invalid/a')
+
+    def test_one_joined_under_two_licences_stays_out(self):
+        """It went in as `other`. What clashes is told by a recording's licence, so it was then joined with one for no commercial use, which its share-alike does not allow."""
+        game = self.finished_game({'both.wav': {'made': 'clip', 'clip': 'a + b', 'parts': [self.by('Ann'), self.by('Ben', licence='CC-BY-SA-4.0')]}, 'door.wav': self.by('Ann')})
+        (game / 'sounds/a copy.wav').write_bytes((game / 'sounds/both.wav').read_bytes())
+        out = as_folder(self.folder / 'export', {'sfx/both_01.wav': wav_bytes(tone(240, 0.3)), 'sfx/door_01.wav': wav_bytes(tone(900, 0.2))})
+        (out / 'manifest.json').write_text(json.dumps({'made_by': 'sound-effects 0.6.0', 'recordings': [{'library': 'oak', 'file': who, 'licence': licence, 'author': who, 'recording': f'{who} knocks'} for who, licence
+                                                                                                        in (('Ann', 'CC-BY-4.0'), ('Ben', 'CC-BY-SA-4.0'))],
+                                                       'sounds': [{'id': 'both', 'files': [{'path': 'sfx/both_01.wav', 'recordings': ['oak/Ann', 'oak/Ben']}]},
+                                                                  {'id': 'door', 'files': [{'path': 'sfx/door_01.wav', 'recordings': ['oak/Ann']}]}]}), encoding='utf-8')
+        for source, left, door in ((game / 'sounds', ['a copy.wav', 'both.wav'], 'door'), (out, ['sfx/both_01.wav'], 'door_01')):
+            with self.subTest(source.name):
+                r = samples.add(source, self.library, licence='own', pack='p')
+                self.assertEqual((r['added'], [rel for rel, _ in r['skipped']]), (1, left))
+                self.assertEqual(self.credits('p')[door], ('CC-BY-4.0', 'Ann', 'Ann knocks'))
+                for _, why in r['skipped']:
+                    self.assertRegex(why, r"own record gives 'CC-BY-4\.0 and CC-BY-SA-4\.0' as its licence: it is of recordings under each of them, .*\. fit takes it from the folder it lies in")
 
     def test_a_copy_that_no_record_has_is_the_same_persons(self):
         """The copy came first by its name, went in as the person's own, and the one on record was a duplicate of it."""
