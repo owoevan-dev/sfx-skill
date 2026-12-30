@@ -63,6 +63,12 @@ class InAGame(unittest.TestCase):
     def row(self, name):
         return json.loads((self.top / 'game/sounds.origin.json').read_text(encoding='utf-8'))['sounds'][name]
 
+    def help_of(self, command):
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said), self.assertRaises(SystemExit):
+            sfx.main([command, '--help'])
+        return said.getvalue()
+
     def written(self):
         return sorted(p.relative_to(self.sounds).as_posix() for p in self.sounds.rglob('*') if p.is_file()) if self.sounds.is_dir() else []
 
@@ -636,9 +642,12 @@ class Fit(InAGame):
             self.clip(f'bundle/Effects/Door/{n}/strike.wav' if n == 1 else f'bundle/Effects/Door/{n}/strike_{n}.wav', hit(hz=300 + 20 * n)[:, None])
             (self.clips / f'bundle/Effects/Door/{n}/README.md').write_text('nine doors', encoding='utf-8')
         (self.clips / 'bundle/LICENSE.txt').write_text('by A. Recordist, CC BY 4.0', encoding='utf-8')
-        only = self.clip('one/Effects/Door/Metal/knock.wav', hit(hz=700)[:, None])
-        (self.clips / 'one/LICENSE.txt').write_text('by A. Recordist, CC BY 4.0', encoding='utf-8')
+        only, tap = self.clip('one/Effects/Door/Metal/Old/Worn/knock.wav', hit(hz=700)[:, None]), self.clip('one/.more/tap.wav', hit(hz=720)[:, None])
+        for name in ('one/LICENSE.txt', 'one/.more/LICENSE.txt'):
+            (self.clips / name).write_text('by A. Recordist, CC BY 4.0', encoding='utf-8')
         self.assertRegex(self.fit(self.clips / 'one', f'ping={only}', into=self.top / 'c'), r'Came with them: \S*one/LICENSE\.txt\.')
+        for into in (self.top / 'd', self.clips / 'one/.more/fitted'):                                                  # what starts with a dot is no part of the folder, but one of its clips was named
+            self.assertRegex(self.fit(self.clips / 'one', f'tap={tap}', into=into), r'Came with them: \S*one/\.more/LICENSE\.txt, \S*one/LICENSE\.txt\.')
         for asked, into in (((self.clips / 'bundle',), self.top / 'a'), ((self.clips / 'bundle', f'ping={self.clips / "bundle/Effects/Door/1/strike.wav"}'), self.top / 'b'),
                             ((self.clips / 'bundle',), self.clips / 'bundle/fitted')):
             said = self.fit(*asked, into=into)
@@ -776,6 +785,23 @@ class Fit(InAGame):
         self.assertNotIn('its beat', self.fit(f'steady={self.clip("steady.wav", x)},loop'))
         self.fit(f'again={self.sounds / "as_it_was.wav"}')                        # nor is it put into step when it goes on from here
         self.assertEqual(wav.info(self.sounds / 'again.wav')['frames'], len(short))
+
+    def test_a_clock_that_ends_half_a_beat_earlier_goes_round_with_a_beat_less(self):
+        """A tick is not its tock: of an odd number of them two of a kind meet where it goes round. The help says how to leave one out."""
+        self.assertIn('to= half a beat before the end that the line names leaves one out', ' '.join(self.help_of('fit').split()))
+        for many, first in ((6, 0.2), (8, 0.25), (11, 0.45)):
+            x = silence(many * 0.6 - 0.25) + hiss(many * 0.6 - 0.25, -72)
+            for k in range(many):
+                part = x[int((first + 0.6 * k) * RATE):][:5760]
+                part += hit(0.12, (1600, 1100)[k % 2], 0.02)[:len(part)]
+            clock, found = self.clip(f'clock{many}.wav', x[:, None]), []
+            for name in ('whole', 'less'):
+                to = f',to={found[0][0] - found[0][2] / 2:.2f}' if found else ''
+                said = self.fit(f'{name}{many}={clock},loop{to}')
+                line = re.search(r', [\d.]+-([\d.]+) s; goes round from strike to strike, (\d+) beats of ([\d.]+) s', said)
+                self.assertTrue(line, said)
+                found.append((float(line[1]), int(line[2]), float(line[3])))
+            self.assertEqual(found[1][1], found[0][1] - 1, found)
 
     def test_a_loop_that_was_made_here_is_not_closed_again(self):
         """A fan of a third of a second, picked out of several: it was closed once more, to a fifth of one, and one a little shorter was refused."""

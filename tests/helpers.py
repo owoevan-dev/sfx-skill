@@ -6,6 +6,7 @@ this computer: what one asks for elsewhere, by its own mistake or the program's,
 what the sample library of this computer holds change what they find."""
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -82,18 +83,28 @@ def godot_or_none():
     return found[-1] if found else None
 
 
+def not_imported(folder):
+    """The sounds of a Godot project that Godot has not taken in: beside each that it has lies a file that names what was made of it."""
+    left = []
+    for p in sorted(p for p in Path(folder).rglob('*') if p.suffix in ('.wav', '.ogg', '.mp3')):
+        beside = p.with_name(f'{p.name}.import')
+        made = re.search(r'^path="res://(.+)"', beside.read_text(encoding='utf-8'), re.M) if beside.is_file() else None
+        if not made or not Path(folder, made[1]).is_file():
+            left.append(p.name)
+    return left
+
+
 def godot_import(godot, folder):
     """Imports a Godot project's files before a script runs in it: `--import` where the Godot's help lists it, else (an older Godot, such as
-    4.0, has none, and given it runs the project) the editor's first scan, run until the imported files are there."""
-    folder = Path(folder)
+    4.0, has none, and given it runs the project) the editor's first scan. A busy machine's Godot may quit with a sound left out: it is run
+    until every one is in."""
     shown = subprocess.run([str(godot), '--help'], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60, env=child_env())
-    if '--import' in shown.stdout + shown.stderr:
-        subprocess.run([str(godot), '--headless', '--path', str(folder), '--import'], capture_output=True, timeout=300, env=child_env())
-    imported = folder / '.godot' / 'imported'
-    for _ in range(2):
-        if imported.is_dir() and any(imported.iterdir()):
+    way = ['--import'] if '--import' in shown.stdout + shown.stderr else ['--editor', '--quit']
+    for _ in range(4):
+        subprocess.run([str(godot), '--headless', '--path', str(folder), *way], capture_output=True, timeout=300, env=child_env())
+        if not not_imported(folder):
             return
-        subprocess.run([str(godot), '--headless', '--editor', '--quit', '--path', str(folder)], capture_output=True, timeout=300, env=child_env())
+    raise AssertionError(f'Godot was run four times and has not imported {", ".join(not_imported(folder))}')
 
 
 def scratch(name):

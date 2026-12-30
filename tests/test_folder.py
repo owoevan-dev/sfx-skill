@@ -811,8 +811,8 @@ class Writing(InAFolder):
 
             def held(do):
                 def tried(*given, **named):
-                    refused[do] = refused.get(do, 0) + 1
-                    if refused[do] <= times:
+                    refused[do] = refused.get(do, 0) + os.path.lexists(given[0])            # nobody holds what is not there
+                    if os.path.lexists(given[0]) and refused[do] <= times:
                         raise PermissionError(13, 'used by another program')
                     return do(*given, **named)
                 return tried

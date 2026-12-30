@@ -107,7 +107,8 @@ def build_parser():
                         'sample library) into a folder: their silence cut off, at the level and in the form of the sounds that are there, measured as written. The clips are only '
                         'read. One that cannot be read is left out and named; a name that is taken stops all.')
     ft.add_argument('clips', nargs='*', metavar='[NAME=]CLIP[,OPTION]', help='a file, a folder of them, or PACK/FILE of the library, and the name wanted; after it loop (its end is '
-                    'faded into its start), takes or takes=N (a file for each sound in it), strikes=N (N single strikes out of runs of them, as steps are), take=N (alone the Nth of those that samples --find lists), from= and to= (seconds, the stretch to look in; cut '
+                    'faded into its start; what ticks goes round by whole beats, and its line says how many: a clock whose tick is not its tock needs an even number, and to= half a beat '
+                    'before the end that the line names leaves one out), takes or takes=N (a file for each sound in it), strikes=N (N single strikes out of runs of them, as steps are), take=N (alone the Nth of those that samples --find lists), from= and to= (seconds, the stretch to look in; cut '
                     'while it sounds, its end fades), keep (nothing is cut or faded), semitones= (played slower and so lower, or faster and higher), seconds= (made that long at its '
                     'pitch; x0.5 is half as long), gain_db= (louder or softer than the rest), channels=. NAME=CLIP[,OPTION]+CLIP[,OPTION] is one sound of several clips, each as loud: one '
                     'after the other, or from at= on (seconds after its start). The name of a sound that these commands put there, with options, changes that sound')
