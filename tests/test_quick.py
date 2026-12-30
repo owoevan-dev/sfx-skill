@@ -85,6 +85,19 @@ class Make(InAGame):
         self.assertEqual(digest(self.sounds / 'beep_1.wav'), before)
         self.assertNotIn('as long as', self.make('blip=retro.blip,seconds=0.1'))
 
+    def test_each_of_several_short_ones_keeps_its_last_note(self):
+        """Played as the first is, the last note of others would have begun where the file fades: they have times of their own."""
+        self.make('up=retro.powerup,base_hz=293.66,rise=12,seconds=0.48,variants=5')
+        names = [f'up_{n}.wav' for n in range(1, 6)]
+        paces = [self.row(name).get('slower', 1.0) for name in names]
+        self.assertGreater(len(set(paces)), 1)
+        quick = names[paces.index(min(paces))]
+        before = wav.read(self.sounds / quick)[0]
+        self.make(f'{quick[:-4]},gain_db=-3')                                                                  # which keeps the pace it has
+        after = wav.read(self.sounds / quick)[0]
+        self.assertEqual((self.row(quick).get('slower', 1.0), len(after)), (min(paces), len(before)))
+        self.assertRegex(self.make('far=scifi.console_beep,beeps=5,seconds=0.05,variants=5', code=1), r'far: 0\.05 s is too short: the last of its 5 notes')
+
     def test_sounds_go_straight_into_the_folder(self):
         said = self.make('coin=retro.coin,base_hz=1175', 'jump=retro.jump', 'ui/open=ui.open')
         self.assertEqual(self.written(), ['coin.wav', 'jump.wav', 'ui/open.wav'])
@@ -597,9 +610,9 @@ class Fit(InAGame):
         os.chdir(self.clips / 'other')
         self.assertRegex(self.fit('there=step.wav'), r'Came with them: .*other/README\.md\.')                       # but not where one stands in the pack
         os.chdir(self.clips)
-        self.clip('deep/1/2/3/4/five.wav', hit(hz=550)[:, None])
+        self.clip('deep/1/2/3/4/5/6/seven.wav', hit(hz=550)[:, None])
         (self.clips / 'deep/License.txt').write_text('by A. Recordist, CC BY 4.0', encoding='utf-8')
-        self.assertRegex(self.fit('five=deep/1/2/3/4/five.wav'), r'Came with them: \S*deep/License\.txt\.')         # further up than two, but its path from here leads through it
+        self.assertRegex(self.fit('seven=deep/1/2/3/4/5/6/seven.wav'), r'Came with them: \S*deep/License\.txt\.')    # far up, but its path from here leads through it
         (self.clips / 'pack/.git').mkdir()                                                                          # one that was cloned, or has a page to hear it on, is no game
         (self.clips / 'pack/wav/index.html').write_text('', encoding='utf-8')
         for asked in (f'cloned={door}', self.clips / 'pack'):
@@ -647,6 +660,12 @@ class Fit(InAGame):
         self.assertEqual(self.came(self.clips / 'set'), ['CREDITS.txt', 'set/One/Legal/EULA.txt'])                        # the second of the two has none of its own
         self.assertEqual(self.came(self.clips / 'set/One'), ['set/One/Legal/EULA.txt'])
         self.assertEqual(self.came(self.clips / 'plain'), ['CREDITS.txt', 'plain/docs/readme.txt'])                       # a readme may say nothing of it
+        for top, name in (('tall', 'Sounds/Weapons/Guns/Small/shot.wav'), ('steep', 'Sounds/Weapons/Guns/Small/Old/Worn/shot.wav')):      # the one at the top of a pack with folders in folders
+            self.clip(f'{top}/{name}', hit(hz=620)[:, None])
+            (self.clips / top / 'License.txt').write_text('CC BY 4.0, by A. Recordist', encoding='utf-8')
+        for asked in (f'shot={self.clips / "tall/Sounds/Weapons/Guns/Small/shot.wav"}', self.clips / 'tall/Sounds/Weapons/Guns/Small', self.clips / 'tall/Sounds/Weapons', self.clips / 'steep/Sounds'):
+            with self.subTest(asked=str(asked)[-30:]):
+                self.assertEqual(self.came(asked), [f'{"steep" if "steep" in str(asked) else "tall"}/License.txt'])
         within = self.clips / 'pack/fitted'
         within.mkdir()
         (within / 'License.txt').write_text('the game', encoding='utf-8')

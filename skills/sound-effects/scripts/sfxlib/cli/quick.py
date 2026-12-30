@@ -25,8 +25,6 @@ MAX_TAKES = 64
 LEAST_RATE = 2000                   # a header that says less is a broken one
 GAINS = (-24.0, 12.0)
 LASTS = (0.02, 20.0)                # how long a one-shot of `make` can be asked to last, in seconds
-README = re.compile(r'read[ _-]?me', re.IGNORECASE)
-PAPERS = re.compile(r'docs?|documents?|documentation|licen[cs](?:es?|ing)|legal|credits?|info|about|read[ _-]?me', re.IGNORECASE)       # a pack's folder for its texts
 RECORDING = re.compile(r'[a-z0-9][a-z0-9-]{0,63}/[A-Za-z0-9_.-]{1,128}')
 ONE_THAT_HAS_IT = 'One that has it is given with --ffmpeg (Homebrew\'s is ffmpeg-full: "$(brew --prefix ffmpeg-full)/bin/ffmpeg")'
 OPTION = re.compile(rf",\s*(?:{'|'.join(CLIP)})\s*(?:=\s*x?[+-]?[0-9.]+\s*)?$")
@@ -535,7 +533,7 @@ def _make(args, tokens, ff):
     try:
         def lasting(item):
             try:
-                item['first'], item['sound'], item['how'] = pace.lasting(item['sound'], item['seed'], item['seconds'], item['nth'], item['how'])
+                item['first'], item['sound'], item['each'] = pace.each_lasting(item['sound'], item['seed'], item['seconds'], item['nth'], item['how'], len(item['names']))
             except pace.TooShort as error:
                 return item, f"{item['name']}: {error}"
         short = list(filter(None, _all(lasting, [item for item in items if item['seconds']])))
@@ -547,14 +545,14 @@ def _make(args, tokens, ff):
 
         def one(work):
             item, v = work
-            sound = item['sound']
+            sound, how = item['sound'], item['each'][v] if item['seconds'] else item['how'] or {}
             if v == 0 and 'first' in item:
                 audio, values = item['first'], sound['params']
             else:
-                audio, values = pace.played(sound, item['seed'], item['nth'] + v, **(item['how'] or {}))
+                audio, values = pace.played(sound, item['seed'], item['nth'] + v, **how)
                 audio = pace.ended(audio, item['seconds']) if item['seconds'] else audio
             row = {'made': 'recipe', 'recipe': item['recipe'].name, 'asked': item['asked'], 'values': {k: float(x) for k, x in (values or {}).items()},
-                   'by': f'synthesized by {places.MADE_BY} {VERSION}', 'of': sound['id'], **{k: v for k, v in (item['how'] or {}).items() if v is True or v not in (1.0, False)}}
+                   'by': f'synthesized by {places.MADE_BY} {VERSION}', 'of': sound['id'], **{k: v for k, v in how.items() if v is True or v not in (1.0, False)}}
             if len(item['names']) > 1 or item['drawn']:
                 row['variant'] = item['nth'] + v + 1
             f = _file(args, here, item, item['names'][v], audio, ff, notes, row)
@@ -958,21 +956,12 @@ def _paths(item):
     return [part['path'] for part in item.get('parts') or [item]]
 
 
-def _papers(at):
-    """The texts named like a licence in a folder, and in those right inside it that by their names are there for a pack's texts."""
-    try:
-        beside = sorted(p for p in at.iterdir() if PAPERS.fullmatch(p.name) and p.is_dir() and not places.is_link(p))
-    except OSError:
-        beside = []
-    return [text for folder in (at, *beside) for text in samples.licence_texts(folder)]
-
-
 def _came_with(items, into, folders):
     """The texts named like a licence that came with clips from outside: a pack that was bought or found says there what it asks for. They are all that lie in one of
-    `folders`, which were named; those from a clip's own folder up to the outermost of these; and where there are none but readmes, those of the next over them: two
-    over the clip's at the most, or all below the folder one works in. Those over the folder the sounds go into are the game's own, and so are those in it."""
+    `folders`, which were named; those from a clip's own folder up to the outermost of these; and where there are none but readmes, those of the next over them: `samples.OVER`
+    at the most, or all below the folder one works in. Those over the folder the sounds go into are the game's own, and so are those in it."""
     found, held, here, out = {}, {}, Path.cwd(), Path(os.path.realpath(into))
-    own = {at for path in (into, os.path.expanduser('~')) for way in places._ways(Path(path, 'x')) for at in way.parents}
+    own = {at for path in (into, os.path.expanduser('~')) for at in places.up_to(path)}
     clips = [part['path'] for item in items for part in item.get('parts') or [item] if not part['credit']]
     holds, told = {at for path in clips for at in Path(os.path.realpath(path)).parents}, set()       # the folders with clips in them, and those of which a licence says what they ask
     for folder in folders:
@@ -983,20 +972,20 @@ def _came_with(items, into, folders):
                 continue
             for p in samples.licence_texts(at):
                 found[os.path.realpath(p)] = p.as_posix()
-                if samples._is_licence_name(README.sub(' ', p.name)):
+                if samples.names_a_licence(p.name):
                     told.add(next(over for over in (real, *real.parents) if over in holds))
     folders = {way for path in folders for way in places._ways(path)}
     for path in (way for clip in clips for way in reversed(places._ways(clip))):                      # as it is named, and where it truly lies
         up, asks = list(path.parents), any(at in told for at in Path(os.path.realpath(path)).parents)
         within = max((n + 1 for n, at in enumerate(up) if at in folders), default=0)
-        for n, at in enumerate(up[:max(within + 1, 3, up.index(here) if here in up else 0)]):
+        for n, at in enumerate(up[:max(max(within, 1) + samples.OVER, up.index(here) if here in up else 0)]):
             if n >= within and (asks or at in own):
                 break
             if at not in held:
-                held[at] = _papers(at)
+                held[at] = samples.papers(at)
             for p in held[at]:
                 found.setdefault(os.path.realpath(p), p.as_posix())
-            asks = asks or any(samples._is_licence_name(README.sub(' ', p.name)) for p in held[at])
+            asks = asks or any(samples.names_a_licence(p.name) for p in held[at])
     return sorted(found.values())
 
 
@@ -1098,7 +1087,7 @@ def _fit(args, tokens, ff):
         for what, names in asks.items():
             print(f'{what} ({", ".join(names) if len(names) <= NAMED or len(names) < len(went) else f"all {len(names)}"})')
         if texts := _came_with(went, args.into, folders):
-            print(f"Came with them: {', '.join(texts)}. Tell the user what it asks of a game that uses these sounds (a credit, say)")
+            print(f"Came with them: {licences.one_line(', '.join(texts))}. Tell the user what it asks of a game that uses these sounds (a credit, say)")
         rows = [here.row(f['name'] + f['ext']) or f['row'] for f in files]
         nobody = list(dict.fromkeys(clip for row in rows for clip in places.unsaid(row)))                # each of them is told, or that it is every one
         if nobody:

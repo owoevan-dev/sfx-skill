@@ -520,9 +520,12 @@ def cmd_samples(args):
                 print(f'    {line}')
             if len(r['kept']) > samples.QUOTED_LINES:
                 print(f"    ... and {len(r['kept']) - samples.QUOTED_LINES} more, each as it says there")
+            if r['near']:
+                print(f"  not read: {licences.one_line(', '.join(r['near']))}. If it is about these sounds and says other than {r['licence']}, read it to the person")
             _print_back(r['restored'])
             if r['duplicates']:
-                print(f"  {r['duplicates']} duplicates of recordings already in the library were left out")
+                print(f"  {r['duplicates']} duplicates of recordings already in the library were left out"
+                      + (f", and stay as they are there, credited to {', '.join(r['stay'])}" if r['stay'] else ''))
             for rel, why in r['skipped']:
                 print(f'  left out {rel}: {why}')
             if r['reasons']:

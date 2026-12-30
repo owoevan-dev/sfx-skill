@@ -20,7 +20,10 @@ NOTE_DB = 12.0                     # a layer is one of a sound's notes where it 
 
 
 class TooShort(ValueError):
-    """A sound cannot be as short as it is asked to be; the text says why, and how short it can be."""
+    """A sound cannot be as short as it is asked to be. The text says why, and how short it can be: `least`, in seconds. `at`: (the sound, {'slower', 'dry'}) as it was last tried."""
+    def __init__(self, seconds, count, least, at):
+        super().__init__(f'{seconds:g} s is too short: the last of its {count} notes would not be in it, and {math.ceil(100 * least) / 100:.2f} s holds them all')
+        self.least, self.at = least, at
 
 
 def heard(x):
@@ -95,13 +98,27 @@ def _left_out(spec, x, seconds):
     return len(notes), min(heard(x) / (1 - QUIET_FADE * FADE), notes[-1] / (1 - CUT_FADE)) / RATE
 
 
+def _heard_whole(x):
+    """How long (s) a file of these frames is with its fade, whatever length is asked for."""
+    return min(len(x), heard(x) / (1 - FADE)) / RATE
+
+
+def _holding(sound, seed, seconds, variant, slower=1.0, dry=False, x=None):
+    """(the frames of that variant for a file of that length, {'slower', 'dry'}): played so, or faster by as much as its last note needs to be in it. `x`: the frames,
+    where they are there already. TooShort where the fastest does not hold them all."""
+    while True:
+        x = played(sound, seed, variant, slower, dry)[0] if x is None else x
+        left_out = _left_out(_written(sound, seed, variant, slower, dry)[0], x, seconds)
+        if not left_out:
+            return ended(x, seconds), {'slower': slower, 'dry': dry}
+        if slower <= SLOWER[0]:
+            raise TooShort(seconds, *left_out, (sound, {'slower': slower, 'dry': dry}))
+        slower, x = max(slower * min(seconds / _heard_whole(x), 1 - NEAR), SLOWER[0]), None
+
+
 def lasting(sound, seed, seconds, variant=0, how=None):
     """(the frames of that variant of the sound, the sound with its times moved, {'slower', 'dry'}: how the whole of it is played) for a file of that length. A sound
     whose echoes alone are longer than that has none. It is played as it was (`how`) while that holds its notes. TooShort where none does."""
-    def tried(moved, slower, dry):
-        x, _ = played(moved, seed, variant, slower, dry)
-        return min(len(x), heard(x) / (1 - FADE)) / RATE, x
-
     if how is not None:
         x, _ = played(sound, seed, variant, **how)
         if not _left_out(_written(sound, seed, variant, **how)[0], x, seconds):
@@ -110,7 +127,8 @@ def lasting(sound, seed, seconds, variant=0, how=None):
         k, seen = 1.0, []
         while True:
             moved, slower, ends = _by(sound, k)
-            long, x = tried(moved, slower, dry)
+            x, _ = played(moved, seed, variant, slower, dry)
+            long = _heard_whole(x)
             seen.append((k, long, x, moved, slower))
             least, most = ends[0] * SLOWER[0], ends[1] * SLOWER[1]
             near = max(NEAR * seconds, NEAR_S)
@@ -127,10 +145,24 @@ def lasting(sound, seed, seconds, variant=0, how=None):
         _, long, x, moved, slower = min(seen, key=lambda s: (s[1] < seconds - near, abs(s[1] - seconds)))            # what is over can be faded
         if long <= seconds * (1 + FADE) or not AFTER & set(variants.spec_for(moved, seed, variant)[0]['chain']):
             break
-    while left_out := _left_out(_written(moved, seed, variant, slower, dry)[0], x, seconds):                          # a few hundredths over: faster, by as much
-        if slower <= SLOWER[0]:
-            count, least = left_out
-            raise TooShort(f'{seconds:g} s is too short: the last of its {count} notes would not be in it, and {math.ceil(100 * least) / 100:.2f} s holds them all')
-        slower = max(slower * min(seconds / long, 1 - NEAR), SLOWER[0])
-        long, x = tried(moved, slower, dry)
-    return ended(x, seconds), moved, {'slower': slower, 'dry': dry}
+    x, how = _holding(moved, seed, seconds, variant, slower, dry, x)
+    return x, moved, how
+
+
+def each_lasting(sound, seed, seconds, variant=0, how=None, count=1):
+    """`lasting` for `count` variants from that one on: (the frames of the first, the sound with its times moved, how each of them is played). They are played as the first is; but
+    each has times of its own, so one whose last note would not be in the file is played a little faster. TooShort, with a length that holds them all, where one cannot be."""
+    each, short = [], []
+    try:
+        first, sound, how = lasting(sound, seed, seconds, variant, how)
+        each.append(how)
+    except TooShort as error:
+        short, (sound, how) = [error], error.at
+    for other in range(variant + 1, variant + count):
+        try:
+            each.append(_holding(sound, seed, seconds, other, **how)[1])
+        except TooShort as error:
+            short.append(error)
+    if short:
+        raise max(short, key=lambda error: error.least)
+    return first, sound, each

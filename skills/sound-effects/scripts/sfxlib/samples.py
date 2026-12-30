@@ -58,6 +58,9 @@ AUDIO = ('.wav', '.flac', '.ogg', '.mp3', '.aif', '.aiff', '.m4a', '.aac', '.opu
 FILMED = ('.mp4', '.mov', '.webm')     # may hold a sound alone, or a film: read when named, passed over in a folder
 LICENCE_NAME_RE = re.compile(r'(?:^|[^a-z])(?:licen[cs]e|copying|copyright|read[ _-]?me|attribution|credits?|terms|eula|'
                              r'legal)', re.IGNORECASE)
+README = re.compile(r'read[ _-]?me', re.IGNORECASE)
+PAPERS = re.compile(r'docs?|documents?|documentation|licen[cs](?:es?|ing)|legal|credits?|info|about|read[ _-]?me', re.IGNORECASE)       # a pack's folder for its texts
+OVER = 4                               # a pack's licence is looked for this many folders over its sounds
 TEXT_SUFFIXES = ('.txt', '.md', '.markdown', '.html', '.htm', '.rtf', '.nfo')
 DEMUXERS = {'.wav': 'wav', '.flac': 'flac', '.ogg': 'ogg', '.mp3': 'mp3', '.aif': 'aiff', '.aiff': 'aiff', '.m4a': 'mov', '.aac': 'aac', '.opus': 'ogg', '.caf': 'caf',
             '.mp4': 'mov', '.mov': 'mov', '.webm': 'matroska'}
@@ -140,6 +143,11 @@ def new_index():
     return {'schema': SCHEMA, 'packs': {}, 'files': []}
 
 
+def _worded(row, needed=()):
+    """Whether a row of a library's list has words where they belong: in `needed` always, elsewhere where it says anything."""
+    return isinstance(row, dict) and all(isinstance(row.get(k), str) for k in needed) and all(isinstance(row.get(k), (str, type(None))) for k in ('licence', 'author', 'page', 'title', 'from'))
+
+
 def load_index(library):
     path = Path(library) / INDEX
     if not path.is_file():
@@ -151,16 +159,16 @@ def load_index(library):
         data = json.loads(path.read_text(encoding='utf-8'))
     except OSError as error:
         raise SampleError(f'{path} cannot be read ({error.strerror})') from None
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:
         raise damaged(error) from None
     if not isinstance(data, dict) or data.get('schema') != SCHEMA:
         raise SampleError(f'{path} is not a sample library index ({SCHEMA})')
     packs, files = data.get('packs'), data.get('files')
-    if not isinstance(packs, dict) or not isinstance(files, list) or not all(isinstance(f, dict) and isinstance(f.get('library'), str) and isinstance(f.get('file'), str) for f in files):
+    if not isinstance(packs, dict) or not isinstance(files, list) or not all(map(_worded, packs.values())) or not all(_worded(f, ('library', 'file', 'path', 'sha256')) for f in files):
         raise damaged('it holds no list of packs and recordings')
     lost = {f['library'] for f in files} - packs.keys()
     if lost:
-        raise damaged(f'it names recordings of {min(lost)} and no such pack')
+        raise damaged(f'it names recordings of {licences.one_line(min(lost))} and no such pack')
     return data
 
 
@@ -417,6 +425,34 @@ def licence_texts(folder):
         return []
 
 
+def names_a_licence(base):
+    """Whether a file's name says that it holds a licence, which a readme may or may not."""
+    return _is_licence_name(README.sub(' ', base))
+
+
+def papers(at):
+    """The texts named like a licence in a folder, and in those right inside it that by their names are there for a pack's texts."""
+    try:
+        beside = sorted(p for p in at.iterdir() if PAPERS.fullmatch(p.name) and p.is_dir() and not is_link(p))
+    except OSError:
+        beside = []
+    return [text for folder in (at, *beside) for text in licence_texts(folder)]
+
+
+def _near(source):
+    """The texts named like a licence that lie beside a folder of sounds or an archive, or over it: up to the first of the `OVER` next folders that has one, with the readmes on
+    the way. What lies in the person's own folder is of no pack."""
+    from . import folder as places                       # it imports this module
+    found, own = {}, places.up_to(os.path.expanduser('~'))
+    for path in reversed(places._ways(source)):
+        for at in list(path.parents)[:OVER]:
+            texts = [] if at in own else papers(at)
+            found.update({os.path.realpath(p): p.as_posix() for p in texts})
+            if at in own or any(names_a_licence(p.name) for p in texts):
+                break
+    return sorted(found.values())
+
+
 def text_of(blob, errors='replace'):
     """A text file's characters, whatever of UTF-8 and UTF-16 it is in."""
     if blob[:2] in (b'\xff\xfe', b'\xfe\xff'):
@@ -481,13 +517,23 @@ def _plain(line):
     return ''.join(c if c.isprintable() else ' ' for c in str(line)).strip()[:QUOTED_CHARS]
 
 
+def _is_list(name, read):
+    """Whether a file is the list of a library: by its name, and by what it says where others use that name too. What cannot be read is somebody else's."""
+    try:
+        return name == INDEX and SCHEMA.encode() in read()
+    except OSError:
+        return False
+
+
 def _recorded(source, members, audio):
-    """{a sound: what this skill's own records say of whose it is, as folder.terms has it}: those of a finished game are written down beside their folder, those of a render
-    or an export in its list. A zip is looked at as the folder it would be."""
+    """{a sound: what this skill's own records say of whose it is, as folder.terms has it}: those of a finished game are written down beside their folder, those of a render,
+    an export or another library in its list. A zip is looked at as the folder it would be."""
     from . import folder as places                       # it imports this module
-    packed, found = source.is_file(), {}
-    records = [(rel, read) for rel, read, _ in members if not _skipped(rel) and places.is_record(rel.split('/')[-1], read)]
-    if not records and (packed or not places.recorded(source)):
+    packed, found, held = source.is_file(), {}, {}
+    lists = [(rel, read) for rel, read, _ in members if not _skipped(rel) and _is_list(rel.split('/')[-1], read)]
+    records = lists + [(rel, read) for rel, read, _ in members if not _skipped(rel) and places.is_record(rel.split('/')[-1], read)]
+    in_library = lists or not packed and any(_is_list(INDEX, (at.parent / INDEX).read_bytes) for at in places._ways(source))
+    if not records and not in_library and (packed or not places.recorded(source)):
         return {}
     with tempfile.TemporaryDirectory(prefix='sfx_', ignore_cleanup_errors=True) if packed else contextlib.nullcontext(source) as top:
         if packed:
@@ -507,7 +553,9 @@ def _recorded(source, members, audio):
                 raise SampleError(f'{_plain(rel)} cannot be looked up in what is written down of these sounds (a part of its name ends with a dot or a space): unpack the archive and import the folder')
             try:
                 said = places.terms(Path(top) / rel, read, known)
-            except places.FolderError as error:
+                if said is None and in_library and (row := lies_in(Path(top) / rel, held, _sha256(read()))):
+                    said = {'owed': [row] if row['conditions'] else [], 'free': None if row['conditions'] else row, 'made': False, 'unsaid': [], 'from': row.get('from', '')}
+            except (places.FolderError, SampleError) as error:
                 raise SampleError(str(error).replace(f'{Path(top)}{os.sep}', '') if packed else str(error)) from None
             if said:
                 found[rel] = said
@@ -544,9 +592,9 @@ def _some(names, most=3):
     return ', '.join(map(_plain, names[:most])) + (f' and {len(names) - most} more' if len(names) > most else '')
 
 
-def _quoted(members, unread, recorded=()):
-    """What came with the sounds and speaks of a licence, as lines to show the person: the text files named like a licence or naming one, and what this skill's own records
-    say ([(what these lines are, the lines)]). Bounded, and printable whatever a file holds."""
+def _quoted(members, unread, recorded=(), near=()):
+    """What came with the sounds and speaks of a licence, as lines to show the person: the text files named like a licence or naming one, the names of those that lie `near`
+    them, and what this skill's own records say ([(what these lines are, the lines)]). Bounded, and printable whatever a file holds."""
     plain = _plain
     blocks, more = [], 0
     for rel, text in _texts(members, []):
@@ -561,6 +609,7 @@ def _quoted(members, unread, recorded=()):
     blocks += [f'--- {plain(rel)}: a licence document this tool cannot read: read it yourself' for rel in unread]
     if more:
         blocks.append(f'--- and {more} more text files that speak of a licence')
+    blocks += [f'--- {licences.one_line(path)}: it lies beside or over these sounds and may be about them: read it yourself' for path in near]
     for what, said in recorded:
         rest = [f'  ... and {len(said) - QUOTED_LINES} more'] if len(said) > QUOTED_LINES else []
         blocks += ['\n'.join([f'--- {OWN_RECORD}{what}', *(f'  {line}' for line in said[:QUOTED_LINES]), *rest])] * bool(said)
@@ -634,7 +683,9 @@ def add(source, library, licence=None, pack=None, title=None, author=None, page=
         confirm_licence=False):
     """Import the audio of a folder or zip a person has into the library as one pack (a new one, or more files for
     the same pack); returns a report {'pack', 'licence', 'conditions', 'licence_status', 'added', 'duplicates', 'restored' (recordings the
-    library knew whose files were gone), 'skipped' [(path, why)], 'kept' (a line for each that asks for something by this skill's own record), 'files' (now in the pack),
+    library knew whose files were gone), 'stay' (whom duplicates are credited to where that is somebody else), 'skipped' [(path, why)], 'kept' (a line for each that asks for
+    something by this skill's own record), 'near' (licence texts that lie
+    beside or over the sounds and were not read), 'files' (now in the pack),
     'passing', 'reasons', 'folder'}. Nothing is written when the source or its licence is refused, or no licence is named. `confirm_licence` says the person has seen what
     the files say and holds to the licence named. A sound of which this skill's own record says whose it is keeps that: `licence`, `author` and `page` are for the others."""
     source = Path(source)
@@ -656,8 +707,10 @@ def add(source, library, licence=None, pack=None, title=None, author=None, page=
     quoted = [(f": each of these keeps what it says, and --licence is for {f'the other {len(others)}' if others else 'none of them, so own will do'}",
                [_said_of(rel, terms) for rel, terms in own.items() if licences.conditions(terms['licence'])]),
               (", in the person's own words", [f"{_plain(rel)}: {_plain(said['from'])}" for rel, said in recorded.items() if said['from']])]
+    theirs = [rel for rel in others if not (rel in recorded and recorded[rel]['made'])]           # not made with this skill
+    near = _near(source) if theirs and not evidence and not any(names_a_licence(rel.split('/')[-1]) and not _skipped(rel) for rel, _, _ in members) else []
     licence, status = _settle_licence(licence, evidence, doubts, unread, confirm_licence,
-                                      '' if licence else _quoted(members, unread, quoted))
+                                      '' if licence else _quoted(members, unread, quoted, near))
     ok, why = licences.usable(licence)
     if not ok:
         raise SampleError(f'{source.name}: {why}')
@@ -670,7 +723,7 @@ def add(source, library, licence=None, pack=None, title=None, author=None, page=
         if said['from']:
             own[rel] = dict(own.get(rel, {}), **{'from': said['from']})
     with locked(made(library)):
-        return _add_locked(source, library, members, audio, licence, status, pack, title, author, page, ffmpeg, own, missing)
+        return dict(_add_locked(source, library, members, audio, licence, status, pack, title, author, page, ffmpeg, own, missing), near=near)
 
 
 def _source_name(source):
@@ -701,10 +754,10 @@ def _add_locked(source, library, members, audio, licence, status, pack, title, a
     staging = inside(library, library / '.staging' / pack_id)
     seen = {f['sha256']: f for f in index['files']}
     names = {f['file'] for f in index['files'] if f['library'] == pack_id}
-    rows, moves, skipped, kept, duplicates, restored = [], [], [], [], 0, 0
+    rows, moves, skipped, kept, stay, duplicates, restored = [], [], [], [], {}, 0, 0
     fresh = set()                                        # the sums of what this import adds
     for rel, read in audio:
-        terms = {'licence': licence, 'author': who, 'page': page or '', 'title': Path(rel).stem, **own.get(rel, {})}
+        terms = {'title': Path(rel).stem, 'source_path': rel, 'author': who, 'page': page or '', 'licence': licence, **own.get(rel, {})}
         by_record, asks = 'licence' in own.get(rel, {}), licences.conditions(terms['licence'])
         ok, why = licences.usable(terms['licence'])
         if not ok:                                       # the person's was looked at before
@@ -722,6 +775,8 @@ def _add_locked(source, library, members, audio, licence, status, pack, title, a
                 try:
                     back = _put_back(library, other, blob)
                     duplicates, restored = duplicates + (not back), restored + back
+                    if terms['author'] and other.get('author', '') != terms['author']:
+                        stay[_plain(other.get('author') or 'nobody')] = None
                 except SampleError as error:
                     skipped.append((rel, str(error)))
             else:
@@ -754,7 +809,7 @@ def _add_locked(source, library, members, audio, licence, status, pack, title, a
         ms = fsd50k.measure(x, rate)
         row = {'library': pack_id, 'file': name, 'path': f'{pack_id}/{name}{ext}', 'sha256': digest,
                'seconds': round(len(x) / rate, 6), 'channels': int(x.shape[1]), 'rate': int(rate),
-               'source_path': rel, **terms, 'conditions': asks, 'measures': ms,
+               **terms, 'conditions': asks, 'measures': ms,
                'screen': fsd50k.screen(ms, None)}
         rows.append(row)
         kept += [_said_of(rel, terms)] * bool(by_record and asks)
@@ -783,7 +838,7 @@ def _add_locked(source, library, members, audio, licence, status, pack, title, a
         _write_index(library, index)
     reasons = Counter(r for f in rows for r in f['screen'])
     return {'pack': pack_id, 'licence': licence, 'conditions': licences.conditions(licence), 'licence_status': status,
-            'added': len(rows), 'duplicates': duplicates, 'restored': restored, 'skipped': skipped, 'kept': kept, 'files': len(files),
+            'added': len(rows), 'duplicates': duplicates, 'restored': restored, 'stay': list(stay), 'skipped': skipped, 'kept': kept, 'files': len(files),
             'passing': sum(1 for f in files if not f.get('screen')), 'reasons': dict(reasons), 'folder': str(folder)}
 
 
@@ -1154,18 +1209,18 @@ class Library:
         (FSD50K's recordings each have their own author on Freesound)."""
         from . import fsd50k
         pack, entry = self.entry(library, file)
-        licence = entry.get('licence', pack['licence'])
-        author = entry.get('author', pack.get('author', ''))        # one that names nobody says that nobody has said who made it
-        by_the_packs = author == pack.get('author', '')              # the pack's page is its creator's
-        out = {'library': library, 'title': pack['title'], 'author': fsd50k.author_of(library, author),      # a library imported earlier or from the dataset holds the name as it was
+        licence = entry.get('licence') or pack.get('licence') or ''
+        author = entry.get('author', pack.get('author')) or ''      # one that names nobody says that nobody has said who made it
+        by_the_packs = author == (pack.get('author') or '')          # the pack's page is its creator's
+        out = {'library': library, 'title': pack.get('title') or library, 'author': fsd50k.author_of(library, author),      # a library imported earlier or from the dataset holds the name as it was
                'licence': licence, 'conditions': licences.conditions(licence),
-               'page': entry.get('page') or (pack.get('page', '') if by_the_packs else ''), 'file': file,
+               'page': entry.get('page') or by_the_packs and pack.get('page') or '', 'file': file,
                'sha256': entry['sha256']}
         if entry.get('title'):
             out['recording'] = entry['title']
         if entry.get('from'):                                        # what the person had written down of it
             out['from'] = entry['from']
-        return out
+        return {k: licences.one_line(v) if isinstance(v, str) else v for k, v in out.items()}
 
 
 def opened(folder, held, ffmpeg=None):
@@ -1182,11 +1237,7 @@ def lies_in(path, held, sha256):
     for path in dict.fromkeys((Path(os.path.realpath(path)), Path(os.path.abspath(path)))):
         top = path.parent.parent
         if top not in held:
-            try:
-                ours = SCHEMA in (top / INDEX).read_text(encoding='utf-8', errors='replace')
-            except OSError:                                # as good as every folder has none
-                ours = False
-            held[top] = opened(top, held) if ours else Library([])
+            held[top] = opened(top, held) if _is_list(INDEX, (top / INDEX).read_bytes) else Library([])         # as good as every folder has none
         if key := held[top].lying.get(f'{path.parent.name}/{path.name}'.casefold()):
             held[top].same(*key, sha256)
             return held[top].provenance(*key)

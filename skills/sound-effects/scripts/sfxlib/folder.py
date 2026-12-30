@@ -176,6 +176,11 @@ def _ways(path):
     return dict.fromkeys((Path(os.path.realpath(path)), path))
 
 
+def up_to(folder):
+    """A folder and all that are over it, as it lies and as it is named."""
+    return {at for way in _ways(Path(folder, 'x')) for at in way.parents}
+
+
 def _nearest(path):
     """(the record of the nearest folder above a file that has one, that folder, which its names count from), or None."""
     return next(((record, at) for at in _above(path.parent) if (record := _standing(at))), None)

@@ -137,6 +137,34 @@ class AsLongAsAsked(unittest.TestCase):
         with self.assertRaises(pace.TooShort):
             pace.lasting(dict(two, params=dict(two['params'], beeps=6)), seed, 0.1, 0, how)
 
+    def test_each_of_several_keeps_its_notes_too(self):
+        """The others were played as the first is, but each has times of its own: of a power-up's five the second to the fourth had lost their last note."""
+        def last_note(sound, seed, variant, how, seconds):
+            """By how much the last fortieth of a second of its notes is faded."""
+            x = pace.played(sound, seed, variant, **how)[0]
+            at = int(round(max(p[0] for layer in variants.slower(variants.spec_for(sound, seed, variant)[0], how['slower'])['layers'] for p in layer['pitch'] if p[2:] == ['hold']) * RATE))
+            return float(np.max(np.abs(pace.ended(x, seconds)[at:at + 1200]), initial=0.0) / np.max(np.abs(x[at:at + 1200])))
+        up, seed = sound('retro.powerup', base_hz=293.66, rise=12)
+        first, moved, each = pace.each_lasting(up, seed, 0.48, count=5)
+        alone, same, how = pace.lasting(up, seed, 0.48)
+        self.assertEqual((first.tobytes(), moved, each[0]), (alone.tobytes(), same, how))
+        self.assertLess(min(last_note(moved, seed, v, how, 0.48) for v in range(1, 5)), 0.1)                    # as the first is played
+        for v, own in enumerate(each):
+            with self.subTest(variant=v):
+                self.assertGreater(last_note(moved, seed, v, own, 0.48), 0.6)
+        self.assertIn(how, each[1:])                                                                          # where that holds its notes it is as the first
+        beep, seed = sound('scifi.console_beep', beeps=5)
+        with self.assertRaises(pace.TooShort) as short:
+            pace.each_lasting(beep, seed, 0.05, count=5)
+        least = float(str(short.exception).split(' s holds')[0].split()[-1])
+        self.assertGreaterEqual(short.exception.least, max(self.least_of(beep, seed, 0.05, v) for v in range(5)))
+        pace.each_lasting(beep, seed, least, count=5)
+
+    def least_of(self, sound, seed, seconds, variant):
+        with self.assertRaises(pace.TooShort) as short:
+            pace.lasting(sound, seed, seconds, variant)
+        return short.exception.least
+
     def test_a_short_one_has_no_echo_and_keeps_it_where_there_is_time(self):
         zap, seed = sound('scifi.zap')
         self.assertTrue(pace.lasting(zap, seed, 0.12)[2]['dry'])

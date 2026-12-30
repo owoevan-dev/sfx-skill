@@ -116,7 +116,7 @@ def free(licence):
 def usable(licence):
     """(True, '') or (False, why): a recording may be layered unless its licence forbids sharing adapted material."""
     if licence not in CONDITIONS:
-        return False, f"its licence '{licence}' is not one this skill knows; import it with --licence other"
+        return False, f"its licence '{one_line(licence)}' is not one this skill knows; import it with --licence other"
     if 'no-derivatives' in CONDITIONS[licence]:
         return False, (f'{licence} forbids sharing adapted material, and a sound made from a recording is adapted '
                        'material')

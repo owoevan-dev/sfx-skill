@@ -459,7 +459,7 @@ class Writing(InAFolder):
                 for held in (game / 'sounds.origin.json', self.sounds / 'ui.origin.json'):
 
                     def held_open(tmp, to):
-                        if Path(to) == held:
+                        if os.path.realpath(to) == os.path.realpath(held):                                          # a temporary folder may go by two names
                             raise PermissionError(13, 'The process cannot access the file')
                         return replace(tmp, to)
                     with self.subTest(f'{names} {held.name} {first}'), mock.patch.object(folder.os, 'replace', held_open), mock.patch.object(folder, 'TRIES', 1), self.assertRaises(PermissionError):
@@ -469,13 +469,13 @@ class Writing(InAFolder):
     def test_a_record_that_cannot_go_back_is_named(self):
         folder.Folder(self.sounds / 'ui').put([self.new('a')])
         folder.Folder(self.sounds).put([self.new('coin')])
-        first, second, replace, asked = self.top / 'game/sounds.origin.json', self.sounds / 'ui.origin.json', os.replace, []
+        first, second, replace, asked = os.path.realpath(self.top / 'game/sounds.origin.json'), os.path.realpath(self.sounds / 'ui.origin.json'), os.replace, []
         for stop in (PermissionError(13, 'held'), KeyboardInterrupt()):
             asked.clear()
 
             def held_open(tmp, to):
-                asked.append(Path(to))
-                if Path(to) == second:
+                asked.append(os.path.realpath(to))
+                if asked[-1] == second:
                     raise stop
                 if asked.count(first) > 1:                 # it went to its place, and is held when it is to go back
                     raise PermissionError(13, 'held')

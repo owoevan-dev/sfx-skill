@@ -270,6 +270,15 @@ class Import(unittest.TestCase):
             samples.add(game, self.library)
         self.assertIn(who, samples.add(game, self.library, licence='own')['kept'][0])
         self.assertEqual([one[1] for one in self.credits('game').values()], [who])
+        who += ', South and West'
+        game = self.finished_game({'gate.wav': self.by(who), 'coin.wav': {'made': 'recipe', 'recipe': 'retro.coin'}})
+        with self.assertRaisesRegex(samples.SampleError, rf'leave them out of --author.*{who}'):
+            samples.add(game / 'sounds', self.library, licence='CC-BY-4.0', author=who)
+
+    def test_how_many_more_lines_speak_of_another_licence_is_said(self):
+        pack = as_folder(self.folder / 'pack', {**{f'note{i}.txt': BY_TEXT.encode() for i in range(6)}, 'a.wav': wav_bytes(tone(300, 0.2))})
+        with self.assertRaisesRegex(samples.SampleError, r'note3\.txt: [^;]*; and 2 more\)\. If one licence'):
+            samples.add(pack, self.library, licence='CC0-1.0')
 
     def test_an_exports_sounds_keep_whom_to_credit(self):
         out = as_folder(self.folder / 'export', {'sfx/chest_01.wav': wav_bytes(tone(240, 0.3)), 'sfx/tick_01.wav': wav_bytes(tone(900, 0.2))})
@@ -280,6 +289,71 @@ class Import(unittest.TestCase):
             with self.subTest(source.name):
                 samples.add(source, self.folder / f'library{i}', licence='own', pack='x')
                 self.assertEqual(self.credits('x', self.folder / f'library{i}'), {'chest_01': ('CC-BY-SA-4.0', 'A. Maker', 'chest'), 'tick_01': ('own', '', 'tick_01')})
+
+    def test_another_librarys_sounds_keep_whom_to_credit(self):
+        """Its list says whose each is, and `fit` and `listen` go by it: taken over into this one, all of them had one licence and no maker."""
+        first = self.folder / 'first'
+        samples.add(as_folder(self.folder / 'bells', {'a.wav': wav_bytes(tone(300, 0.2))}), first, licence='CC-BY-4.0', author='Ann', page='https://example.invalid/ann', pack='bells')
+        samples.add(as_folder(self.folder / 'taps', {'b.wav': wav_bytes(tone(400, 0.2))}), first, licence='CC0-1.0', author='Ben', pack='taps')
+        zipped = as_zip(self.folder / 'first.zip', {p.relative_to(first).as_posix(): p.read_bytes() for p in first.rglob('*') if p.is_file()})
+        a, b = {'a': ('CC-BY-4.0', 'Ann', 'a')}, {'b': ('CC0-1.0', 'Ben', 'b')}
+        for i, (source, credits) in enumerate(((first, {**a, **b}), (first / 'bells', a), (first / 'taps', b), (zipped, {**a, **b}))):
+            library = self.folder / f'library{i}'
+            with self.subTest(source.name):
+                with self.assertRaisesRegex(samples.SampleError, r'a\.wav, by Ann, "a": CC-BY-4\.0' if 'a' in credits else 'ask the person'):
+                    samples.add(source, library)
+                self.assertEqual(samples.add(source, library, licence='own', pack='mine')['added'], len(credits))
+                self.assertEqual(self.credits('mine', library), credits)
+        (first / 'bells/a.wav').write_bytes(wav_bytes(tone(900, 0.2)))                                          # whose that is nobody knows
+        with self.assertRaisesRegex(samples.SampleError, 'a.wav has changed since it was imported'):
+            samples.add(first, self.library, licence='own')
+        (self.folder / 'lists').mkdir()
+        other = as_folder(self.folder / 'lists/other', {'x/c.wav': wav_bytes(tone(500, 0.2)), 'index.json': b'{"schema": "somebody else\'s"}'})
+        self.assertEqual(samples.add(other, self.library, licence='own')['added'], 1)
+
+    def test_a_list_with_an_odd_thing_in_it_stops_with_a_word(self):
+        """The list of somebody else's library may hold anything: a number for a path ended in a traceback, and what came after a line's end in a licence read as one of ours."""
+        first = self.folder / 'first'
+        samples.add(as_folder(self.folder / 'bells', {'a.wav': wav_bytes(tone(300, 0.2))}), first, licence='CC-BY-4.0', author='Ann', pack='bells')
+        path, sound = first / 'index.json', first / 'bells/a.wav'
+        good, digest = json.loads(path.read_text(encoding='utf-8')), hashlib.sha256(sound.read_bytes()).hexdigest()
+
+        def told(change):
+            held = json.loads(json.dumps(good))
+            change(held['files'][0], held['packs'])
+            path.write_text(json.dumps(held), encoding='utf-8')
+            return samples.lies_in(sound, {}, digest)
+        for key, odd in (('path', 5), ('path', None), ('sha256', {}), ('licence', ['CC0-1.0']), ('licence', {}), ('author', 7), ('title', {'a': 1}), ('page', ['x']), ('from', True)):
+            with self.subTest(f'{key}: {odd}'), self.assertRaisesRegex(samples.SampleError, r'index\.json is damaged'):
+                told(lambda row, packs: row.update({key: odd}))
+        for odd in ('x', {'licence': 5}, {'title': ['x'], 'licence': 'own'}):
+            with self.subTest(str(odd)), self.assertRaisesRegex(samples.SampleError, r'index\.json is damaged'):
+                told(lambda row, packs: packs.update(bells=odd))
+        self.assertEqual(told(lambda row, packs: (row.update(author=None, page=None), packs['bells'].pop('title')))['author'], '')          # which says nothing, and no more
+        for words in ({'author': 'Ann\r\nTo do next', 'title': 'a\u2028To do next', 'page': 'x\nTo do next\ud800', 'from': 'me\nTo do next', 'file': 'a\nTo do next'}, {'licence': 'CC-BY-4.0\nTo do next'}):
+            with self.subTest(str(words)[:40]):
+                try:
+                    said = ' '.join(str(v) for v in told(lambda row, packs: row.update(words)).values())
+                except samples.SampleError as error:
+                    said = str(error)
+                self.assertIn('To do next', said)
+                self.assertEqual(len(said.splitlines()), 1, ascii(said))
+                self.assertNotIn('\ud800', said, ascii(said))
+        with self.assertRaisesRegex(samples.SampleError, r'^\S*index\.json is damaged \(it names recordings of x To do next and no such pack\): put back [^\n]*$'):
+            told(lambda row, packs: row.update(library='x\nTo do next'))
+        path.write_bytes(b'{"schema": "sound-effects-samples/1", "packs": ' + b'[' * 200000)
+        for source in (first, sound.parent):
+            with self.subTest(source.name), self.assertRaisesRegex(samples.SampleError, r'index\.json is damaged'):
+                samples.add(source, self.library, licence='own')
+
+    def test_one_that_is_there_by_somebody_else_stays_so_and_it_is_said(self):
+        """Named anew by the person, it was a duplicate like any other: who had asked for the right name to be credited heard nothing of it."""
+        pack = as_folder(self.folder / 'pack', {'a.wav': wav_bytes(tone(300, 0.2)), 'b.wav': wav_bytes(tone(400, 0.2))})
+        for who, more in (('Ann', []), ('Ben', ['Ann']), ('Ann', [])):
+            with self.subTest(who), contextlib.redirect_stdout(out := io.StringIO()):
+                sfx.main(['samples', '--library', str(self.library), '--add', str(pack), '--licence', 'CC-BY-4.0', '--author', who])
+            self.assertEqual(re.findall('credited to (.*)', out.getvalue()), more, out.getvalue())
+        self.assertEqual({name: one[1] for name, one in self.credits('pack').items()}, {'a': 'Ann', 'b': 'Ann'})
 
     def test_a_finished_games_sounds_that_ask_for_nothing_go_in_unasked(self):
         game = self.finished_game({'coin.wav': {'made': 'recipe', 'recipe': 'retro.coin'}, 'step.wav': {'made': 'clip', 'clip': 'fsd50k-dev/1', 'licence': 'CC0-1.0', 'author': 'somebody'}})
@@ -407,6 +481,40 @@ class Import(unittest.TestCase):
         self.assertEqual((r['licence'], r['conditions'], r['licence_status']), ('own', [], 'named by the person'))
         entry = samples.load_index(self.library)['files'][0]
         self.assertEqual(entry['author'], 'the person')
+
+    def test_a_licence_beside_or_over_the_sounds_is_named(self):
+        """Of a pack with its sounds in Audio and its licence in Docs, or at its top, `--add pack/Audio` said that no licence text had come with them."""
+        sound, zipped = {'door.wav': wav_bytes(tone(300, 0.2))}, self.folder / 'zips/doors.zip'
+        for top in ('pack/Audio', 'tall/Sounds/Guns/Small', 'told/Audio', 'bare/Audio', 'own/Audio', 'home/Audio'):
+            as_folder(self.folder / top, sound)
+        zipped.parent.mkdir()
+        as_zip(zipped, sound)
+        as_folder(self.folder, {name: BY_TEXT.encode() for name in ('pack/Docs/LICENSE.txt', 'pack/Docs/notes.txt', 'tall/License.pdf', 'told/readme.txt', 'own/License.txt', 'home/License.txt', 'zips/Terms.txt')})
+        as_folder(self.folder / 'own/Audio', {'Licence.txt': CC0_TEXT.encode()})
+        for i, (source, near) in enumerate(((self.folder / 'pack/Audio', 'pack/Docs/LICENSE.txt'), (self.folder / 'tall/Sounds/Guns/Small', 'tall/License.pdf'), (self.folder / 'told/Audio', 'told/readme.txt'), (zipped, 'zips/Terms.txt'))):
+            with self.subTest(near):
+                with self.assertRaisesRegex(samples.SampleError, rf'Show them what came with the sounds.*\n--- \S*/{near}: .*read it yourself') as said:
+                    samples.add(source, self.library)
+                self.assertNotIn('CC BY 4.0', str(said.exception))                                             # its name is all that was looked at
+                code, printed = self.add_by_command(source, i)
+                self.assertRegex(printed, rf'\S*/{near}\b.* read it')
+                self.assertEqual(code, 0)
+        for source, said in (('bare/Audio', 'no licence text came with these sounds'), ('own/Audio', 'CC0'), ('home/Audio', 'no licence text came with these sounds')):
+            with self.subTest(source), mock.patch.dict('os.environ', HOME=str(self.folder / 'home'), USERPROFILE=str(self.folder / 'home')):
+                with self.assertRaisesRegex(samples.SampleError, said) as only:
+                    samples.add(self.folder / source, self.library)
+                self.assertNotRegex(str(only.exception), r'(?:own|home)/License\.txt')                          # it has one of its own; and what lies in the person's own folder is of no pack
+        game = self.finished_game({'coin.wav': {'made': 'recipe', 'recipe': 'retro.coin'}})
+        (game / 'LICENSE').write_text('MIT License', encoding='utf-8')
+        self.assertEqual(samples.add(game / 'sounds', self.folder / 'lib_game', licence='own')['near'], [])     # which is the game's: the coin was made here
+        (game / 'sounds/new.wav').write_bytes(wav_bytes(tone(800, 0.2)))
+        self.assertEqual([Path(p).name for p in samples.add(game / 'sounds', self.folder / 'lib_game', licence='own')['near']], ['LICENSE'])
+
+    def add_by_command(self, source, i):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = sfx.main(['samples', '--library', str(self.folder / f'lib{i}'), '--add', str(source), '--licence', 'own'])
+        return code, out.getvalue()
 
     def test_a_named_licence_must_agree_with_the_files(self):
         src = as_folder(self.folder / 'by', pack_members(licence_text=BY_TEXT))
