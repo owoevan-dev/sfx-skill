@@ -217,7 +217,7 @@ class TheDocumentsSayWhatHappens(unittest.TestCase):
     SKILL = helpers.REPO / 'skills' / 'sound-effects'
 
     def test_work_goes_in_the_project_and_not_in_the_skill(self):
-        text = (self.SKILL / 'SKILL.md').read_text(encoding='utf-8')
+        text = (self.SKILL / 'references' / 'designing.md').read_text(encoding='utf-8')
         self.assertNotIn("Commands run from this skill's folder", text)
         self.assertIn("from the game's project folder", text)
 
@@ -231,7 +231,7 @@ class TheDocumentsSayWhatHappens(unittest.TestCase):
         self.assertIn("from this repository's folder", text)
 
     def test_the_guide_says_doctor_checks_surge_only_with_a_configuration(self):
-        text = (self.SKILL / 'SKILL.md').read_text(encoding='utf-8')      # without --config doctor cannot tell
+        text = (self.SKILL / 'references' / 'designing.md').read_text(encoding='utf-8')      # without --config doctor cannot tell
         self.assertNotIn('and Surge XT are there', text)
         self.assertIn('whether Surge XT can play', text)
 
@@ -286,9 +286,28 @@ class TheLimiterReportsWhatItDid(unittest.TestCase):
         x = 0.5 * np.sin(2 * np.pi * 220 * np.arange(RATE) / RATE)
         x[0] = 1.0
         audio = (x * 10 ** (5.0 / 20))[:, None]
-        y, said = render._limit(audio, -1.0, True)
+        y, said = render._at({'audio': audio, 'sound': {'loop': {'seconds': 1}}, 'true_peak': loudness.loop_true_peak_db(audio)}, -1.0)(0.0)
         first = 20 * math.log10(float(np.max(np.abs(audio))) / float(np.max(np.abs(y))))
         self.assertAlmostEqual(said, first, delta=0.35)
+
+    def test_peaks_read_once_leave_a_loop_as_the_limiter_alone_makes_it(self):
+        """A tone whose period meets its join mid-wave, at gains just over the ceiling and far over it, and a peak on its first sample."""
+        audio = (0.5 * np.sin(2 * np.pi * 653.4 * np.arange(RATE) / RATE + 0.7))[:, None]
+        audio[0] = 0.9
+        at = render._at({'audio': audio, 'sound': {'loop': {'seconds': 1}}, 'true_peak': loudness.loop_true_peak_db(audio)}, -1.0)
+        for gain_db in (0.5, 4.0, 9.0):
+            plain, _ = dynamics.limit(np.tile(audio * 10 ** (gain_db / 20), (3, 1)), -1.0, hold_ms=render.LIMIT_HOLD_MS)
+            self.assertLess(float(np.max(np.abs(at(gain_db)[0] - plain[RATE:2 * RATE]))), 1e-12)
+
+    def test_a_loop_is_down_at_its_end_for_a_peak_at_its_start(self):
+        """Limited as it plays on: the gain falls before the join for a peak just after it, or the join would click."""
+        x = 0.5 * np.sin(2 * np.pi * 220 * np.arange(RATE) / RATE + 1)
+        x[0] = 1.0
+        audio = x[:, None]
+        y, said = render._at({'audio': audio, 'sound': {'loop': {'seconds': 1}}, 'true_peak': loudness.loop_true_peak_db(audio)}, -1.0)(5.0)
+        gain = 20 * np.log10(np.abs(y[:, 0] / x)) - 5.0
+        self.assertLess(gain[-1], -said + 0.5)
+        self.assertGreater(gain[RATE // 2], -0.01)
 
 
 class TheLevelAdvice(unittest.TestCase):

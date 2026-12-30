@@ -307,15 +307,16 @@ class Words(unittest.TestCase):
         self.assertIn('carry over to the sound', text)
 
     def test_the_overview_does_not_deny_using_recordings(self):
-        text = read('SKILL.md')
+        text = read('references/designing.md')
         self.assertNotIn('nothing is copied from a sound library', text)
-        self.assertIn('packs the user imports', ' '.join(text.split('---', 2)[2].split('## Workflow')[0].split()))
+        self.assertIn('packs the user imports', ' '.join(text.split('## Workflow')[0].split()))
 
     def test_expanding_a_recipe_says_what_it_keeps(self):
-        self.assertIn('differ only in pitch and time', read('SKILL.md'))
+        self.assertIn('differ only in pitch and time', read('references/designing.md'))
 
     def test_paths_say_where_they_start(self):
-        self.assertIn("from the game's project folder", read('SKILL.md'))
+        self.assertIn("from the game's project folder", read('references/designing.md'))
+        self.assertIn("from the game's folder, by the full path", ' '.join(read('SKILL.md').split()))
         self.assertIn("This skill's `examples/` folder", read('references/sound-design.md'))
         self.assertTrue((SKILL / 'examples' / 'hollow-road-recorded.json').is_file())
 

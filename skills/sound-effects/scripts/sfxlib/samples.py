@@ -27,6 +27,7 @@ whole recording to a peak of PEAK. `Library.provenance` gives what the render re
 author, page and licence, and what that licence asks (licences.conditions)."""
 import contextlib
 import difflib
+import functools
 import hashlib
 import json
 import lzma
@@ -35,6 +36,7 @@ import os
 import re
 import struct
 import subprocess
+import tempfile
 import time
 import zipfile
 import zlib
@@ -52,11 +54,13 @@ PEAK = 0.5                       # a recording comes at this peak before the lay
 SILENT = 10 ** (-150 / 20)       # a file's frame is plain silence this far under its peak
 INDEX = 'index.json'
 SCHEMA = 'sound-effects-samples/1'
-AUDIO = ('.wav', '.flac', '.ogg', '.mp3', '.aif', '.aiff')
+AUDIO = ('.wav', '.flac', '.ogg', '.mp3', '.aif', '.aiff', '.m4a', '.aac', '.opus', '.caf')
+FILMED = ('.mp4', '.mov', '.webm')     # may hold a sound alone, or a film: read when named, passed over in a folder
 LICENCE_NAME_RE = re.compile(r'(?:^|[^a-z])(?:licen[cs]e|copying|copyright|read[ _-]?me|attribution|credits?|terms|eula|'
                              r'legal)', re.IGNORECASE)
 TEXT_SUFFIXES = ('.txt', '.md', '.markdown', '.html', '.htm', '.rtf', '.nfo')
-DEMUXERS = {'.flac': 'flac', '.ogg': 'ogg', '.mp3': 'mp3', '.aif': 'aiff', '.aiff': 'aiff'}
+DEMUXERS = {'.wav': 'wav', '.flac': 'flac', '.ogg': 'ogg', '.mp3': 'mp3', '.aif': 'aiff', '.aiff': 'aiff', '.m4a': 'mov', '.aac': 'aac', '.opus': 'ogg', '.caf': 'caf',
+            '.mp4': 'mov', '.mov': 'mov', '.webm': 'matroska'}
 SKIPPED_NAMES = ('desktop.ini', 'thumbs.db', '.ds_store')
 MAX_MEMBERS = 20000
 MAX_MEMBER_BYTES = 256 * 2 ** 20
@@ -64,6 +68,8 @@ MAX_TOTAL_BYTES = 8 * 2 ** 30
 MAX_TEXT_BYTES = 256 * 2 ** 10
 MAX_RATIO = 1000                 # uncompressed / compressed size of a member beyond which it is taken for a zip bomb
 MAX_SECONDS = 600                # a recording longer than this is refused (cut it first)
+MAX_RATE = 768000                # the highest rate that converters record at
+UNSTATED = 0x7FFF0000            # a WAV's length from here on (2 GB) is what programs write that do not know it yet
 CHUNK = 1 << 20                  # archive members are read this much at a time
 LIBRARY_RE = re.compile(r'^[a-z0-9][a-z0-9-]{0,63}$')
 FILE_RE = re.compile(r'^[A-Za-z0-9_.-]{1,128}$')
@@ -72,6 +78,7 @@ CREDIT_LINE_CHARS = 120
 QUOTED_FILES = 6                 # how many text files that speak of a licence an import quotes when it asks which holds
 QUOTED_LINES = 30                # and how much of each
 QUOTED_CHARS = 200
+OWN_RECORD = "this skill's own record"
 _CREDIT_WORDS = re.compile(r'[Aa]uthor|[Cc]reator|[Cc]redit|[Cc]opyright|©|\([Cc]\)|\b[Bb]y\s+[A-Z]\w+')
 _CC_BY_NAME = re.compile(r'\bCC[-_ ]?BY\b', re.I)
 CLEAN_RANGE_DB = 60.0            # a search ranks ranges up to this (digital silence in a file makes them huge)
@@ -402,13 +409,21 @@ def _is_licence_name(base):
     return bool(LICENCE_NAME_RE.search(Path(base).stem))
 
 
-def _text(blob):
+def licence_texts(folder):
+    """The files right in a folder that are named like a licence: texts, and documents this skill does not read."""
+    try:
+        return sorted(p for p in Path(folder).iterdir() if _is_licence_name(p.name) and p.suffix.lower() in (*TEXT_SUFFIXES, '.pdf', '.doc', '.docx', '') and p.is_file())
+    except OSError:
+        return []
+
+
+def text_of(blob, errors='replace'):
     """A text file's characters, whatever of UTF-8 and UTF-16 it is in."""
     if blob[:2] in (b'\xff\xfe', b'\xfe\xff'):
-        return blob.decode('utf-16', 'replace')
-    if blob[:200].count(b'\x00') > len(blob[:200]) / 4:             # UTF-16 without a byte-order mark
-        return blob.decode('utf-16-be' if blob[:1] == b'\x00' else 'utf-16-le', 'replace')
-    return blob.decode('utf-8-sig', 'replace')
+        return blob.decode('utf-16', errors)
+    if blob[:200].count(b'\x00') > len(blob[:200]) / 4:             # UTF-16 without a byte-order mark: the half of a letter that is nothing comes first, or last
+        return blob.decode('utf-16-be' if blob[:200:2].count(b'\x00') > blob[1:200:2].count(b'\x00') else 'utf-16-le', errors)
+    return blob.decode('utf-8-sig', errors)
 
 
 def _texts(members, unread):
@@ -432,7 +447,7 @@ def _texts(members, unread):
             if named:
                 unread.append(rel)
             continue
-        yield rel, _text(blob)
+        yield rel, text_of(blob)
 
 
 def licence_evidence(members):
@@ -461,11 +476,49 @@ def _credit_lines(members):
     return out
 
 
-def _quoted(members, unread):
-    """The text files that came with the sounds and speak of a licence, as lines to show the person: those named like a
-    licence or naming one. Bounded, and printable whatever a file holds."""
-    def plain(line):
-        return ''.join(c if c.isprintable() else ' ' for c in line).strip()[:QUOTED_CHARS]
+def _plain(line):
+    """Somebody's words as they can be shown: bounded, and printable whatever they hold."""
+    return ''.join(c if c.isprintable() else ' ' for c in str(line)).strip()[:QUOTED_CHARS]
+
+
+def _recorded(source, members, audio):
+    """[(licence, who is to be credited, the line that says it)] of each recording that this skill's own records name in these sounds and that asks for something: those of
+    a finished game are written down beside their folder, those of a render or an export in its list. A zip is looked at as the folder it would be."""
+    from . import folder as places                       # it imports this module
+    packed, found = source.is_file(), {}
+    records = [(rel, read) for rel, read, _ in members if not _skipped(rel) and places.is_record(rel.split('/')[-1], read)]
+    if not records and (packed or not places.recorded(source)):
+        return []
+    with tempfile.TemporaryDirectory(prefix='sfx_', ignore_cleanup_errors=True) if packed else contextlib.nullcontext(source) as top:
+        if packed:
+            Path(top, '.git').mkdir()                    # what lies round the temporary folder is not asked: records are looked for up to a repository's top
+            top = Path(os.path.realpath(top), 'an', 'archive')
+            for rel, read in records:
+                try:
+                    if why := places.wrong_name(rel):
+                        raise OSError(why)
+                    (top / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (top / rel).write_bytes(read())
+                except OSError as error:
+                    raise SampleError(f'{_plain(rel)} says where the sounds of this archive came from, and cannot be looked at ({error}): unpack it and import the folder') from None
+        known = {}
+        for rel, _ in audio:
+            if packed and any(part[-1] in '. ' for part in rel.split('/')):
+                raise SampleError(f'{_plain(rel)} cannot be looked up in what is written down of these sounds (a part of its name ends with a dot or a space): unpack the archive and import the folder')
+            try:
+                asking = places.asking(Path(top) / rel, known)
+            except places.FolderError as error:
+                raise SampleError(str(error).replace(f'{Path(top)}{os.sep}', '') if packed else str(error)) from None
+            for rec in asking:
+                asks, who, title = _plain(rec['licence']), _plain(rec.get('author') or ''), _plain(rec.get('recording') or rec.get('file') or '')
+                found.setdefault((asks, who, title), (asks, who, f'{_plain(rel)}, by {who or "somebody it does not name"}, "{title}"'))
+    return list(found.values())
+
+
+def _quoted(members, unread, recorded=()):
+    """What came with the sounds and speaks of a licence, as lines to show the person: the text files named like a licence or naming one, and what this skill's own records
+    say. Bounded, and printable whatever a file holds."""
+    plain = _plain
     blocks, more = [], 0
     for rel, text in _texts(members, []):
         if not (_is_licence_name(rel.split('/')[-1]) or licences.detect(text) or licences.doubts(text)):
@@ -479,6 +532,9 @@ def _quoted(members, unread):
     blocks += [f'--- {plain(rel)}: a licence document this tool cannot read: read it yourself' for rel in unread]
     if more:
         blocks.append(f'--- and {more} more text files that speak of a licence')
+    if recorded:
+        rest = [f'  ... and {len(recorded) - QUOTED_LINES} more'] if len(recorded) > QUOTED_LINES else []
+        blocks.append('\n'.join([f'--- {OWN_RECORD}', *(f'  {line}: {licence}' for licence, _, line in recorded[:QUOTED_LINES]), *rest]))
     return '\n'.join(blocks)
 
 
@@ -487,9 +543,9 @@ def _settle_licence(named, evidence, doubts=(), unread=(), confirmed=False, quot
     to say: without a name nothing is imported and what came with the sounds is quoted for them. A name the files contradict
     stops too, until the person has seen those lines and confirms it."""
     found = sorted({e[0] for e in evidence})
-    shown = '; '.join([f"{lic} ({rel}: {line[:80]})" for lic, rel, line in evidence[:4]] +
-                      [f"{kind} ({rel}: {line[:80]})" for kind, rel, line in doubts[:4]] +
-                      [f'{rel} (a licence document this tool cannot read: read it yourself)' for rel in unread[:3]])
+    more = max(len(evidence) - 4, 0) + max(len(doubts) - 4, 0) + max(len(unread) - 3, 0)
+    shown = '; '.join([f"{what} ({rel}: {line if rel == OWN_RECORD else line[:80]})" for what, rel, line in (*evidence[:4], *doubts[:4])] +
+                      [f'{rel} (a licence document this tool cannot read: read it yourself)' for rel in unread[:3]] + [f'and {more} more'] * bool(more))
     if not named:
         choices = ', '.join(licences.ACCEPTED)
         if quoted:
@@ -558,13 +614,19 @@ def add(source, library, licence=None, pack=None, title=None, author=None, page=
     if not audio:
         raise SampleError(f'no audio files ({", ".join(AUDIO)}) in {source.name}')
     evidence, doubts, unread = licence_evidence(members)
+    recorded = _recorded(source, members, audio)
+    evidence += [(asks, OWN_RECORD, line) for asks, _, line in recorded]
+    doubts += [('someone else to credit, so name each in --author', OWN_RECORD, line) for _, who, line in recorded if author and who and not re.search(rf'(?<!\w){re.escape(who)}(?!\w)', author, re.I)]
     licence, status = _settle_licence(licence, evidence, doubts, unread, confirm_licence,
-                                      '' if licence else _quoted(members, unread))
+                                      '' if licence else _quoted(members, unread, recorded))
     ok, why = licences.usable(licence)
     if not ok:
         raise SampleError(f'{source.name}: {why}')
     library = Path(library)
-    named = _credit_lines(members) if 'attribution' in licences.conditions(licence) and not author else []
+    named = []
+    if 'attribution' in licences.conditions(licence) and not author:
+        more = len(recorded) - CREDIT_LINES
+        named = [f'{OWN_RECORD}: {line}' for _, _, line in recorded[:CREDIT_LINES]] + [f'and {more} more'] * (more > 0) + _credit_lines(members)
     with locked(made(library)):
         return _add_locked(source, library, members, audio, licence, status, pack, title, author, page, ffmpeg, named)
 
@@ -687,6 +749,21 @@ def _words(text):
     return re.findall(r'[a-z0-9]+', re.sub(r'(?<=[a-z0-9])(?=[A-Z])', ' ', str(text)).lower())
 
 
+# words of a search that say nothing of a sound: 'boots in snow' is a search for snow, not for coins in a glass
+IDLE = frozenset('a an the of in on at to into onto from for with by and or is are be being as it its that this some like '
+                 'sound sounds effect effects sfx recording recordings'.split())
+
+
+OPPOSITES = {'on': 'off', 'in': 'out'}         # but a fan that is switched off is none that is switched on
+RARE = 500                        # a word that fewer than one in so many recordings hold tells no more than one that they do
+
+
+def _sought(text):
+    """The words a search goes by: all of them where none says anything of a sound."""
+    words = _words(text)
+    return [word for word in words if word not in IDLE] or words
+
+
 def searchable(text):
     """True when `text` holds a word the search can match: names, titles, tags and labels are read by their Latin
     letters and digits."""
@@ -705,13 +782,20 @@ def _forms(word):
     return forms
 
 
-def _holder(text):
-    """A function telling which words of `text`, by their place in it, a set of words holds: in any of their forms, two neighbours written as one too
-    ('gunshot' for 'gun shot')."""
-    words = _words(text)
+def _holding(words):
+    """A function telling which of `words`, by their place, a set of words holds: in any of their forms, two neighbours written as one too ('gunshot' for
+    'gun shot')."""
     wanted = [({i}, _forms(word)) for i, word in enumerate(words)]
     wanted += [({i, i + 1}, {words[i] + form for form in _forms(words[i + 1])}) for i in range(len(words) - 1)]
     return lambda said: {i for places, forms in wanted if forms & said for i in places}
+
+
+def _holder(text):
+    """_holding for the search words of `text`; one may also be written as one with the small word that comes after it: 'flyby' holds the fly of 'fly by'."""
+    words, typed = _sought(text), _words(text)
+    holds = _holding(words)
+    joined = {form: words.index(a) for a, b in zip(typed, typed[1:]) if a in words and b not in words for form in _forms(a + b)}
+    return lambda said: holds(said) | {i for word, i in joined.items() if word in said}
 
 
 def titled(entry, text):
@@ -749,19 +833,22 @@ def find(index, text, passing=False, exclude=(), min_seconds=None, max_seconds=N
     """The files that hold every word of `text` (or a form of it, as a whole word; `_holder`) in their name, pack id or
     pack title or, for libraries that record them (FSD50K), their title, tags or labels. Best first: those that pass
     their library's screens; then, unless a word asks for music, all but those labelled only as music or instruments; then
+    those whose name, title and labels hold the small words of the search too, which say something after all in 'breathing in' and 'fly by'; then
     those whose labels and title name every word, a match in both before one in the title or the labels; then those with the
     fewest words that only their tags hold, since people tag a recording with whatever goes with it; then
     the cleanest (the range between body and noise floor) in bands of CLEAN_BAND_DB, in an order of this `project`'s own
     within each band, so that two games do not start from the same recordings. `passing` keeps only files that passed the
     screens (files without screens always pass), `exclude` rules out files holding any of its words, and `min_seconds` and
     `max_seconds` bound the length. When fewer than FULL_MATCHES files hold every word, the list goes on with those holding
-    some of them, most words first, each carrying `matched_words`."""
-    words, holds = _words(text), _holder(text)
+    some of them, each carrying `matched_words`: first those whose missing words are common ones, since a gate that is not
+    said to be of metal is nearer to a metal gate than a metal pipe is."""
+    words, typed, holds = _sought(text), _words(text), _holder(text)
+    holds_typed = _holding(typed) if len(typed) > len(words) else None
     if not words:                                        # no word it can read: nothing matches, rather than everything
         return []
-    ruled_out = set().union(*[_forms(w) for e in exclude for w in _words(e)]) if exclude else set()
+    ruled_out = set().union(*[_forms(w) for e in exclude for w in _sought(e)]) if exclude else set()
     asks_for_music = any(_forms(word) & MUSIC_WORDS for word in words)
-    full, some = [], []
+    full, some, searched, holding = [], [], 0, Counter()
     for f in index['files']:
         if passing and f.get('screen'):
             continue
@@ -774,6 +861,8 @@ def find(index, text, passing=False, exclude=(), min_seconds=None, max_seconds=N
                       *f.get('labels', [])):
             held.update(_words(field))
         matched = holds(held)
+        searched += 1
+        holding.update(matched)
         if not matched:
             continue
         # a class such as Chicken_and_rooster names two things: leaving out one must not leave out the other, and leaving out both does
@@ -786,15 +875,19 @@ def find(index, text, passing=False, exclude=(), min_seconds=None, max_seconds=N
         labels = {w for label in f.get('labels', []) for w in _words(label)}
         named = set(_words(f.get('title', ''))) | set(_words(f['file']))
         in_title, in_labels = holds(named), holds(labels)
-        place = 0 if in_title == in_labels == matched else 1 if in_title == matched else 2 if in_labels == matched else 3 + len(matched - in_title - in_labels)
+        place = -1 if holds_typed and len(holds_typed(named | labels)) == len(typed) else 0 if in_title == in_labels == matched else 1 if in_title == matched else 2 if in_labels == matched else 3 + len(matched - in_title - in_labels)
         rank = (bool(f.get('screen')), not asks_for_music and _only_music(f), place)
         clean = min(float((f.get('measures') or {}).get('range_db') or 0.0), CLEAN_RANGE_DB)
-        if len(matched) == len(words):
+        said = {word.rstrip('0123456789') for word in named}                                              # 'Fan Off01'
+        if len(matched) == len(words) and not any(OPPOSITES.get(word) in said and word not in said for word in typed):
             full.append((rank, clean, f))
         else:
-            some.append(((len(words) - len(matched), *rank), clean, dict(f, matched_words=[words[i] for i in sorted(matched)])))
+            some.append((matched, rank, clean, dict(f, matched_words=[words[i] for i in sorted(matched)])))
     found = _banded(full, project)
-    return found + _banded(some, project) if len(found) < FULL_MATCHES else found
+    if len(found) >= FULL_MATCHES or not some:
+        return found
+    rare = [math.log2(searched / max(holding[i], searched / RARE, 1)) for i in range(len(words))]
+    return found + _banded([((sum(rare[i] for i in range(len(words)) if i not in matched), *rank), clean, f) for matched, rank, clean, f in some], project)
 
 
 def labels(index, passing=False):
@@ -807,22 +900,27 @@ def matched_tags(entry, text):
     """The tags that brought a recording into a search when its name, title and labels do not hold the word."""
     shown = {w for field in (entry['file'], entry.get('title', ''), *entry.get('labels', [])) for w in _words(field)}
     held = _holder(text)(shown)
-    wanted = [_forms(word) for i, word in enumerate(_words(text)) if i not in held]
+    wanted = [_forms(word) for i, word in enumerate(_sought(text)) if i not in held]
     return [t for t in entry.get('tags', []) if any(forms & set(_words(t)) for forms in wanted)]
 
 
-def decode(path, ffmpeg=None):
+def decode(path, ffmpeg=None, about=None):
     """(frames, n x channels as float64, rate) of a recording at its own rate: WAV by this skill's reader, any other
     file by FFmpeg (two channels at most), told which container to expect and to read local files only, so that a file
-    posing as audio (a playlist) cannot make it open anything else. At most MAX_SECONDS."""
+    posing as audio (a playlist) cannot make it open anything else. At most MAX_SECONDS. `about`, a dict, gets the
+    `seconds` that such a file says it lasts."""
     path = Path(path)
     too_long = f'{path.name} is longer than {MAX_SECONDS:g} s: cut it first'
     if path.suffix.lower() == '.wav':
-        head = wav.info(path)
-        if head['frames'] > MAX_SECONDS * head['rate']:
-            raise SampleError(too_long)
-        x, info = wav.read(path)
-        return np.asarray(x, dtype=np.float64).reshape(len(x), -1), int(info['rate'])
+        try:
+            head = wav.info(path)
+            if head['frames'] > MAX_SECONDS * head['rate']:
+                raise SampleError(too_long)
+            x, info = wav.read(path)
+            return np.asarray(x, dtype=np.float64).reshape(len(x), -1), int(info['rate'])
+        except ValueError as error:                       # more than two channels, a compressed WAV: FFmpeg reads those
+            if ffmpeg is None:
+                raise SampleError(f'{path.name}: {error}') from None
     demuxer = DEMUXERS.get(path.suffix.lower())
     if demuxer is None:
         raise SampleError(f'{path.name}: not a format this skill reads ({", ".join(AUDIO)})')
@@ -831,10 +929,14 @@ def decode(path, ffmpeg=None):
     source = ['-nostdin', '-protocol_whitelist', 'file', '-f', demuxer, '-i', str(path)]
     probe = subprocess.run([str(ffmpeg), '-hide_banner', *source], capture_output=True, text=True, encoding='utf-8',
                            errors='replace')
-    m = re.search(r'Audio: [^\n]*?(\d+) Hz, ([^,\n]+)', probe.stderr)
+    m = re.search(r'^ *Stream #\d[^\n]*?: Audio: [^\n]*?(\d+) Hz, ([^,\n]+)', probe.stderr, re.MULTILINE)       # its own line: a title may say anything
     if not m:
         raise SampleError(f'{path.name}: FFmpeg finds no audio stream')
+    if about is not None:
+        about['seconds'] = _lasts(probe.stderr)
     rate, layout = int(m.group(1)), m.group(2).strip()
+    if not 0 < rate <= MAX_RATE:
+        raise SampleError(f'{path.name}: at {rate} samples a second it is no recording')
     channels = 1 if layout.startswith('mono') else 2
     proc = subprocess.run([str(ffmpeg), '-hide_banner', '-loglevel', 'error', *source, '-map', '0:a:0', '-t',
                            f'{MAX_SECONDS + 1:g}', '-f', 'f32le', '-c:a', 'pcm_f32le', '-ac', str(channels), 'pipe:1'],
@@ -842,9 +944,51 @@ def decode(path, ffmpeg=None):
     if proc.returncode != 0:
         raise SampleError(f"{path.name}: FFmpeg could not decode it: {proc.stderr.decode('utf-8', 'replace')[:300]}")
     x = np.frombuffer(proc.stdout, dtype='<f4').astype(np.float64).reshape(-1, channels)
+    if not np.isfinite(x).all():
+        raise SampleError(f'{path.name}: some of its samples are no numbers')
     if len(x) > MAX_SECONDS * rate:
         raise SampleError(too_long)
     return x, rate
+
+
+def _lasts(probe):
+    """How long (seconds) a file says it is, by what FFmpeg prints of it; None where that is reckoned from its size, or is a film's, which may outlast its sound."""
+    m = re.search(r'^  Duration: (\d+):(\d\d):(\d\d\.\d+)', probe, re.MULTILINE)
+    film = re.search(r'^ *Stream #\d[^\n]*?: Video: (?![^\n]*\(attached pic\))', probe, re.MULTILINE)
+    return 3600 * int(m.group(1)) + 60 * int(m.group(2)) + float(m.group(3)) if m and not film and 'Estimating duration' not in probe else None
+
+
+def share(path):
+    """How much of its sound a file still holds, 0 to 1, by the length that a WAV, an AIFF, a CAF or an MP4 gives it. 1 where that is not said, as in one that was
+    written while it was still being made, and for any other file."""
+    with open(path, 'rb') as f:
+        head, size = f.read(12), os.fstat(f.fileno()).st_size
+        at, held, whole = 12, 0, 0
+        if head[:4] == b'caff':
+            kind, at = 'caf', 8
+        elif head[4:8] in (b'ftyp', b'wide', b'mdat', b'moov', b'free', b'skip'):
+            kind, at = 'mp4', 0
+        else:
+            kind = {(b'RIFF', b'WAVE'): 'wav', (b'FORM', b'AIFF'): 'aiff', (b'FORM', b'AIFC'): 'aiff'}.get((head[:4], head[8:12]))
+        while kind and at + 8 <= size:
+            f.seek(at)
+            a, b, more = f.read(4), f.read(4), f.read(8)
+            if kind == 'mp4':                              # boxes: their length first, with their head in it; 1: it stands after the name; 0: to the end
+                name, front, long = b, 8, int.from_bytes(a, 'big')
+                front, long = (16, int.from_bytes(more, 'big')) if long == 1 else (front, long)
+                long = long - front if long else UNSTATED
+            elif kind == 'caf':
+                name, front, long = a, 12, int.from_bytes(b + more[:4], 'big')
+            else:
+                name, front, long = a, 8, int.from_bytes(b, 'little' if kind == 'wav' else 'big')
+            if long < 0 or long >= UNSTATED:
+                break
+            if name in (b'data', b'SSND', b'mdat'):
+                held, whole = held + max(0, min(long, size - at - front)), whole + long
+                if kind != 'mp4':                          # which may have several
+                    break
+            at += front + long + (long % 2 if kind in ('wav', 'aiff') else 0)
+    return held / whole if whole else 1.0
 
 
 class Library:
@@ -870,6 +1014,11 @@ class Library:
         self.ffmpeg = ffmpeg
         self.files = {(f['library'], f['file']): f for f in self.index['files']}
         self.done, self.sounding = {}, {}
+
+    @functools.cached_property
+    def lying(self):
+        """{where a file lies in its library's folder, in small letters: (pack, file)}."""
+        return {f['path'].casefold(): (f['library'], f['file']) for f in self.index['files']}
 
     def path(self, library, entry):
         """Where a file entry of the pack `library` lies."""
@@ -905,9 +1054,14 @@ class Library:
         path = self.path(library, entry)
         if not path.is_file():
             raise SampleError(f"{path} is missing: fetch or import {library}/{file} again")
-        if _sha256(path.read_bytes()) != entry['sha256']:
-            raise SampleError(f"{path} has changed since it was imported: move it away, then fetch or import {library}/{file} again")
+        self.same(library, file, _sha256(path.read_bytes()))
         return path, entry
+
+    def same(self, library, file, sha256):
+        """Raises SampleError where these are not the bytes of the recording that came into the library."""
+        entry = self.files[library, file]
+        if sha256 != entry['sha256']:
+            raise SampleError(f"{self.path(library, entry)} has changed since it was imported: move it away, then fetch or import {library}/{file} again")
 
     def voiced(self, library, file):
         """Whether the recording is a cry (is_cry); a person's own recordings carry no labels, and nothing is said of them."""
@@ -964,3 +1118,28 @@ class Library:
         if entry.get('title'):
             out['recording'] = entry['title']
         return out
+
+
+def opened(folder, held, ffmpeg=None):
+    """The library in a folder, opened once: `held` keeps it, {} at first. It holds nothing where the folder has none."""
+    top = Path(os.path.realpath(folder))
+    if top not in held:
+        held[top] = Library([top], ffmpeg, option='--library')
+    return held[top]
+
+
+def lies_in(path, held, sha256):
+    """What its library says of a recording that is named by where it lies, as `Library.provenance` has it, or None for a file of no library: as it is named and where
+    it truly lies, for a library may be behind a link, and a pack of it too. SampleError when it is not the one that came into it. `held` as for `opened`."""
+    for path in dict.fromkeys((Path(os.path.realpath(path)), Path(os.path.abspath(path)))):
+        top = path.parent.parent
+        if top not in held:
+            try:
+                ours = SCHEMA in (top / INDEX).read_text(encoding='utf-8', errors='replace')
+            except OSError:                                # as good as every folder has none
+                ours = False
+            held[top] = opened(top, held) if ours else Library([])
+        if key := held[top].lying.get(f'{path.parent.name}/{path.name}'.casefold()):
+            held[top].same(*key, sha256)
+            return held[top].provenance(*key)
+    return None

@@ -29,6 +29,8 @@ def cmd_recipes(args):
                            'params': [p.__dict__ for p in r.params], 'rules': [list(x) for x in r.rules]}
                           for r in items], indent=1))
         return 0
+    if items and not args.name:
+        print('What each value does. `make` also takes seconds= with any of them: how long the sound lasts')
     for r in items:
         kind = ', loop' if r.use == 'loop' else ''
         print(f'{r.name} ({r.category}{kind}, trim {r.trim_db:+.0f} dB): {r.summary}')

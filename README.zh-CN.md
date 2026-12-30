@@ -23,7 +23,9 @@
 
 sfx-skill 是一个 [Agent Skill](https://agentskills.io)，让 AI agent 为你的游戏设计一整套音效。它先定好整组的风格，把每个声音一层一层叠起来（起音、主体、增加厚重感的低频、尾音），做出变体和循环，调到一致的响度，再导出成你的游戏引擎能用的文件。
 
-素材可以是合成的声音、真实的现场录音，或你手上已经有的文件。每个音效都是项目文件里看得懂的设置：过几周想让门再重一点，改那一层就好，不必重做。
+素材可以是合成的声音、真实的现场录音，或你手上已经有的音效。整套设计时，每个音效都是项目文件里看得懂的设置：过几周想让门再重一点，改那一层就好，不必重做。
+
+小活儿一条命令就完成：一个金币声、一组菜单音效，或是别的工具做好的一整包音效。文件直接放进游戏的音效文件夹，音量跟着里面原有的音效，格式也是（WAV、Ogg、MP3 和 FLAC；原有的是 MP3 时，循环音效会存成 WAV，因为 MP3 接不顺），原有的文件不会被改动。每个文件是用什么做的会记在文件夹旁边，下周想把金币声调高一点，照样改得了。
 
 ## 试听
 
@@ -66,7 +68,9 @@ https://github.com/user-attachments/assets/23ff56ba-839f-43e6-ab21-d8557511ab95
 
    > 这个文件夹里是我录的脚步声。去掉噪声，一步一步分开，变成巨人的脚步。
 
-3. 打开 agent 给你的试听页。播放每个音效和它的变体，选“保留”“修改”或“舍弃”，留下意见，再把反馈贴回给 agent。
+   > 把这些音效放进 game/sounds，要跟其他音效搭得起来。
+
+3. 听听看。小音效已经在游戏的文件夹里。想比较的时候，让它做一页试听：任何文件夹里的音效都能播放，你做的标记可以贴回给 agent。设计整套音效时一定会附试听页，每个音效可以选“保留”“修改”或“舍弃”。
 
 ## 从需求到一整套音效
 
@@ -140,7 +144,7 @@ npx skills add owoevan-dev/sfx-skill
 
 或把 `skills/sound-effects` 复制到你的 agent 的 skills 文件夹。
 
-**可选。** PATH 上有 [FFmpeg](https://ffmpeg.org)，才能导出 Ogg、MP3、FLAC，以及导入非 WAV 的音效。装了 [music-production](https://github.com/owoevan-dev/music-skill) skill（来自 music-skill），才能用采样乐器和 Surge XT 做音层。
+**可选。** 装了 [FFmpeg](https://ffmpeg.org)，才能导出 Ogg、MP3、FLAC，以及导入非 WAV 的音效。装了 [music-production](https://github.com/owoevan-dev/music-skill) skill（来自 music-skill），才能用采样乐器和 Surge XT 做音层。
 
 **它会运行、下载和发送什么。** skill 在你的电脑上运行自己的 Python 脚本，以及你已安装的 FFmpeg，全程离线渲染。只有在你同意下载录音时才会联网，来源是本项目的 Release 或数据集在 Zenodo 的页面，每个文件都会比对公开的校验码。它不会发送你的任何东西；和一般下载一样，对方网站看得到你的网络地址和请求了哪些文件。详见 [PRIVACY.md](PRIVACY.md) 和 [SECURITY.md](SECURITY.md)。
 
@@ -167,7 +171,7 @@ npx skills add owoevan-dev/sfx-skill
 只用合成的话，不需要其他东西。现实里存在的声音从录音做起，录音有两种：
 
 - **FSD50K。** 本项目的 Release 收录了 [FSD50K](https://doi.org/10.5281/zenodo.4060432) 的一部分。这是西班牙庞培法布拉大学音乐技术研究组公开的研究数据集。收录的 6,718 段录音，都是作者在 [Freesound](https://freesound.org) 上以 CC0 贡献到公有领域、并经过本 skill 质量筛选的录音；读过说明后，来源、使用条件或内容仍有疑虑的一律不收。用它们做出来的音效不需要标注来源。Release 里列出每段录音的标题和页面，以及作者名称（名称是 email 的除外）。
-- **你已经有的音效。** 把文件夹或 zip 交给 agent（“用这些脚步声”），它就会导入。agent 会把随附的许可内容拿给你确认一次。之后用到它们的渲染、试听页和导出，都会写出许可的要求并列出作者。包里附的版权或免责声明，分享成品时要由你一并附上：导入时留下的文件在音效库里，其他的在你原来的包里。
+- **你已经有的音效。** 把文件夹或 zip 交给 agent。要拿它们做新的音效时（“用这些脚步声”），它会先导入，并把随附的许可内容拿给你确认一次。之后用到它们的渲染、试听页和导出，都会写出许可的要求并列出作者。只是要放进游戏的话，它会告诉你里面附了哪些许可说明。包里附的版权或免责声明，分享成品时要由你一并附上：导入时留下的文件在音效库里，其他的在你原来的包里。
 
 如果这里面有你的录音，或用到了你的作品，而你不希望被收录，请[开一个 issue](https://github.com/owoevan-dev/sfx-skill/issues/new?template=remove_recording.yml)，我们会尽快从发布版中去掉。不需要 Freesound 账号。
 
@@ -184,7 +188,7 @@ npx skills add owoevan-dev/sfx-skill
 <details>
 <summary><b>怎么测试的</b></summary>
 
-每次改动都会在 Linux（Python 3.10 到 3.14）、macOS 和 Windows 上跑测试：渲染每个配方、测量结果，并拿响度计和 FFmpeg 对照。CI 还会在各系统渲染同一个项目并逐采样比对，在 Chromium、Firefox 和 WebKit 打开试听页，并把 Godot 导出实际导入 Godot。
+每次改动都会在 Linux（Python 3.10、3.13、3.14）、macOS 和 Windows 上跑测试：渲染每个配方、测量结果，并拿响度计和 FFmpeg 对照。CI 还会在各系统渲染同一个项目并逐采样比对，在 Chromium、Firefox 和 WebKit 打开试听页，并把 Godot 导出实际导入 Godot。
 
 光看测试结果，判断不出音效好不好，得实际听过才知道。
 
@@ -199,11 +203,9 @@ npx skills add owoevan-dev/sfx-skill
 
 **需要网络或 GPU 吗？** 只有下载录音时需要网络，每段只要下载一次。渲染全程在 CPU 上离线完成。
 
-**可以用我自己的音效吗？** 可以，把 WAV、FLAC、Ogg、MP3 或 AIFF 的文件夹或 zip 交给 agent 就好。
+**可以用我自己的音效吗？** 可以，把 WAV、FLAC、Ogg、MP3、AIFF、M4A 或 Opus 的文件夹或 zip 交给 agent 就好。让它留着，就会收进这个 skill 在你电脑上的音效库，记下每个的长度、音量和许可，下一个游戏说名字就能拿来用。
 
-**我的 agent 本来就能做音效，还需要它吗？** 只要一两个简单的声音，可能不需要。要做一整套、之后还会一直改，或要交代每段录音的许可时，它才帮得上忙。
-
-**它会用 AI 生成声音吗？** skill 本身没有音频生成模型，声音来自合成、录音和你给的文件。用其他工具做的声音也能交给它编辑，只要你有权使用。
+**我的 agent 本来就能做音效，还需要它吗？** 要把手上的音效放进游戏、想把音效留着下个游戏再用、想用真实录音而且每段的许可都要交代清楚、想先听几个再挑，或是整套做好之后还会一直改，它都帮得上忙。只要一两个简单的声音，或是从零做一大批小音效，让 agent 自己做就可以了。
 
 **一定要下载录音吗？** 不用。界面、复古、科幻和魔法音效都是合成的。现实里存在的声音（人、动物、门、脚步、金属、水）会从真实录音做起，agent 会先问你一次，说明要几段、一共多大。你说不要，它就改用合成，并告诉你是哪几个。
 
@@ -225,7 +227,8 @@ npx skills add owoevan-dev/sfx-skill
 
 | | |
 |---|---|
-| [SKILL.md](skills/sound-effects/SKILL.md) | agent 遵循的工作流程和所有命令 |
+| [SKILL.md](skills/sound-effects/SKILL.md) | agent 最先读的一页，有小活儿用的命令 |
+| [designing.md](skills/sound-effects/references/designing.md) | agent 怎么一层一层设计整套音效，以及所有命令 |
 | [sound-design.md](skills/sound-effects/references/sound-design.md) | 如何根据需求设计一整套音效，包括整体风格、各个音效的音层和录音的用法 |
 | [project-format.md](skills/sound-effects/references/project-format.md) | 项目文件格式 |
 | [categories.md](skills/sound-effects/references/categories.md)、[ui-sounds.md](skills/sound-effects/references/ui-sounds.md) | 配方、它们遵循的规则和来源 |

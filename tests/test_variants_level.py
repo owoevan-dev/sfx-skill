@@ -140,6 +140,21 @@ class Level(unittest.TestCase):
         self.assertLessEqual(limited, 6.0 + 0.05)                      # by no more than the limit
         self.assertAlmostEqual(loud, out[6.0][1]['tone'][0], delta=0.1)  # and still matches the set's loudness
 
+    def test_a_files_peaks_are_not_read_again_for_every_gain_that_is_tried(self):
+        """The search for a limited file's gain tries a dozen of them; reading the peaks again for each made a loop take minutes. They are read once for
+        the level the file reaches, once for the level the others would reach without the sound that holds them down, once for the search and once for the file."""
+        from unittest import mock
+        from sfxlib import dsp, render
+        burst = [{'source': {'type': 'noise', 'color': 'white'}, 'length': 0.004, 'env': [[0, 1.0], [0.004, 0.0]]},
+                 {'source': {'type': 'osc', 'wave': 'sine'}, 'length': 0.3, 'pitch': 200.0, 'gain_db': -20.0}]
+        sounds = [{'id': 'tone', 'category': 'ui', 'layers': [{'source': {'type': 'osc', 'wave': 'sine'}, 'length': 0.5, 'pitch': 440.0}]},
+                  {'id': 'click', 'category': 'ui', 'layers': burst},
+                  {'id': 'bed', 'category': 'ambience', 'use': 'loop', 'loop': {'seconds': 1}, 'channels': 2, 'layers': burst}]
+        proj = project.validate({'schema': 'sound-effects/1', 'title': 't', 'variants': 1, 'sounds': sounds})
+        with mock.patch.object(dsp, 'upsample', side_effect=dsp.upsample) as read:
+            render.render(proj, helpers.scratch('level_reads') / 'r')
+        self.assertLessEqual(read.call_count, 4 * 3)            # the click's one channel and the bed's two
+
     def test_limiting_lopsided_sounds_leaves_no_offset(self):
         """A limiter takes more off a waveform's taller polarity (a driven narrow pulse), which leaves an offset that the
         render's own DC block, run before the level step, cannot see. The level step's limiter holds its gain across the

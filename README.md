@@ -23,7 +23,9 @@
 
 sfx-skill is an [Agent Skill](https://agentskills.io) that lets an AI agent design a full set of sound effects for your game. It settles a style for the set, builds each sound in layers (an attack, a body, a low layer for weight, a tail), makes variants and loops, brings everything to one loudness and exports the files for your engine.
 
-The material can be synthesis, real field recordings or files you already have. Every sound is a readable entry in a project file: when a door should be heavier three weeks later, the agent changes that layer instead of starting over.
+The material can be synthesis, real field recordings or sounds you already have. In a set, every sound is a readable entry in a project file: when a door should be heavier three weeks later, the agent changes that layer instead of starting over.
+
+Small jobs take one command: a coin, a set of menu sounds, or a folder of clips from another tool. The files go straight into your game's sound folder, as loud as the sounds already there and in the same format (WAV, Ogg, MP3 or FLAC; if yours are MP3, loops come as WAV, since an MP3 can't repeat without a gap). Your own files stay as they are. A record beside the folder says what each new file was made from, so the agent can still make that coin a little higher next week.
 
 ## Listen
 
@@ -66,7 +68,9 @@ These sounds and their project files are CC0. They are on the release [examples-
 
    > These are footsteps I recorded. Take the noise out, separate the steps and turn them into a giant's.
 
-3. Open the audition page the agent gives you. Play each sound and its variants, mark it keep, change or drop, leave a note, and paste the feedback back to the agent.
+   > Put these clips into game/sounds so they fit in with the rest.
+
+3. Listen. Small sounds are already in your game's folder. When you want to compare, ask for a page: it plays any folder of sounds, and what you mark there can be pasted back to the agent. A designed set always comes with its audition page, where you mark each sound keep, change or drop.
 
 ## From a request to a whole set
 
@@ -140,7 +144,7 @@ npx skills add owoevan-dev/sfx-skill
 
 Or copy `skills/sound-effects` into your agent's skills folder.
 
-**Optional.** [FFmpeg](https://ffmpeg.org) on the PATH for Ogg, MP3 and FLAC exports and for importing sounds that are not WAV. An installed [music-production](https://github.com/owoevan-dev/music-skill) skill (from music-skill) for layers played on sampled instruments and on Surge XT.
+**Optional.** [FFmpeg](https://ffmpeg.org) for Ogg, MP3 and FLAC exports and for importing sounds that are not WAV. An installed [music-production](https://github.com/owoevan-dev/music-skill) skill (from music-skill) for layers played on sampled instruments and on Surge XT.
 
 **What it runs, fetches and sends.** The skill runs its Python scripts and, if you have it, FFmpeg, on your computer, and renders offline. It goes online only when you agree to download recordings, from this project's release or from the dataset's record on Zenodo, and every file is checked against a published checksum. It sends nothing of yours; as with any download, the site sees your network address and which files were asked for. See [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md).
 
@@ -167,7 +171,7 @@ More requests to try:
 Synthesis needs nothing else. For real-world sounds, the skill starts with recordings from two sources:
 
 - **FSD50K.** This project's release carries a selection from [FSD50K](https://doi.org/10.5281/zenodo.4060432), the open research dataset from the Music Technology Group of Universitat Pompeu Fabra: the 6,718 screened recordings whose authors dedicated them to the public domain (CC0) on [Freesound](https://freesound.org), leaving out those whose source, terms of use or content left room for doubt when their descriptions were read. Sounds made with them need no credit. The release lists every recording's title and page, and its author unless the name is an email address.
-- **Sounds you already have.** Hand the agent a folder or a zip ("use these footsteps") and it imports them. The agent shows you the licence text that came with them and asks you to confirm it once. Every render, page and export made with them then says what the licence asks for and gives the credits. A copyright or warranty notice that came in the pack is yours to pass on: the documents the import kept are in the library, any others in the pack as you got it.
+- **Sounds you already have.** Hand the agent a folder or a zip. To build new sounds from them ("use these footsteps"), it imports them. It shows you the licence text that came with them and asks you to confirm it once. Every render, page and export made with them then says what the licence asks for and gives the credits. If they only have to fit into your game, it tells you of any licence text that came with them. A copyright or warranty notice that came in the pack is yours to pass on: the documents the import kept are in the library, any others in the pack as you got it.
 
 If one of these recordings is yours or holds your work and you would rather it were not included, [open an issue](https://github.com/owoevan-dev/sfx-skill/issues/new?template=remove_recording.yml) and it will come out of the release as soon as we can. You don't need a Freesound account.
 
@@ -184,7 +188,7 @@ The people who made these recordings shared them for free. If the skill is usefu
 <details>
 <summary><b>How it is tested</b></summary>
 
-Every change runs the tests on Linux (Python 3.10 to 3.14), macOS and Windows. They render every recipe, measure the results and check the loudness meter against FFmpeg's. CI also renders one project on each system and compares the files sample by sample, opens the audition page in Chromium, Firefox and WebKit, and imports a Godot export into Godot itself.
+Every change runs the tests on Linux (Python 3.10, 3.13 and 3.14), macOS and Windows. They render every recipe, measure the results and check the loudness meter against FFmpeg's. CI also renders one project on each system and compares the files sample by sample, opens the audition page in Chromium, Firefox and WebKit, and imports a Godot export into Godot itself.
 
 None of this can tell whether a sound is good; for that you have to listen.
 
@@ -199,11 +203,9 @@ None of this can tell whether a sound is good; for that you have to listen.
 
 **Does it need the internet or a GPU?** The internet only to download recordings, each of them once. Rendering runs offline on the CPU.
 
-**Can I use my own sounds?** Yes: hand the agent a folder or a zip of WAV, FLAC, Ogg, MP3 or AIFF files.
+**Can I use my own sounds?** Yes: hand the agent a folder or a zip of WAV, FLAC, Ogg, MP3, AIFF, M4A or Opus files. Ask it to keep them, and they go into the skill's own library on your computer, with each one's length, level and licence. In your next game you can use them by name.
 
-**My agent can already make sounds. Do I need this?** For one or two simple sounds, probably not. It helps when you need a whole set, when you will keep changing it, or when you have to account for the licence of every recording.
-
-**Does it generate sounds with AI?** The skill contains no audio-generation model. Its sounds come from synthesis, recordings and the files you give it. It can also edit sounds made with other tools, as long as you may use them.
+**My agent can already make sounds. Do I need this?** It helps when sounds you already have need to fit into your game, when you want to keep them for the next one, when you want real recordings with each one's licence on record, when you'd like a few to choose from, or when you keep changing a whole set. For one or two simple sounds, or a big batch made from nothing, your agent alone will do.
 
 **Do I need the recordings?** No. Interface, retro, sci-fi and magic sounds are synthesized. Real-world sounds (people, animals, doors, footsteps, metal, water) start from recordings, and the agent asks you once for the set, saying how many and how large. If you say no, it synthesizes those too and tells you which.
 
@@ -225,7 +227,8 @@ None of this can tell whether a sound is good; for that you have to listen.
 
 | | |
 |---|---|
-| [SKILL.md](skills/sound-effects/SKILL.md) | The workflow the agent follows, and every command |
+| [SKILL.md](skills/sound-effects/SKILL.md) | What the agent reads first: one page, with the commands for small jobs |
+| [designing.md](skills/sound-effects/references/designing.md) | How the agent designs a set in layers, and every command |
 | [sound-design.md](skills/sound-effects/references/sound-design.md) | How to design a set from a brief: its shared style, each sound's layers, and recordings |
 | [project-format.md](skills/sound-effects/references/project-format.md) | The project file |
 | [categories.md](skills/sound-effects/references/categories.md), [ui-sounds.md](skills/sound-effects/references/ui-sounds.md) | The recipes, with the rules they follow and their sources |

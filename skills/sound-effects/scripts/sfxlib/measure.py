@@ -11,6 +11,9 @@ STRIKE_REL_DB = -12.0     # a sound lands at its first millisecond within 12 dB 
 ENDING_MS = 1.0           # an ending counts as cut when its last millisecond still reaches ...
 ENDING_REL_DB = -40.0     # ... within 40 dB of the peak
 CLIP = 0.999              # samples at or beyond this magnitude count as clipped
+RAMP, STEP_DB = ' .:-=+*#%@', 4.5   # a level in one sign: each is this much softer than the next
+SHAPE = 30                # signs along a sound
+TONE_SHARE = 0.25         # a stretch has a pitch when this share of its power lies about one frequency
 BANDS_HZ = (150.0, 5000.0)  # low / mid / high split (the pitch range Brewster, Wright and Edwards give for earcons)
 
 
@@ -27,6 +30,44 @@ def _envelope(x):
 def peak_db(x):
     peak = float(np.max(_envelope(x))) if len(x) else 0.0
     return 20 * math.log10(peak) if peak > 0 else -np.inf
+
+
+def shape(x):
+    """The level along a sound as SHAPE signs of text: `@` where it is loudest, a space where it is 40 dB softer, over 5 ms at a time."""
+    x = _frames(x)
+    if not len(x):
+        return ' ' * SHAPE
+    w = min(RATE // 200, len(x))
+    total = np.concatenate([[0.0], np.cumsum(np.mean(np.square(x), axis=1))])
+    power = np.maximum(total[w:] - total[:-w], 0.0)
+    if power.max() <= 0:
+        return ' ' * SHAPE
+    db = 10 * np.log10(np.maximum(power / power.max(), 1e-12))
+    edges = np.linspace(0, len(x), SHAPE + 1)
+    at = np.clip(np.stack([edges[:-1], np.maximum(edges[1:], edges[:-1] + 1)]).astype(int) - w // 2, 0, len(db) - 1)
+    return ''.join(RAMP[max(0, len(RAMP) - 1 - int(-float(db[a:b + 1].max()) / STEP_DB))] for a, b in at.T)
+
+
+def pitches(x):
+    """The strongest frequency in each fifth of a sound, in whole Hz: `~` for noise, `-` where next to nothing sounds."""
+    x = _frames(x)
+    loud = np.max([np.sum(np.square(part)) / max(len(part), 1) for part in np.array_split(x, 5)]) if len(x) else 0.0
+    out = []
+    for part in np.array_split(x, 5):
+        if len(part) < 16 or loud <= 0 or np.mean(np.sum(np.square(part), axis=1)) < loud * 1e-4:
+            out.append('-')
+            continue
+        size = 2 ** max(14, math.ceil(math.log2(len(part))))
+        power = np.sum(np.abs(np.fft.rfft(part * np.hanning(len(part))[:, None], size, axis=0)) ** 2, axis=1)
+        power[:int(30 * size / RATE)] = 0.0
+        k = int(np.argmax(power))
+        near = int(3 * size / len(part)) + 1                       # the main lobe of the window
+        if np.sum(power[max(0, k - near):k + near + 1]) < TONE_SHARE * np.sum(power) or k == len(power) - 1:
+            out.append('~')
+            continue
+        a, b, c = np.log(np.maximum(power[k - 1:k + 2], 1e-300))   # the top of the lobe lies between its bins
+        out.append(int(round((k + (0.5 * (a - c) / (a - 2 * b + c) if a - 2 * b + c < 0 else 0.0)) * RATE / size)))
+    return out
 
 
 def onset_ms(x):

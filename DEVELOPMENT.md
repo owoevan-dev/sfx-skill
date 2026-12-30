@@ -18,8 +18,8 @@ work/                      scratch output of tools and tests (not committed, nev
 
 - Python 3.10 or later with NumPy, the same as music-production. No other package.
 - For FLAC, Ogg and MP3 exports and decoding recordings that are not WAV: an FFmpeg (`--ffmpeg`,
-  `SFX_SKILL_FFMPEG`, the one music-production's configuration names, or `ffmpeg` on the PATH). For instrument and Surge
-  layers and their tests: an installed music-production skill, its FluidSynth, sample banks and Surge XT (see
+  `SFX_SKILL_FFMPEG`, the one music-production's configuration names, or `ffmpeg` on the PATH or where a package manager
+  puts it). For instrument and Surge layers and their tests: an installed music-production skill, its FluidSynth, sample banks and Surge XT (see
   [MUSIC_PRODUCTION_CONTRACT.md](MUSIC_PRODUCTION_CONTRACT.md)). For sample layers on real recordings: a library
   holding the release's packs (`sfx.py samples --library LIB --download-fsd50k DATA`, 2.9 GB), which the worked
   example and its render test use. Without them those tests are skipped.
@@ -49,7 +49,8 @@ python tools/check_all.py --quick    # without the tests that call FFmpeg or mus
   test catches it.
 - Scripts and tests write into their own folders and never delete files. The skill's `clean` command lists first and,
   only with `--trash`, moves whole folders into the project's `.sfx-trash`, which it never empties; a test checks that
-  the skill holds no call that deletes a file. Scratch folders under `work/` are cleared by hand.
+  the skill holds no call that deletes a file, but for one function in `folder.py` that takes away the drafts `make` and `fit`
+  have just written. Scratch folders under `work/` are cleared by hand.
 - `tests/test_export.py` also imports a Godot export into Godot itself when it finds a Godot 4 console build
   (`SFX_TEST_GODOT`, or `work/godot/bin/`; from the engine's official releases, its SHA-512 checked); without it that
   test is skipped. `SFX_TEST_REQUIRE=ffmpeg,node,godot`, as CI sets it, makes a missing tool a failure instead.

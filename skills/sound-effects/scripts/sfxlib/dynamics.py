@@ -88,13 +88,16 @@ def running_min(values, width):
     return np.minimum(m[:n], m[width - span:width - span + n])
 
 
-def _limit_gain(frames, ceiling, width, release, hold=0):
-    n = len(frames)
-    factor = dsp.FACTOR
+def peaks(frames):
+    """How far the wave of `frames` (n x channels) reaches at each sample and up to the next: the largest of the channels, four times oversampled."""
     peak = np.max(np.abs(frames), axis=1)
     for c in range(frames.shape[1]):
-        up = np.abs(dsp.upsample(frames[:, c]))
-        peak = np.maximum(peak, up[:n * factor].reshape(n, factor).max(axis=1))
+        peak = np.maximum(peak, np.abs(dsp.upsample(frames[:, c])).reshape(-1, dsp.FACTOR).max(axis=1))
+    return peak
+
+
+def _limit_gain(peak, ceiling, width, release, hold=0):
+    n = len(peak)
     need = np.minimum(1.0, ceiling / np.maximum(peak, 1e-12))
     # every sample of the look-ahead window [i, i + 2 width) needs at most `held`; averaging `held` over the width
     # before i keeps the gain under every sample's need and makes its fall a ramp
@@ -109,14 +112,15 @@ def _limit_gain(frames, ceiling, width, release, hold=0):
     return np.array(out)
 
 
-def limit(x, ceiling_dbtp=-1.0, lookahead_ms=1.5, release_ms=60.0, tries=4, hold_ms=0.0, span=None):
+def limit(x, ceiling_dbtp=-1.0, lookahead_ms=1.5, release_ms=60.0, tries=4, hold_ms=0.0, span=None, read=None):
     """x (n, or n x channels) with its true peak held under ceiling_dbtp; returns (y, largest gain reduction in dB, over
     the frames `span` (start, end) when a caller keeps only those).
     The gain is computed from the four-times oversampled peaks; should the gained signal's own true peak still pass
     the ceiling by a hair, the target is lowered by that much and the gain computed again (at most `tries` times).
     hold_ms keeps the gain down that long after each peak before the release begins: held for more than a period of a
     low, lopsided wave, the gain no longer dips at every tall peak and recovers in the troughs, which would take more
-    off one polarity than the other and leave an offset."""
+    off one polarity than the other and leave an offset.
+    `read` is what `peaks` gives for x, from a caller that has it."""
     frames = np.asarray(x, dtype=np.float64)
     mono = frames.ndim == 1
     frames = frames[:, None] if mono else frames
@@ -126,8 +130,9 @@ def limit(x, ceiling_dbtp=-1.0, lookahead_ms=1.5, release_ms=60.0, tries=4, hold
     release = _coefficient(release_ms / 1000)
     hold = max(0, int(round(hold_ms / 1000 * RATE)))
     target = float(ceiling_dbtp)
+    read = peaks(frames) if read is None else read
     for _ in range(tries):
-        gain = _limit_gain(frames, 10 ** (target / 20), width, release, hold)
+        gain = _limit_gain(read, 10 ** (target / 20), width, release, hold)
         y = frames * gain[:, None]
         over = loudness.true_peak_db(y) - ceiling_dbtp
         if over <= 0:

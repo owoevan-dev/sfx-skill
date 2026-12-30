@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 
 import helpers  # noqa: F401
-from sfxlib import filters, fx, noise, project, synth
+from sfxlib import dsp, filters, fx, loudness, noise, project, synth
 
 RATE = 48000
 
@@ -147,6 +147,20 @@ def band_db(y, low, high):
     power = np.abs(np.fft.rfft(y)) ** 2
     hz = np.fft.rfftfreq(len(y), 1 / RATE)
     return 10 * math.log10(power[(hz >= low) & (hz < high)].sum())
+
+
+class SameFiles(unittest.TestCase):
+    def test_oversampling_keeps_its_last_digits(self):
+        """0.6 read a driven sound's oversampled wave by a quicker way for a while: the same but for the last digits, and one punch in eighty was another file than 0.5.3's by a 24-bit step."""
+        x = np.random.default_rng(3).standard_normal(9000) * np.exp(-np.arange(9000) / 1500)
+        taps = dsp.fir_lowpass(dsp.CUTOFF_HZ, dsp.RATE * dsp.FACTOR, dsp.TAPS) * dsp.FACTOR
+        stuffed = np.zeros(len(x) * dsp.FACTOR)
+        stuffed[::dsp.FACTOR] = x
+        first = (dsp.TAPS - 1) // 2
+        np.testing.assert_array_equal(dsp.upsample(x), dsp.fft_convolve(stuffed, taps)[first:first + len(stuffed)])
+        quicker = np.stack(list(loudness._phases(x, taps, dsp.FACTOR)), axis=1).reshape(-1)[first:first + len(stuffed)]
+        np.testing.assert_allclose(quicker, dsp.upsample(x), atol=1e-12)
+        self.assertFalse(np.array_equal(quicker, dsp.upsample(x)))                                # so the test above would see it
 
 
 class EqShelves(unittest.TestCase):

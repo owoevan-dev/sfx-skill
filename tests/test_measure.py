@@ -83,5 +83,39 @@ class Stereo(unittest.TestCase):
         self.assertLess(opposite['mono_sum_change_db'], -60)
 
 
+
+class InALine(unittest.TestCase):
+    """What a sound looks like in one line of text: agents drew it for themselves, after every sound."""
+
+    def tone(self, hz, seconds, fall=None):
+        t = np.arange(int(seconds * 48000)) / 48000
+        return 0.5 * np.sin(2 * np.pi * hz * t) * (np.exp(-t / fall) if fall else 1.0)
+
+    def test_the_level_along_it(self):
+        self.assertEqual(measure.shape(self.tone(500, 0.6)), '@' * 30)
+        fall = measure.shape(self.tone(500, 0.6, fall=0.1))                     # 8.7 dB in each tenth of a second
+        self.assertEqual(sorted(fall, key=measure.RAMP.index, reverse=True), list(fall))
+        self.assertEqual((fall[0], fall[5], fall[10], fall[-1]), ('@', '%', '*', ' '))
+        beeps = np.concatenate([self.tone(500, 0.1), np.zeros(4800), self.tone(500, 0.1) * 0.1])[:, None]
+        self.assertRegex(measure.shape(beeps), r'^@{10,11} {8,9}[+=]{10,11}$')
+        self.assertEqual(measure.shape(np.zeros((4800, 2))), ' ' * 30)
+        self.assertEqual(len(measure.shape(self.tone(500, 0.004))), 30)
+
+    def test_the_pitch_along_it(self):
+        up = np.concatenate([self.tone(590, 0.2), self.tone(885, 0.3)])
+        self.assertEqual(measure.pitches(up), [590, 590, 885, 885, 885])
+        for hz in (100, 440, 3000, 9000):
+            for seconds in (0.06, 0.5):
+                for got in measure.pitches(np.repeat(self.tone(hz, seconds)[:, None], 2, axis=1)):
+                    self.assertAlmostEqual(got, hz, delta=0.02 * hz + 1)
+        noise = np.random.default_rng(1).normal(0, 0.1, 24000)
+        self.assertEqual(measure.pitches(noise), ['~'] * 5)
+        self.assertEqual(measure.pitches(np.concatenate([self.tone(500, 0.2), 0.003 * self.tone(500, 0.2)]))[-2:], ['-', '-'])
+        opposite = np.stack([self.tone(700, 0.3), -self.tone(700, 0.3)], axis=1)            # its channels cancel, and it has a pitch all the same
+        self.assertEqual(measure.pitches(opposite), [700] * 5)
+        self.assertEqual(measure.pitches(np.zeros(4800)), ['-'] * 5)
+        self.assertEqual(len(measure.pitches(self.tone(500, 0.001))), 5)
+
+
 if __name__ == '__main__':
     unittest.main()

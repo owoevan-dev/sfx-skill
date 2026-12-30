@@ -1,4 +1,4 @@
-"""WAV files: the reader (info, read) is music-production's; the writer (write) is this skill's.
+"""WAV files: the reader (info, read) is music-production's; the writer (write) and `bare` are this skill's.
 
 Reader: copied unchanged from music-production 0.8.0 (main ba4338a), scripts/musiclib/wavfile.py, which describes it as
 a bounded RIFF/WAVE reader for any rate, PCM 8/16/24/32-bit or float32, returning float32 frames and the forward loops
@@ -10,6 +10,8 @@ of a `smpl` chunk as [start, end) frame pairs.
 import struct
 from pathlib import Path
 import numpy as np
+
+SOUND = (b'fmt ', b'fact', b'data', b'smpl')               # the parts of a WAV that are its sound
 
 def info(path, max_bytes=2_000_000_000):
     path = Path(path)
@@ -104,6 +106,20 @@ def _info_of(data, name):
     if channels not in (1, 2) or not 8000 <= rate <= 192000 or align != channels * bits // 8 or (tag, bits) not in ((1, 8), (1, 16), (1, 24), (1, 32), (3, 32)):
         raise ValueError(f'Unsupported WAV layout in {name}')
     return {'path': name, 'tag': tag, 'channels': channels, 'rate': rate, 'bits': bits, 'offset': chunk[0], 'frames': chunk[1] // align, 'loops': []}
+
+
+def bare(data):
+    """A WAV's bytes without what it holds beside its sound: its format, its sound and its loops, as `encode` writes them."""
+    at, kept = 12, []
+    while at + 8 <= len(data):
+        name, long = data[at:at + 4], int.from_bytes(data[at + 4:at + 8], 'little')
+        held = data[at + 8:at + 8 + long]
+        if name == b'smpl':                                # its loops, without what a sampler keeps for itself behind them
+            held = held[:32] + bytes(4) + held[36:36 + 24 * int.from_bytes(held[28:32], 'little')]
+        kept += [name + len(held).to_bytes(4, 'little') + held + bytes(len(held) % 2)] if name in SOUND and (name != b'smpl' or long >= 36) else []
+        at += 8 + long + long % 2
+    held = b'WAVE' + b''.join(kept)
+    return b'RIFF' + len(held).to_bytes(4, 'little') + held
 
 
 def _samples(raw, i):

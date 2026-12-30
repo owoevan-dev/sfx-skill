@@ -298,7 +298,7 @@ class Searching(unittest.TestCase):
             before = told('--library', self.library, '--find', 'clip')[1]
         code, out, _ = told('--library', self.library, '--find', 'clip')
         self.assertEqual(code, 0, out)
-        self.assertTrue(out.startswith(before.split('A layer plays one')[0]), out)
+        self.assertTrue(out.startswith(before.split("Into a game's folder")[0]), out)
         self.assertEqual(sorted(self.rows(before)), ['fsd50k-dev/201', 'fsd50k-eval/100'])
         self.assertEqual(len(self.rows(out)), 12)
         self.assertEqual(len(set(self.rows(out))), 12)

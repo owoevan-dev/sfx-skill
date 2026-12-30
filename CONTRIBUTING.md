@@ -18,9 +18,9 @@ Write in any language you like.
 
 Pull requests from outside the project are closed for now. If you have a fix, describe it in an issue or paste the patch there. When an idea or a patch from an issue is used, the changelog says whose it was. By posting a patch you agree that it may be used under the project's MIT licence.
 
-## What the project will not take
+## What won't be added
 
-- An audio-generation model inside the skill. Sounds are designed, not generated.
+- An audio-generation model inside the skill.
 - Recordings under NC, ND or unclear licences, or sounds taken from commercial libraries.
 - Other people's sound packs, even free ones: we would rather send users to their creators.
 

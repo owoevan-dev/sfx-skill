@@ -92,23 +92,34 @@ LIMIT_HOLD_MS = 25.0      # a period of 40 Hz: the gain stays down across a low 
 OFFSET_MARGIN = 0.8       # a limited file's offset is kept under this share of the check's DC flag
 
 
-def _limit(audio, ceiling, is_loop):
-    """The true-peak limiter on a file, its gain held for LIMIT_HOLD_MS; a loop is limited as it plays on (its period
-    repeated three times, the middle one kept), so its join stays seamless."""
-    if not is_loop:
-        return dynamics.limit(audio, ceiling, hold_ms=LIMIT_HOLD_MS)
-    n = len(audio)
-    y, reduction = dynamics.limit(np.tile(audio, (3, 1)), ceiling, hold_ms=LIMIT_HOLD_MS, span=(n, 2 * n))
-    return y[n:2 * n], reduction
+def _at(it, ceiling):
+    """A file at any gain (dB): a function that gives (its frames, limited under the ceiling if they pass it; dB of peak reduction).
+    The true-peak limiter holds its gain for LIMIT_HOLD_MS; a loop is limited as it plays on (its period three times, the middle one kept),
+    so its join stays seamless. The peaks the limiter goes by are read once, at the first gain that needs them, and scaled from then on: read
+    again at every gain a search tries, they were most of a loop's render."""
+    audio, n = it['audio'], len(it['audio'])
+    first, times = (n, 3) if it['sound'].get('loop') else (0, 1)
+    read = []
+
+    def at(gain_db):
+        gain = 10 ** (gain_db / 20)
+        if it['true_peak'] + gain_db <= ceiling:
+            return audio * gain, 0.0
+        plays = np.tile(audio, (times, 1))
+        if not read:
+            read.append(dynamics.peaks(plays))
+        y, reduction = dynamics.limit(plays * gain, ceiling, hold_ms=LIMIT_HOLD_MS, span=(first, first + n), read=read[0] * gain)
+        return y[first:first + n], reduction
+    return at
 
 
-def _offset_free_limit(it, ceiling):
+def _offset_free_limit(it, at, ceiling):
     """The most a file may be limited without leaving an offset the check would flag: a limiter still takes a little
     more off the taller polarity of a lopsided wave, so its own limit is halved until limiting it in full leaves an
     offset under OFFSET_MARGIN of check.DC_FLAG (none below a quarter of a dB)."""
     allowed = it['limit_db']
     while allowed >= 0.25:
-        y, _ = _apply(it, ceiling + allowed - it['true_peak'], ceiling)
+        y, _ = at(ceiling + allowed - it['true_peak'])
         if abs(measure.dc_offset(y)) <= OFFSET_MARGIN * check.DC_FLAG:
             return allowed
         allowed /= 2
@@ -124,15 +135,6 @@ def _loudness(y, is_loop):
     return -math.inf if value is None else value
 
 
-def _apply(it, gain_db, ceiling):
-    """(the file at gain_db, limited under the ceiling if it passes it; dB of peak reduction)."""
-    is_loop = bool(it['sound'].get('loop'))
-    y = it['audio'] * 10 ** (gain_db / 20)
-    if it['true_peak'] + gain_db <= ceiling:
-        return y, 0.0
-    return _limit(y, ceiling, is_loop)
-
-
 def _capped_target(items, target, limited_by, ceiling):
     """(the set's level, the file that sets it) once each file that passes the ceiling is held to the loudness it keeps
     when its peaks give up all of its limit."""
@@ -140,9 +142,10 @@ def _capped_target(items, target, limited_by, ceiling):
         trim = float(it['sound']['trim_db'])
         if it['true_peak'] + target + trim - it['loudness'] <= ceiling:
             continue
-        it['limit_db'] = _offset_free_limit(it, ceiling)
+        at = _at(it, ceiling)
+        it['limit_db'] = _offset_free_limit(it, at, ceiling)
         g_max = ceiling + it['limit_db'] - it['true_peak']
-        cap = _loudness(_apply(it, g_max, ceiling)[0], bool(it['sound'].get('loop'))) - trim
+        cap = _loudness(at(g_max)[0], bool(it['sound'].get('loop'))) - trim
         if cap < target:
             target, limited_by = cap, it['key']
     return target, limited_by
@@ -183,9 +186,10 @@ def _refine(items, plan, ceiling):
             gains[it['key']] = lo
             continue
         hi = ceiling + it['limit_db'] - it['true_peak']
+        at = _at(it, ceiling)
         for _ in range(30):
             mid = (lo + hi) / 2
-            if _loudness(_apply(it, mid, ceiling)[0], loop_of[it['key']]) < want:
+            if _loudness(at(mid)[0], loop_of[it['key']]) < want:
                 lo = mid
             else:
                 hi = mid
@@ -193,6 +197,16 @@ def _refine(items, plan, ceiling):
                 break
         gains[it['key']] = hi
     return target, gains, limited_by
+
+
+def to_level(audio, want, loop=False, ceiling=-1.0, limit_db=level.DEFAULT_LIMIT_DB):
+    """(one file's frames at the loudness `want`, by itself; the loudness they have; dB taken off its peaks): as near as at most `limit_db` off its peaks
+    lets it come under the ceiling."""
+    it = {'key': '', 'audio': audio, 'sound': {'loop': loop, 'trim_db': 0.0}, 'limit_db': limit_db, 'loudness': _loudness(audio, loop),
+          'true_peak': (loudness.loop_true_peak_db if loop else loudness.true_peak_db)(audio)}
+    got, gains, _ = _refine([it], {'target_lufs': want, 'limited_by': None}, ceiling)
+    y, off = _at(it, ceiling)(gains[''])
+    return y, got, off
 
 
 def _is_real(sound, spec, library):
@@ -399,7 +413,7 @@ def render(proj, out_dir, config=None, samples=None, ffmpeg=None, page=True, tak
         for it in items:
             gain = plan['gains'][it['key']]
             is_loop = bool(it['sound'].get('loop'))
-            audio, limited = _apply(it, gain, ceiling)
+            audio, limited = _at(it, ceiling)(gain)
             rel = f"master/{it['key']}.wav"
             loop = (0, len(audio)) if is_loop else None
             wav.write(out / rel, audio, rate=RATE, bits=24, dither=True, seed=dsp.seed_for(proj['seed'], it['key'], 'dither'),

@@ -107,6 +107,25 @@ class Limiter(unittest.TestCase):
         self.assertTrue(np.array_equal(x, y))
         self.assertEqual(reduction, 0.0)
 
+    def test_peaks_are_those_between_the_samples_of_every_channel(self):
+        quarter = np.sin(2 * np.pi * RATE / 4 * np.arange(4800) / RATE + np.pi / 4)      # its samples reach 0.707, its wave 1
+        quiet = np.full(4800, 0.01)
+        for frames in (np.stack([quarter, quiet], axis=1), np.stack([quiet, quarter], axis=1)):
+            self.assertAlmostEqual(float(np.max(dynamics.peaks(frames)[100:-100])), 1.0, delta=0.01)
+
+    def test_peaks_read_before_serve_at_any_gain(self):
+        """The level step tries many gains on one file: its peaks are read once and scaled, and the limiter does what it does without."""
+        x = np.stack([np.convolve(ch, np.ones(6) / 6)[:RATE // 4] for ch in np.random.default_rng(3).standard_normal((2, RATE // 4))], axis=1) * 0.5
+        read = dynamics.peaks(x)
+        self.assertEqual(read.shape, (len(x),))
+        self.assertAlmostEqual(20 * math.log10(float(np.max(read))), loudness.true_peak_db(x), delta=0.2)
+        for gain in (1.5, 2.5, 4.0):
+            plain, reduction = dynamics.limit(x * gain, -1.0, hold_ms=25.0)
+            given, same = dynamics.limit(x * gain, -1.0, hold_ms=25.0, read=read * gain)
+            self.assertGreater(reduction, 0.0)
+            self.assertAlmostEqual(reduction, same, delta=1e-9)
+            self.assertLess(float(np.max(np.abs(plain - given))), 1e-12)
+
     def test_peaks_are_held_under_the_ceiling_smoothly_and_only_near_them(self):
         rng = np.random.default_rng(4)
         x = rng.standard_normal((RATE, 2)) * 0.05

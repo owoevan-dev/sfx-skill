@@ -2,7 +2,8 @@
 
 Tests write only into work/tests/<run>/..., a new folder per test run; nothing here removes files (the project's
 rule: files are deleted only through a clean command, so scratch output is left for the user to clear). None reaches past
-this computer: what one asks for elsewhere, by its own mistake or the program's, goes to a proxy that is not there."""
+this computer: what one asks for elsewhere, by its own mistake or the program's, goes to a proxy that is not there. Nor does
+what the sample library of this computer holds change what they find."""
 import json
 import os
 import subprocess
@@ -35,6 +36,9 @@ def local():
     if not path.exists():
         return {}
     return json.loads(path.read_text(encoding='utf-8'))
+
+
+os.environ['SFX_SKILL_LIBRARY'] = str(Path(local().get('work') or REPO / 'work') / 'tests' / _RUN / 'no_library')          # nor is the one in the home folder asked
 
 
 def ffmpeg_or_none():

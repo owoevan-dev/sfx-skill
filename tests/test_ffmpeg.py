@@ -5,10 +5,13 @@ import os
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import helpers
 from sfxlib import ffmpeg
+
+MANAGERS = ffmpeg._managers
 
 
 def program(folder, ending='.bat'):
@@ -32,6 +35,9 @@ class Find(unittest.TestCase):
         self.env = mock.patch.dict(os.environ, {}, clear=False)
         self.env.start()
         os.environ.pop(ffmpeg.ENV, None)
+        nowhere = mock.patch.object(ffmpeg, '_managers', lambda: [])
+        nowhere.start()
+        self.addCleanup(nowhere.stop)
 
     def tearDown(self):
         self.env.stop()
@@ -83,6 +89,9 @@ class OnThePath(unittest.TestCase):
         self.env.start()
         for name in (ffmpeg.ENV, 'NoDefaultCurrentDirectoryInExePath'):
             os.environ.pop(name, None)
+        nowhere = mock.patch.object(ffmpeg, '_managers', lambda: [])
+        nowhere.start()
+        self.addCleanup(nowhere.stop)
 
     def tearDown(self):
         self.env.stop()
@@ -97,6 +106,24 @@ class OnThePath(unittest.TestCase):
         self.assertEqual(self.found(self.tools.parent), self.tools)
         os.environ['NoDefaultCurrentDirectoryInExePath'] = '1'
         self.assertIsNone(self.found(self.here / 'nothing'))
+
+    def test_where_a_package_manager_puts_it_comes_after_the_path(self):
+        """An app that was open while FFmpeg was installed, or that the desktop started, has a PATH without it."""
+        installed = program(self.here.parent / 'managers')
+        with mock.patch.object(ffmpeg, '_managers', lambda: [str(installed.parent)]):
+            self.assertEqual(self.found(self.here / 'nothing'), installed)
+            self.assertEqual(self.found(self.tools.parent), self.tools)
+
+    def test_the_folders_of_package_managers_are_whole_paths(self):
+        if os.name != 'nt':
+            self.assertTrue(all(os.path.isabs(p) for p in MANAGERS()))
+            return
+        home = self.here.parent / 'someone [1]'                            # a folder's name is no pattern
+        there = [home / 'Microsoft/WinGet/Links', home / 'Microsoft/WinGet/Packages/Gyan.FFmpeg_x/ffmpeg-9.0-full_build/bin', home / 'data/chocolatey/bin']
+        for place in (*there, home / 'Microsoft/WinGet/Packages/Other_x/other-1.0/bin'):
+            place.mkdir(parents=True)
+        os.environ.update(LOCALAPPDATA=str(home), USERPROFILE='', ProgramData=str(home / 'data'))
+        self.assertEqual([os.path.realpath(p) for p in MANAGERS()], [os.path.realpath(p) for p in there])
 
     def test_the_path_is_searched_in_its_order(self):
         self.assertEqual(self.found(self.tools.parent, '.'), self.tools)
@@ -139,13 +166,16 @@ class OnThePath(unittest.TestCase):
             planted.write_text('@echo off\r\necho ran> "%~dp0planted_ran.txt"\r\n', encoding='ascii')
         else:
             planted.write_text('#!/bin/sh\necho ran > "$(dirname "$0")/planted_ran.txt"\n', encoding='ascii')
-        env = dict(helpers.child_env(), PATH=os.pathsep.join(['', os.path.join(os.environ.get('SystemRoot', ''), 'System32')]))
+        env = dict(helpers.child_env(), PATH=os.pathsep.join(['', os.path.join(os.environ.get('SystemRoot', ''), 'System32')]), LOCALAPPDATA=str(self.here), ProgramData=str(self.here))
+        env['USERPROFILE' if os.name == 'nt' else 'HOME'] = str(self.here)
         env.pop('NoDefaultCurrentDirectoryInExePath', None)
         env.pop(ffmpeg.ENV, None)
         proc = subprocess.run([sys.executable, str(helpers.SCRIPTS / 'sfx.py'), 'doctor'], capture_output=True, text=True,
                               encoding='utf-8', errors='replace', cwd=self.here, env=env, timeout=120)
         self.assertFalse(marker.exists(), proc.stdout + proc.stderr)
-        self.assertIn('FFmpeg: not found (needed only for FLAC, Ogg and MP3 exports and for recordings that are not WAV; pass', proc.stdout)         # to play one, too
+        self.assertNotIn(str(planted), proc.stdout)
+        if os.name == 'nt' or not any((Path(place) / 'ffmpeg').exists() for place in MANAGERS()):                       # the system's own, elsewhere
+            self.assertIn('FFmpeg: not found (needed only for FLAC, Ogg and MP3 exports and for recordings that are not WAV; pass', proc.stdout)         # to play one, too
 
 
 if __name__ == '__main__':
