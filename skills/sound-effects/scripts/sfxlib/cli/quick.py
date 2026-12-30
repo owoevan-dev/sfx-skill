@@ -766,7 +766,7 @@ def _origin(path, library, options, lies=None):
         return {'broken': f'it cannot be read ({error.strerror or error})'}
     given, known = options['given'], {'sum': hashlib.sha256(data).hexdigest()}
     try:
-        kept, set_down = (None if lies else find(path, library['records'], strict=True) for find in (places.told, places.rendered))
+        kept, set_down, same = (None, {}, True) if lies else places.known(path, lambda: data, library['records'], strict=True)
         lies = lies if kept or set_down or lies else samples.lies_in(path, library['held'], known['sum'])
     except (places.FolderError, samples.SampleError) as error:
         raise Fault(str(error)) from None
@@ -775,12 +775,12 @@ def _origin(path, library, options, lies=None):
     if not kept:
         owed, round_it = set_down.get('owed', []), set_down.get('loop', False) and not given & PARTS
         also = [{'clip': f"{rec['library']}/{rec['file']}", **{k: rec[k] for k in places.CREDITED if rec.get(k)}} for rec in owed]
-        return {**known, 'credit': {**({'by': set_down['by']} if set_down else {}), **({'also': also} if also else {})}, 'owed': owed, 'loop': options['loop'] or round_it, 'looped': round_it,
-                'frames': set_down.get('frames')}
+        return {**known, 'credit': {**({'by': set_down['by']} if set_down and same else {}), **({'also': also} if also else {})}, 'owed': owed, 'loop': options['loop'] or round_it, 'looped': round_it,
+                'frames': set_down.get('frames') if same else None, 'changed': not same}
     gain, goes_round = kept.get('gain_db', 0.0), bool(kept.get('loop'))
     known.update(owed=list(places.owed(kept)), loop=options['loop'] or goes_round and not given & {'takes', 'strikes', 'take'}, **({} if 'gain_db' in given else {'gain_db': gain, 'softer': max(-gain, 0)}))
-    if not places.as_it_was(data, kept.get('sha256')):
-        return {**known, 'credit': {**{k: kept[k] for k in ('from',) if k in kept}, **({'also': places.whose(kept)} if known['owed'] else {})}}
+    if not same:
+        return {**known, 'changed': True, 'credit': {**{k: kept[k] for k in ('from',) if k in kept}, **({'also': [*places.whose(kept), *({'clip': clip} for clip in places.unsaid(kept))]} if known['owed'] else {})}}
     first = kept.get('origin') or {k: kept[k] for k in ('made', 'recipe', 'values', 'by', 'clip', 'clip_sha256', 'asked', 'cut_s', 'parts') if k in kept}
     return {**known, 'credit': dict({k: kept[k] for k in ('from', *places.CREDITED, 'also') if k in kept}, origin=first), 'cut': not given & CUTS, 'looped': goes_round and not given & PARTS, 'frames': kept.get('frames')}
 
@@ -1079,6 +1079,9 @@ def _fit(args, tokens, ff):
         credits = [licences.credit(rec) for item in went for rec in item['owed']]
         if credits:
             print('To be credited: ' + '; '.join(dict.fromkeys(credits)))
+        if changed := [one['clip'] for item in went for one in item.get('parts') or [item] if one.get('changed') and one['owed']]:
+            print(f"Changed since they were written down, and credited as they were then: {licences.one_line(', '.join(dict.fromkeys(changed)))}. "
+                  'If one is another sound now, call it otherwise and run this again')
         asks = {}
         for item in went:
             for rec in item['owed']:

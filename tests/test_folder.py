@@ -755,6 +755,39 @@ class Writing(InAFolder):
                 self.assertEqual([one['author'] for one in folder.terms(out / 'sfx/knock.wav', None, {})['owed']], ['Cas'])       # that name is no other file's: this one, called otherwise since
             (out / name).unlink()
 
+    def test_a_sound_is_known_by_what_it_is_where_its_name_says_nothing(self):
+        for name in ('game/sounds', 'game/music'):
+            (self.top / name).mkdir(parents=True)
+        path, blob = self.top / 'game/music/gate.wav', wav.encode(tone(0.3), bits=16)
+        path.write_bytes(blob)
+        by = {'made': 'clip', 'clip': 'oak/knock', 'licence': 'CC-BY-4.0', 'author': 'Ann', 'sha256': hashlib.sha256(blob).hexdigest()}
+        free, record = {'made': 'clip', 'clip': 'x.wav', 'sha256': by['sha256']}, self.top / 'game/sounds.origin.json'
+
+        def known(**rows):
+            read, real = {}, folder._rows
+            record.write_text(json.dumps({'made_by': 'sound-effects 0.6.0', 'sounds': {f'{name}.wav': row for name, row in rows.items()}}), encoding='utf-8')
+
+            def once_whole(record):                                                     # a page reads several files at a time, and one must not find what another has half read
+                self.assertFalse([k for k in read if isinstance(k, tuple) and k[0] == record.parent])
+                return real(record)
+            with mock.patch.object(folder, '_rows', once_whole):
+                return folder.known(path, path.read_bytes, read)
+        for rows in ({'a': by, 'b': free}, {'a': free, 'b': by}):                       # of two that are the same sound the one that credits somebody
+            self.assertEqual(known(**rows), (by, {}, True))
+        self.assertEqual(known(a={k: v for k, v in by.items() if k != 'sha256'}), (None, {}, True))        # one that lost its sum tells of no other file
+        self.assertEqual(known(a=dict(by, sha256='0' * 64)), (None, {}, True))
+        there = dict(by, author='Ben', sha256='0' * 64)                                   # its name says one thing, and its sound another
+        (self.top / 'game/music.origin.json').write_text(json.dumps({'made_by': 'sound-effects 0.6.0', 'sounds': {'gate.wav': there}}), encoding='utf-8')
+        self.assertEqual(known(a=by), (by, {}, True))
+        self.assertEqual(known(a=dict(by, sha256='1' * 64)), (there, {}, False))
+        self.assertEqual(known(a=dict(there, before=[dict(there, sha256='1' * 64), by])), (by, {}, True))            # as it was before it was made anew: somebody put it back
+        self.assertEqual(known(a=dict(there, before=['x', dict(by, gain_db='loud')])), (there, {}, False))           # of what is not as it was written nothing is taken
+        (self.top / 'game/music.origin.json').unlink()
+        for text in ('{', '{"made_by": "somebody else", "sounds": {}}', ''):            # another folder's that cannot be read, or somebody else's, is no reason to stop
+            record.write_text(text, encoding='utf-8')
+            with self.subTest(text):
+                self.assertEqual(folder.known(path, path.read_bytes, {}, strict=True), (None, {}, True))
+
     def test_only_what_it_wrote_itself_is_taken_away(self):
         """The one place in the skill that deletes is given its own drafts, files it has just written, which are to be taken back, and the folders it made for them:
         nothing else that lies there, whether all goes well or not."""

@@ -21,7 +21,7 @@ import numpy as np
 import helpers
 import sfx
 from sfxlib import folder as places
-from sfxlib import licences, listen, project, samples, synth, variants, wav
+from sfxlib import licences, listen, project, render, samples, synth, variants, wav
 from sfxlib.cli import library as library_cli
 
 RATE = 48000
@@ -260,6 +260,10 @@ class Import(unittest.TestCase):
                 self.assertEqual(self.credits('p')[door], ('CC-BY-4.0', 'Ann', 'Ann knocks'))
                 for _, why in r['skipped']:
                     self.assertRegex(why, r"own record gives 'CC-BY-4\.0 and CC-BY-SA-4\.0' as its licence: it is of recordings under each of them, .*\. fit takes it from the folder it lies in")
+        game.rename(self.folder / 'before')
+        game = self.finished_game({'both.wav': {'made': 'clip', 'clip': 'a + b', 'parts': [self.by('Ann', licence='CC-BY-ND-4.0'), self.by('Ben', licence='CC-BY-ND-4.0')]}, 'door.wav': self.by('Ann')})
+        (_, why), = samples.add(game / 'sounds', self.library, licence='own', pack='p')['skipped']
+        self.assertRegex(why, r"own record gives 'CC-BY-ND-4\.0' as its licence: CC-BY-ND-4\.0 forbids")                                       # one licence, and the reason is its own
 
     def test_a_copy_that_no_record_has_is_the_same_persons(self):
         """The copy came first by its name, went in as the person's own, and the one on record was a duplicate of it."""
@@ -282,6 +286,87 @@ class Import(unittest.TestCase):
             (game / f'sounds/{name}.wav').write_bytes(wav_bytes(tone(700 + 90 * i, 0.2)))
         samples.add(game / 'sounds', self.library, licence='CC-BY-4.0', author='Ann')                          # who may have made the new ones too
         self.assertEqual(self.credits('sounds'), {'door': ('CC-BY-4.0', 'Ann', 'Ann knocks'), 'coin': ('CC-BY-4.0', 'Ann', 'coin'), 'step': ('CC-BY-4.0', 'Ann', 'step')})
+
+    def test_a_sound_called_otherwise_since_keeps_whom_it_credits(self):
+        """The record knew it by its name alone: renamed or moved by hand it went in as the person's own, and nothing was said of whose it had been."""
+        game = self.finished_game({'door.wav': self.by('Ann'), 'chest.wav': self.by('Ben'), 'coin.wav': {'made': 'recipe', 'recipe': 'retro.coin'}})
+        sounds, blob = game / 'sounds', (game / 'sounds/door.wav').read_bytes()
+        (sounds / 'ui').mkdir()
+        for old, new in (('door', 'gate'), ('chest', 'ui/box'), ('coin', 'pay')):
+            (sounds / f'{old}.wav').rename(sounds / f'{new}.wav')
+        (sounds / 'gate.wav').write_bytes(blob + b'LIST' + (12).to_bytes(4, 'little') + b'INFOINAMgate')             # and given a title
+        want = {'gate': ('CC-BY-4.0', 'Ann', 'Ann knocks'), 'box': ('CC-BY-4.0', 'Ben', 'Ben knocks'), 'pay': ('own', '', 'pay')}
+        zipped = as_zip(self.folder / 'game.zip', {p.relative_to(game).as_posix(): p.read_bytes() for p in game.rglob('*') if p.is_file()})
+        for i, source in enumerate((sounds, game, zipped, 'audio')):
+            if source == 'audio':                                              # the folder itself is called otherwise, and its record is not
+                source = sounds.rename(game / 'audio')
+            with self.subTest(source.name):
+                library = self.folder / f'library{i}'
+                self.assertEqual(samples.add(source, library, licence='own', pack='x')['unsaid'], [])
+                self.assertEqual(self.credits('x', library), want)
+
+    def test_an_exports_sound_called_otherwise_since_keeps_whom_it_credits(self):
+        out = as_folder(self.folder / 'export', {'sfx/chest_01.wav': wav_bytes(tone(240, 0.3)), 'sfx/tick_01.wav': wav_bytes(tone(900, 0.2))})
+        (out / 'manifest.json').write_text(json.dumps({'made_by': 'sound-effects 0.6.0', 'recordings': [{'library': 'oak', 'file': 'chest', 'licence': 'CC-BY-SA-4.0', 'author': 'A. Maker'}],
+                                                       'sounds': [{'id': 'chest', 'files': [{'path': 'sfx/chest_01.wav', 'recordings': ['oak/chest']}]},
+                                                                  {'id': 'tick', 'files': [{'path': 'sfx/tick_01.wav'}]}]}), encoding='utf-8')
+        (out / 'files.json').write_text(json.dumps(render.files_record(out)), encoding='utf-8')
+        (out / 'sfx/chest_01.wav').rename(out / 'sfx/lid.wav')
+        (out / 'sfx/tick_01.wav').rename(out / 'tock.wav')
+        for i, source in enumerate((out, as_zip(self.folder / 'export.zip', {p.relative_to(out).as_posix(): p.read_bytes() for p in out.rglob('*') if p.is_file()}))):
+            with self.subTest(source.name):
+                self.assertEqual(samples.add(source, self.folder / f'library{i}', licence='own', pack='x')['unsaid'], [])
+                self.assertEqual(self.credits('x', self.folder / f'library{i}'), {'lid': ('CC-BY-SA-4.0', 'A. Maker', 'chest'), 'tock': ('own', '', 'tock')})
+        for spoiled in ('{', '[1]', '[{"path": 1}]', '{"path": "sfx/chest_01.wav"}'):                               # its sums are not to be had: named, no fault
+            (out / 'files.json').write_text(spoiled, encoding='utf-8')
+            with self.subTest(spoiled):
+                self.assertEqual(samples.add(out, self.folder / f'spoiled{len(spoiled)}', licence='own', pack='x')['unsaid'], ['sfx/lid.wav', 'tock.wav'])
+
+    def test_a_sound_laid_in_the_place_of_another_is_still_what_it_is(self):
+        """The record was asked by the name first: of two whose names were changed about each was credited to whoever recorded the other. One that no record knows keeps the credit
+        of its name, for somebody may have edited it, and that it is not as it was is said."""
+        game = self.finished_game({'door.wav': self.by('Ann'), 'chest.wav': self.by('Ben'), 'coin.wav': {'made': 'recipe', 'recipe': 'retro.coin'}, 'bell.wav': self.by('Cy')})
+        out = as_folder(self.folder / 'export', {f'sfx/{name}.wav': wav_bytes(tone(hz, 0.2)) for name, hz in (('door', 1240), ('chest', 1330), ('coin', 1420), ('bell', 1510))})
+        (out / 'manifest.json').write_text(json.dumps({'made_by': 'sound-effects 0.6.0', 'recordings': [{'library': 'oak', 'file': who, 'licence': 'CC-BY-4.0', 'author': who, 'recording': f'{who} knocks'}
+                                                                                                        for who in ('Ann', 'Ben', 'Cy')],
+                                                       'sounds': [{'id': name, 'files': [{'path': f'sfx/{name}.wav', 'recordings': who}]}
+                                                                  for name, who in (('door', ['oak/Ann']), ('chest', ['oak/Ben']), ('coin', []), ('bell', ['oak/Cy']))]}), encoding='utf-8')
+        (out / 'files.json').write_text(json.dumps(render.files_record(out)), encoding='utf-8')
+        for i, (source, at) in enumerate(((game / 'sounds', ''), (out, 'sfx/'))):
+            door, chest = (source / f'{at}{name}.wav' for name in ('door', 'chest'))
+            was = door.read_bytes()
+            door.write_bytes(chest.read_bytes()), chest.write_bytes(was)
+            for name in ('coin', 'bell'):
+                (source / f'{at}{name}.wav').write_bytes(wav_bytes(tone(2000 + 100 * len(at) + 10 * len(name) + (name == 'bell'), 0.2)))
+            with self.subTest(source.name):
+                with self.assertRaisesRegex(samples.SampleError, rf'(?s){at}bell\.wav, by Cy, "Cy knocks": CC-BY-4\.0 \(changed since that was written down\)\n.*{at}door\.wav, by Ben, "Ben knocks": CC-BY-4\.0\n'):
+                    samples.add(source, self.folder / f'library{i}')
+                r = samples.add(source, self.folder / f'library{i}', licence='own', pack='x')
+                self.assertEqual(self.credits('x', self.folder / f'library{i}'), {'door': ('CC-BY-4.0', 'Ben', 'Ben knocks'), 'chest': ('CC-BY-4.0', 'Ann', 'Ann knocks'),
+                                                                                 'bell': ('CC-BY-4.0', 'Cy', 'Cy knocks'), 'coin': ('own', '', 'coin')})
+                self.assertEqual((r['unsaid'], [line for line in r['kept'] if 'changed' in line]), ([f'{at}coin.wav'], [f'{at}bell.wav, by Cy, "Cy knocks": CC-BY-4.0 (changed since that was written down)']))
+                self.assertNotIn('changed', samples.Library(self.folder / f'library{i}').files['x', 'bell'])
+
+    def test_what_no_record_knows_is_named(self):
+        """One that was saved anew under another name is known by nothing. It goes in by the person's word, which is asked for it by its name."""
+        game = self.finished_game({'door.wav': self.by('Ann'), 'coin.wav': {'made': 'recipe', 'recipe': 'retro.coin'}, 'bell.wav': {'made': 'clip', 'clip': 'found.wav'},
+                                   'horn.wav': {'made': 'clip', 'clip': 'mine.wav', 'from': 'my phone'}})
+        (game / 'sounds/gate.wav').write_bytes(wav_bytes(tone(1500, 0.2)))
+        with self.assertRaisesRegex(samples.SampleError, r"own record does not say who made these, so ask about them:\n  bell\.wav, gate\.wav(\n|$)"):
+            samples.add(game / 'sounds', self.library)
+        self.assertEqual(samples.add(game / 'sounds', self.library, licence='own')['unsaid'], ['bell.wav', 'gate.wav'])
+        pack = as_folder(self.folder / 'pack', {'a.wav': wav_bytes(tone(300, 0.2))})                                  # with no record there is nothing to compare it with
+        self.assertEqual(samples.add(pack, self.library, licence='own')['unsaid'], [])
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            many = as_folder(self.folder / 'sounds', {f'{i:02d}.wav': wav_bytes(tone(300 + 90 * i, 0.2)) for i in range(12)})
+            (self.folder / 'sounds.origin.json').write_bytes((game / 'sounds.origin.json').read_bytes())
+            for library, source in (('one', game / 'sounds'), ('two', many), ('three', many)):
+                if library == 'three':
+                    (many / 'pay.wav').write_bytes((game / 'sounds/coin.wav').read_bytes())                           # which a recipe made: then it is not every one
+                self.assertEqual(sfx.main(['samples', '--add', str(source), '--licence', 'own', '--library', str(self.folder / library)]), 0)
+        for who in ('bell.wav, gate.wav', 'any of these 12', ', '.join(f'{i:02d}.wav' for i in range(12))):
+            self.assertIn(f"\n  not on record: who made {who}. By the person's word alone: own\n", said.getvalue())
 
     def test_a_long_name_leaves_room_for_whom_to_credit(self):
         long, who = 'environment/doors_and_gates/' + 'heavy_iron_gate_that_closes_slowly_' * 2 + '01.wav', 'Maria Ximena de la Cruz Villalobos and the Field Recording Society of the North'
@@ -439,7 +524,7 @@ class Import(unittest.TestCase):
         """Each file is looked for in every folder above it: 9 s for 1,500 files."""
         pack = as_folder(self.folder / 'Pack', pack_members())
         other = {**pack_members(), 'manifest.json': b'{"name": "somebody else\'s", "version": 1}', 'what?/manifest.json': b'{}'}
-        with mock.patch.object(places, 'terms', side_effect=AssertionError('asked')):
+        with mock.patch.object(places, 'told', side_effect=AssertionError('asked')), mock.patch.object(places, 'rendered', side_effect=AssertionError('asked')):
             for source in (pack, as_zip(self.folder / 'Pack.zip', pack_members()), as_zip(self.folder / 'Other.zip', other), as_folder(self.folder / 'Other', {k: v for k, v in other.items() if '?' not in k}),
                            self.folder / 'Other/Audio'):
                 with self.subTest(source.name):

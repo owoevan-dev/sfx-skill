@@ -11,7 +11,8 @@ so a command that was stopped can be given again. Only a file this skill made, a
 
 Where every file came from is kept in `<folder>.origin.json` beside the folder (a game that loads whatever lies in its sound folder would trip over it
 there), or in `origin.json` inside a folder that is a project itself or that the command is run from, with no project above it: the recipe with its values or
-the clip with its cut, the level, and the checksum the file had, by which a changed one is known. It holds no path of this computer."""
+the clip with its cut, the level, and the checksum the file had, by which a changed one is known, and one that somebody has called otherwise since. It holds no
+path of this computer."""
 import contextlib
 import hashlib
 import json
@@ -226,7 +227,7 @@ def told(path, read, strict=False):
 
 def _set_down(folder, read):
     """{a file: {'owed': the recordings in it that are to be credited, 'by': what made it, 'loop': whether it goes round, 'frames': how many it does so in, where that is
-    said}} of a folder that `render` or `export` made, {} of another."""
+    said, 'sha256': the checksum it was written with, or None}} of a folder that `render` or `export` made, {} of another."""
     for record in (folder / name for name in RENDERED):
         try:
             text = record.read_text(encoding='utf-8', errors='replace')
@@ -244,9 +245,11 @@ def _set_down(folder, read):
                 raise ValueError('a sound in it names a recording that it does not list')
             if not all(isinstance(name, str) for name, *_ in files):
                 raise ValueError('a sound in it has something else for a name')
-            asks = {n for n, r in lists.items() if licences.conditions(r['licence'])}
+            asks, sums = {n for n, r in lists.items() if licences.conditions(r['licence'])}, {}
+            with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RecursionError):
+                sums = {f['path']: f['sha256'] for f in json.loads((folder / 'files.json').read_text(encoding='utf-8'))}
             return {name: {'owed': [lists[n] for n in names if n in asks], 'by': f"designed with {held['made_by']}", 'loop': bool(s.get('loop')) or s.get('use') == 'loop',
-                           'frames': f['loop']['end'] if isinstance(f.get('loop'), dict) and isinstance(f['loop'].get('end'), int) else None} for name, s, f, names in files}
+                           'frames': f['loop']['end'] if isinstance(f.get('loop'), dict) and isinstance(f['loop'].get('end'), int) else None, 'sha256': sums.get(name)} for name, s, f, names in files}
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
             read.setdefault('unread', {})[record] = f'{record} cannot be read ({error}): mend it, or move it away, and run this again'
     return {}
@@ -266,6 +269,53 @@ def rendered(path, read, strict=False):
             if name is not None:
                 return read[at][name]
     return {}
+
+
+def _rows_in(at, read):
+    """The rows of every record in a folder, whichever folder it is of, each with those it had before. One that cannot be read says nothing here."""
+    if (at, 'rows') not in read:
+        rows = []
+        with contextlib.suppress(OSError):
+            for name in sorted(os.listdir(at)):
+                if (name == RECORD or name.endswith(f'.{RECORD}')) and (at / name).is_file():
+                    with contextlib.suppress(FolderError, OSError):
+                        for row in _rows(at / name).values():
+                            rows += [row, *(old for old in row.get('before', ()) if isinstance(old, dict) and not _odd(old))]
+        read[at, 'rows'] = rows                            # whole, for a page reads several files at a time
+    return read[at, 'rows']
+
+
+def _sounds_over(folder, read):
+    """{a sound's checksum: (its row in a record, {}) or (None, what a list says of it)} for all that the records beside a folder and over it tell of, and the list of a render or
+    export it lies in. Of two that are the same sound the one that credits somebody holds."""
+    if (folder, 'sounds') not in read:
+        ways = [p.parent for p in _ways(folder / 'any')]
+        found = [((row, {}), row.get('sha256'), any(_asking(row))) for at in dict.fromkeys(at for way in ways for at in _above(way)) for row in _rows_in(at, read)]
+        for at in dict.fromkeys(at for way in ways for at in (way, *way.parents[:2])):
+            if at not in read:
+                read[at] = _set_down(at, read)
+            found += [((None, held), held['sha256'], bool(held['owed'])) for held in read[at].values()]
+        sounds = {}
+        for said, digest, owes in found:
+            if isinstance(digest, str) and (owes or digest not in sounds):
+                sounds[digest] = said
+        read[folder, 'sounds'] = sounds
+    return read[folder, 'sounds']
+
+
+def known(path, data, read, strict=False, named=True):
+    """(what a record says of a file, what the list of a render or export says of it, whether it is still the sound they tell of), as `told` and `rendered` have it; None and {} where there is
+    nothing. A sound is what it is, to the bit, whatever it is called by now: somebody may have moved it, copied it, or laid it in the place of another. Only one that they do not know so
+    is what its name says: it was changed since. `data()` gives its bytes; without `named` its name is not looked for. `read` and `strict` as for `told`."""
+    row = told(path, read, strict) if named else None
+    held = rendered(path, read, strict) if named and not row else {}
+    if held and held['sha256'] is None or (row or held) and as_it_was(data(), (row or held).get('sha256')):         # a list without sums says of none that it was changed
+        return row, held, True
+    if sounds := _sounds_over(Path(path).parent, read):
+        blob = data()
+        if found := sounds.get(hashlib.sha256(blob).hexdigest()) or blob[:4] == b'RIFF' and sounds.get(hashlib.sha256(wav.bare(blob)).hexdigest()):
+            return *found, True
+    return row, held, not (row or held)
 
 
 def _credit(row):
@@ -304,18 +354,18 @@ def recorded(folder):
                for p in _ways(folder))
 
 
-def terms(path, data, read):
-    """What the record that has a sound says of whose it is, or the list of the render or export it lies in; None where neither has it. {'owed': the recordings in it that are
+def terms(path, data, read, named=True):
+    """What the record that has a sound says of whose it is, or the list of the render or export it lies in; None where neither has it (`known`). {'owed': the recordings in it that are
     to be credited or ask for more, 'free': its own recording where that one asks for nothing, 'made': whether it was made with this skill of nothing else, 'unsaid': clips in it of
-    which nobody has said whose they are, 'from': what the person had written down}. `data()` gives its bytes: of one that somebody has changed since, only what is owed holds, and
-    their words. `read` as for `told`; FolderError where a record or list is there and cannot be read."""
-    row = told(path, read, strict=True)
+    which nobody has said whose they are, 'from': what the person had written down, 'changed': whether somebody has changed it since}. `data()` gives its bytes: of a changed one only what
+    is owed holds, and their words. `read` as for `told`, `named` as for `known`; FolderError where a record or list is there and cannot be read."""
+    row, held, same = known(path, data, read, strict=True, named=named)
     if row is None:
-        held = rendered(path, read, strict=True)
-        return {'owed': held['owed'], 'free': None, 'made': not held['owed'], 'unsaid': [], 'from': ''} if held else None
-    asks, same = list(owed(row)), as_it_was(data(), row.get('sha256'))
+        return {'owed': held['owed'], 'free': None, 'made': same and not held['owed'], 'unsaid': [], 'from': '', 'changed': not same} if held else None
+    asks = list(owed(row))
     free = _credit(row) if same and not asks and row.get('licence') else None
-    return {'owed': asks, 'free': free, 'made': same and not asks and not free and _made_here(row), 'unsaid': unsaid(row) if asks else [], 'from': licences.one_line(row.get('from') or '')}
+    return {'owed': asks, 'free': free, 'made': same and not asks and not free and _made_here(row), 'unsaid': unsaid(row) if asks else [], 'from': licences.one_line(row.get('from') or ''),
+            'changed': not same}
 
 
 def _made_here(row):
@@ -333,10 +383,10 @@ def whose(row):
 
 def unsaid(row):
     """The clips in a row of the record of which it does not say whose they are: nobody has said so, no licence of theirs is known, and it was not made with this skill."""
-    if any(row.get(k) for k in ('by', 'from', 'also', *CREDITED)):
+    if any(row.get(k) for k in ('by', 'from', *CREDITED)):
         return []
-    within = row['parts'] if isinstance(row.get('parts'), list) else [row.get('origin')]
-    within = [unsaid(other) for other in within if isinstance(other, dict)]
+    within = row.get('also') or (row['parts'] if isinstance(row.get('parts'), list) else [row.get('origin')])
+    within = [unsaid(other) for other in within if isinstance(other, dict)] if isinstance(within, list) else []
     return [clip for some in within for clip in some] if within else [licences.one_line(row.get('clip', 'a clip'))]
 
 

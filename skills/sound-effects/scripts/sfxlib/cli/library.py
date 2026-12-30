@@ -520,6 +520,8 @@ def cmd_samples(args):
                 print(f'    {line}')
             if len(r['kept']) > samples.QUOTED_LINES:
                 print(f"    ... and {len(r['kept']) - samples.QUOTED_LINES} more, each as it says there")
+            if r['unsaid']:
+                print(f"  not on record: who made {samples.who_made(r['unsaid'], r['sounds'])}. By the person's word alone: {r['licence']}")
             if r['near']:
                 print(f"  not read: {licences.one_line(', '.join(r['near']))}. If it is about these sounds and says other than {r['licence']}, read it to the person")
             _print_back(r['restored'])

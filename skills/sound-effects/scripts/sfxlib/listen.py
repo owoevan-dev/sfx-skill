@@ -462,17 +462,17 @@ def _row(path, name, ffmpeg, read):
     data = path.read_bytes()
     sound = _sound_of(data) if _played(path) else None
     played = sound is not None
-    whose = kept = places.told(path, read) or {}
-    if kept and not places.as_it_was(data, kept.get('sha256')):            # changed since: how it was made is not known, but whether it goes round, and whom to credit
+    whose, made, same = places.known(path, lambda: data, read)
+    whose = kept = whose or {}
+    if kept and not same:                                  # changed since: how it was made is not known, but whether it goes round, and whom to credit
         kept = {'loop': kept.get('loop')}
-    made = places.rendered(path, read) if not kept else {}
     try:
         lies = {} if whose or made else samples.lies_in(path, read.setdefault('libraries', {}), hashlib.sha256(data).hexdigest()) or {}
     except samples.SampleError as error:
         lies = read.setdefault('unread', {}).setdefault(path, str(error)) and {}
-    out = {'name': name, 'seconds': None, 'rate': None, 'loop': bool(kept.get('loop') or made.get('loop')), 'round': None, 'made': kept.get('asked', ''),
-           'unsaid': bool(places.unsaid(whose)) if whose else not (made or lies)}
     owed = made.get('owed') or list(places.owed(whose)) or [dict(lies, unchanged=True)] * bool(lies.get('conditions'))
+    out = {'name': name, 'seconds': None, 'rate': None, 'loop': bool(kept.get('loop') or made.get('loop')), 'round': None, 'made': kept.get('asked', ''),
+           'unsaid': bool(places.unsaid(whose)) if whose and (same or owed) else not (lies or whose.get('from') or made and same)}
     try:
         found = places.heard(path, ffmpeg)
         if not played:

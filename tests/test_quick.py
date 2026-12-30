@@ -1606,6 +1606,77 @@ class Fit(InAGame):
             samples.add(pack, library, licence=licence, pack=name, author=f'who recorded the {name}', page='https://example.invalid/p')
         return library
 
+    def test_a_sound_called_otherwise_since_is_still_that_sound(self):
+        """The record knew it by its name alone: renamed by hand, one that asks for share-alike went into one sound with one for no commercial use, and nobody was credited for it."""
+        library, page, other = self.recordings(), self.top / 'page.html', self.top / 'other/sounds'
+
+        def fit(*asked, code=0, into=other):
+            return self.run_it('fit', *asked, '--into', into, '--library', library, code=code)
+        fit('door=knock/knock', 'ui/bell=creak/creak', into=self.sounds)
+        fit(f'gate={self.sounds / "door.wav"}', f'ring={self.sounds / "ui/bell.wav"}', into=self.top / 'by_name/sounds')
+        gate, ring = (self.sounds / 'door.wav').rename(self.sounds / 'gate.wav'), (self.sounds / 'ui/bell.wav').rename(self.top / 'game/ring.wav')
+        self.assertIn('CC-BY-SA-4.0 asks that the sound carry it', fit(f'both={gate}+latch/latch', code=1))
+        said = fit(gate, ring)
+        self.assertRegex(said, r'To be credited: .*who recorded the knock.*who recorded the creak')
+        self.assertNotIn('Not on record', said)
+        for name in ('gate.wav', 'ring.wav'):
+            self.assertEqual((other / name).read_bytes(), (self.top / 'by_name/sounds' / name).read_bytes(), name)
+        self.run_it('listen', gate, ring, '--output', page)
+        data = json.loads(re.search(r'<script type="application/json" id="data">(.*?)</script>', page.read_text(encoding='utf-8'), re.S)[1])
+        self.assertEqual([len(data['credits']), [s['unsaid'] for s in data['sounds']]], [2, [False, False]])
+        wav.write(gate, hit(hz=700)[:, None], bits=16)                                         # saved anew too, it is known by nothing, and that is said
+        self.assertIn('Not on record: who made gate.wav. Ask', fit(f'bell={gate}'))
+
+    def test_a_sound_laid_in_the_place_of_another_is_still_what_it_is(self):
+        """Asked by its name first, the record credited the creak, copied over the knock by hand, to whoever recorded the knock; and what lay in the place of a coin was ours."""
+        library, page, out = self.recordings(), self.top / 'page.html', self.top / 'render_1'
+        self.run_it('fit', 'door=knock/knock', 'bell=creak/creak', '--into', self.sounds, '--library', library)
+        self.make('coin=retro.coin')
+        door, bell, coin = (self.sounds / f'{name}.wav' for name in ('door', 'bell', 'coin'))
+        was = door.read_bytes()
+        door.write_bytes(bell.read_bytes()), bell.write_bytes(was)
+        said = self.fit(f'gate={door}')
+        self.assertRegex(said, r'\nTo be credited: "creak" by who recorded the creak[^;]*\n')
+        self.assertNotIn('Changed since', said)
+        wav.write(door, hit(hz=700)[:, None], bits=16), wav.write(coin, hit(hz=800)[:, None], bits=16)
+        said = self.fit(f'ring={door}', f'pay={coin}')
+        self.assertRegex(said, r'\nTo be credited: "knock" by who recorded the knock[^;]*\n')
+        self.assertIn('\nChanged since they were written down, and credited as they were then: door.wav. If one is another sound now, call it otherwise and run this again\n', said)
+        self.assertIn('Not on record: who made coin.wav. Ask', said)
+
+        def on_the_page(*sounds):
+            self.run_it('listen', *sounds, '--output', page)
+            data = json.loads(re.search(r'<script type="application/json" id="data">(.*?)</script>', page.read_text(encoding='utf-8'), re.S)[1])
+            return sorted(re.sub(r'".*?by who recorded the (\w+).*\((.*)\)', r'\1: \2', c) for c in data['credits']), {s['name']: s['unsaid'] for s in data['sounds']}
+        self.assertEqual(on_the_page(door, bell, coin), (['knock: bell.wav, door.wav'], {'door.wav': False, 'bell.wav': False, 'coin.wav': True}))
+        self.run_it('fit', 'lid=knock/knock', '--into', self.sounds, '--library', library)
+        lid = self.sounds / 'lid.wav'
+        was = lid.read_bytes()
+        self.run_it('fit', 'lid=creak/creak', '--into', self.sounds, '--library', library, '--replace')
+        lid.write_bytes(was)                                                                   # the one before it, put back by hand
+        said = self.fit(f'cover={lid}')
+        self.assertRegex(said, r'\nTo be credited: "knock" by who recorded the knock[^;]*\n')
+        self.assertNotIn('Changed since', said)
+        loose, both = self.clip('loose.wav', hit(hz=500)[:, None]), self.sounds / 'both.wav'
+        self.run_it('fit', f'both=creak/creak+{loose}', '--into', self.sounds, '--library', library)
+        wav.write(both, hit(hz=1000)[:, None], bits=16)                                         # joined with one that nobody has said the maker of, and changed since
+        for asked in (f'twice={both}', f'thrice={self.sounds / "twice.wav"}'):
+            said = self.fit(asked)
+            self.assertRegex(said, r'\nTo be credited: "creak" by who recorded the creak[^;]*\n')
+            self.assertIn('\nNot on record: who made loose.wav. Ask', said)
+        self.assertEqual(on_the_page(both, self.sounds / 'thrice.wav')[1], {'both.wav': True, 'thrice.wav': True})
+        (out / 'sfx').mkdir(parents=True)
+        for name, hz in (('tick', 500), ('hum', 600)):
+            wav.write(out / f'sfx/{name}.wav', hit(hz=hz)[:, None], bits=16)
+        (out / 'manifest.json').write_text(json.dumps({'made_by': 'sound-effects 0.6.0', 'recordings': [], 'sounds': [{'id': n, 'use': 'loop', 'files': [
+            {'path': f'sfx/{n}.wav', 'loop': {'end': 4800}}]} for n in ('tick', 'hum')]}), encoding='utf-8')
+        (out / 'files.json').write_text(json.dumps([{'path': f'sfx/{n}.wav', 'sha256': hashlib.sha256((out / f'sfx/{n}.wav').read_bytes()).hexdigest()} for n in ('tick', 'hum')]), encoding='utf-8')
+        wav.write(out / 'sfx/tick.wav', hit(hz=900)[:, None], bits=16)
+        said = self.fit(f'tock={out / "sfx/tick.wav"}', f'hums={out / "sfx/hum.wav"}')
+        self.assertIn('Not on record: who made tick.wav. Ask', said)                            # an export's too: ours is only what we made
+        self.assertEqual([self.row(f'{n}.wav').get('by') for n in ('tock', 'hums')], [None, 'designed with sound-effects 0.6.0'])
+        self.assertEqual(on_the_page(out)[1], {'sfx/tick.wav': True, 'sfx/hum.wav': False})
+
     def test_a_recording_named_by_where_it_lies_is_still_that_recording(self):
         """knock/knock and latch/latch cannot share one sound by their licences; their files in the library, named by path, were joined, and nobody was credited for the knock."""
         library, page = self.recordings(), self.top / 'page.html'
