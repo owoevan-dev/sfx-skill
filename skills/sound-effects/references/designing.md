@@ -185,8 +185,8 @@ layers and by search, import the folder or zip ("use these", "here is my pack"),
    A finished game's sounds go in for the next game the same way, with one difference: each sound that this skill's own
    record credits somebody for keeps the licence and the maker it has there. `--licence`, `--author` and `--page` are for
    the others, so ask about those alone (the game's own are `own`), and never put into `--author` whom the record names.
-   Those that it says nothing of are named (`not on record`): ask who made them. One that was `changed since` keeps its
-   credit, but may be another sound by now: if the user says so, call it otherwise first.
+   Those that it says nothing of are named (`not on record`): ask who made them. One that was `changed since` keeps what
+   the record says, but may be another sound by now: if the user says so, call it otherwise first.
    One joined of recordings under several licences is left out, and named: `fit` takes it from its own folder.
 4. The pack then works like any other (`samples --find`, `--map`, `sample` layers), and each render says which recordings
    it used and what their licences ask. Never fetch sounds from a site yourself unless its terms and robots.txt allow

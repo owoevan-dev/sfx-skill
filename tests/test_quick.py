@@ -1641,14 +1641,14 @@ class Fit(InAGame):
         wav.write(door, hit(hz=700)[:, None], bits=16), wav.write(coin, hit(hz=800)[:, None], bits=16)
         said = self.fit(f'ring={door}', f'pay={coin}')
         self.assertRegex(said, r'\nTo be credited: "knock" by who recorded the knock[^;]*\n')
-        self.assertIn('\nChanged since they were written down, and credited as they were then: door.wav. If one is another sound now, call it otherwise and run this again\n', said)
+        self.assertIn('\nChanged since they were written down, and taken to be by the same people still: door.wav. If one is another sound now, call it otherwise and run this again\n', said)
         self.assertIn('Not on record: who made coin.wav. Ask', said)
 
         def on_the_page(*sounds):
             self.run_it('listen', *sounds, '--output', page)
             data = json.loads(re.search(r'<script type="application/json" id="data">(.*?)</script>', page.read_text(encoding='utf-8'), re.S)[1])
             return sorted(re.sub(r'".*?by who recorded the (\w+).*\((.*)\)', r'\1: \2', c) for c in data['credits']), {s['name']: s['unsaid'] for s in data['sounds']}
-        self.assertEqual(on_the_page(door, bell, coin), (['knock: bell.wav, door.wav'], {'door.wav': False, 'bell.wav': False, 'coin.wav': True}))
+        self.assertEqual(on_the_page(door, bell, coin), (['knock: bell.wav, door.wav [changed since that was written down]'], {'door.wav': False, 'bell.wav': False, 'coin.wav': True}))
         self.run_it('fit', 'lid=knock/knock', '--into', self.sounds, '--library', library)
         lid = self.sounds / 'lid.wav'
         was = lid.read_bytes()
@@ -1676,6 +1676,27 @@ class Fit(InAGame):
         self.assertIn('Not on record: who made tick.wav. Ask', said)                            # an export's too: ours is only what we made
         self.assertEqual([self.row(f'{n}.wav').get('by') for n in ('tock', 'hums')], [None, 'designed with sound-effects 0.6.0'])
         self.assertEqual(on_the_page(out)[1], {'sfx/tick.wav': True, 'sfx/hum.wav': False})
+
+    def test_that_a_sound_was_changed_since_is_said_wherever_its_word_is_taken(self):
+        """Another's sound, laid by hand in the place of one of which the person had said whose it is, went on under that word, and nobody was told; and the page credited one that
+        was changed since to whoever had made the one before, as if it were theirs."""
+        library, page = self.recordings(), self.top / 'page.html'
+        since = '\nChanged since they were written down, and taken to be by the same people still: {}. If one is another sound now, call it otherwise and run this again\n'
+        self.run_it('fit', self.clip('step.wav', hit(hz=500)[:, None]), self.clip('hum.wav', hit(hz=550)[:, None]), '--into', self.sounds, '--from', 'Mei, for this game')
+        self.run_it('fit', 'bell=knock/knock', 'door=knock/knock', '--into', self.sounds, '--library', library)
+        step, hum, bell, door = (self.sounds / f'{name}.wav' for name in ('step', 'hum', 'bell', 'door'))
+        for path, hz in ((step, 700), (door, 800)):
+            wav.write(path, hit(hz=hz)[:, None], bits=16)
+        self.assertIn(since.format('step.wav, door.wav'), self.fit(f'a={step}', f'b={hum}', f'c={door}', f'd={bell}'))
+        self.assertIn(since.format('step.wav'), self.fit(f'both={hum}+{step}'))
+        self.assertNotIn('Changed since', self.fit(f'e={hum}', f'f={bell}'))
+        for name, path, told in (('g', step, False), ('h', door, True)):                        # said anew it holds, but for whom to credit
+            said = self.run_it('fit', f'{name}={path}', '--into', self.sounds, '--from', 'Dee, on her phone')
+            self.assertEqual(('Changed since' in said, self.row(f'{name}.wav')['from']), (told, 'Dee, on her phone'))
+        self.run_it('listen', step, hum, bell, door, '--output', page)
+        data = json.loads(re.search(r'<script type="application/json" id="data">(.*?)</script>', page.read_text(encoding='utf-8'), re.S)[1])
+        self.assertEqual([re.sub(r'.*changed for this sound ', '', c) for c in data['credits']], ['(bell.wav, door.wav [changed since that was written down])'])
+        self.assertEqual({s['name']: s['unsaid'] for s in data['sounds']}, {'step.wav': True, 'hum.wav': False, 'bell.wav': False, 'door.wav': False})
 
     def test_a_recording_named_by_where_it_lies_is_still_that_recording(self):
         """knock/knock and latch/latch cannot share one sound by their licences; their files in the library, named by path, were joined, and nobody was credited for the knock."""

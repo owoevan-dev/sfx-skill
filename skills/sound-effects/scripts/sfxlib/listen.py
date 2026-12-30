@@ -458,7 +458,7 @@ def _played(path):
 
 
 def _row(path, name, ffmpeg, read):
-    """(what the page says of a file, its bytes, the recordings in it that are to be credited); ValueError when it holds no sound."""
+    """(what the page says of a file, its bytes, [(a credit that it asks for, its name there)]); ValueError when it holds no sound."""
     data = path.read_bytes()
     sound = _sound_of(data) if _played(path) else None
     played = sound is not None
@@ -472,7 +472,8 @@ def _row(path, name, ffmpeg, read):
         lies = read.setdefault('unread', {}).setdefault(path, str(error)) and {}
     owed = made.get('owed') or list(places.owed(whose)) or [dict(lies, unchanged=True)] * bool(lies.get('conditions'))
     out = {'name': name, 'seconds': None, 'rate': None, 'loop': bool(kept.get('loop') or made.get('loop')), 'round': None, 'made': kept.get('asked', ''),
-           'unsaid': bool(places.unsaid(whose)) if whose and (same or owed) else not (lies or whose.get('from') or made and same)}
+           'unsaid': bool(places.unsaid(whose)) if whose and (same or owed) else not (lies or made and same)}        # what the person said was said of the sound before
+    owed = [(licences.credit(rec), name + ' [changed since that was written down]' * (not same)) for rec in owed]
     try:
         found = places.heard(path, ffmpeg)
         if not played:
@@ -522,9 +523,9 @@ def build(paths, output=None, ffmpeg=None):
     not_too_much(sum(len(data) for _, data, _ in held))
     title = Path(os.path.abspath(paths[0])).name if len(paths) == 1 else f'{len(held)} sounds'
     rows, credits = [row for row, _, _ in held], {}
-    for row, _, owed in held:
-        for text in dict.fromkeys(licences.credit(rec) for rec in owed):
-            credits.setdefault(text, []).append(row['name'])
+    for _, _, owed in held:
+        for text, name in dict.fromkeys(owed):
+            credits.setdefault(text, []).append(name)
     rates = [row['rate'] for row in rows if row['loop'] and row['rate']] or [row['rate'] for row in rows if row['rate']] or [48000]
     key = hashlib.sha256(b''.join(hashlib.sha256(row['name'].encode('utf-8') + b'\0' + data).digest() for row, data, _ in held)).hexdigest()[:16]
     text = {code: {**{k: page_text.TEXT[code][k] for k in ('name', 'language', 'volume', 'loop', 'join', 'stop', 'copied', 'copy_by_hand')}, **page_text.LISTEN[code]}

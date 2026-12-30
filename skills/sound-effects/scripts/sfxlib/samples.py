@@ -175,7 +175,7 @@ def load_index(library):
         raise damaged('a pack or a recording in it is not as this skill writes it')
     lost = {f['library'] for f in files} - packs.keys()
     if lost:
-        raise damaged(f'it names recordings of {licences.one_line(min(lost))} and no such pack')
+        raise damaged(f'it names recordings of {min(lost)} and no such pack')
     return data
 
 
@@ -598,8 +598,10 @@ def who_made(unsaid, count):
     return f'any of these {count}' if len(unsaid) == count > UNSAID_NAMED else licences.one_line(', '.join(unsaid))
 
 
-def _said_of(rel, terms, changed):
-    return f'{_plain(rel)}, by {_plain(terms["author"]) or "somebody it does not name"}, "{_plain(terms["title"])}": {_plain(terms["licence"])}' + ' (changed since that was written down)' * (rel in changed)
+def _said_of(rel, own, changed):
+    """What this skill's own record says of a sound: whom it credits, or what the person had written down of it."""
+    whose = f', by {_plain(own["author"]) or "somebody it does not name"}, "{_plain(own["title"])}": {_plain(own["licence"])}' if 'licence' in own else f': {_plain(own["from"])}'
+    return _plain(rel) + whose + ' (changed since that was written down)' * (rel in changed)
 
 
 def _some(names, most=3):
@@ -699,7 +701,7 @@ def add(source, library, licence=None, pack=None, title=None, author=None, page=
     """Import the audio of a folder or zip a person has into the library as one pack (a new one, or more files for
     the same pack); returns a report {'pack', 'licence', 'conditions', 'licence_status', 'added', 'went' (which these are), 'duplicates', 'restored' (recordings the
     library knew whose files were gone), 'stay' (whom duplicates are credited to where that is somebody else), 'skipped' [(path, why)], 'kept' (a line for each that asks for
-    something by this skill's own record), 'unsaid' (sounds in a folder with such a record, of which it does not say who made them, and that went in; of 'sounds' in all), 'near' (licence texts that lie
+    something by this skill's own record, or that was changed since the person said whose it is), 'unsaid' (sounds in a folder with such a record, of which it does not say who made them, and that went in; of 'sounds' in all), 'near' (licence texts that lie
     beside or over the sounds and were not read), 'files' (now in the pack),
     'passing', 'reasons', 'folder'}. Nothing is written when the source or its licence is refused, or no licence is named. `confirm_licence` says the person has seen what
     the files say and holds to the licence named. A sound of which this skill's own record says whose it is keeps that: `licence`, `author` and `page` are for the others."""
@@ -722,7 +724,7 @@ def add(source, library, licence=None, pack=None, title=None, author=None, page=
         doubts.append((f'credited there for sounds of their own, so leave them out of --author, which is for the others: {_some(made_here)}, made with this skill', OWN_RECORD, _some(named)))
     quoted = [(f": each of these keeps what it says, and --licence is for {f'the other {len(others)}' if others else 'none of them, so own will do'}",
                [_said_of(rel, terms, changed) for rel, terms in own.items() if licences.conditions(terms['licence'])]),
-              (", in the person's own words", [f"{_plain(rel)}: {_plain(said['from'])}" for rel, said in recorded.items() if said['from']])]
+              (", in the person's own words", [_said_of(rel, {'from': said['from']}, changed) for rel, said in recorded.items() if said['from']])]
     theirs = [rel for rel in others if not (rel in recorded and recorded[rel]['made'])]           # not made with this skill
     unsaid = [rel for rel in theirs if (named_there or recorded) and not (rel in recorded and recorded[rel]['from'])]
     quoted.append((' does not say who made these, so ask about them:', [who_made(unsaid, len(audio))] if unsaid else []))
@@ -777,8 +779,9 @@ def _add_locked(source, library, members, audio, licence, status, pack, title, a
     rows, moves, skipped, kept, stay, duplicates, restored = [], [], [], [], {}, 0, 0
     fresh = set()                                        # the sums of what this import adds
     for rel, read in audio:
-        terms = {'title': Path(rel).stem, 'source_path': rel, 'author': who, 'page': page or '', 'licence': licence, **own.get(rel, {})}
-        by_record, asks = 'licence' in own.get(rel, {}), licences.conditions(terms['licence'])
+        recorded = own.get(rel, {})
+        terms = {'title': Path(rel).stem, 'source_path': rel, 'author': who, 'page': page or '', 'licence': licence, **recorded}
+        by_record, asks = 'licence' in recorded, licences.conditions(terms['licence'])
         ok, why = licences.usable(terms['licence'])
         if not ok:                                       # the person's was looked at before
             why = terms.get('out') or (why if terms['licence'] in licences.CONDITIONS else 'it is none this skill knows')
@@ -832,7 +835,8 @@ def _add_locked(source, library, members, audio, licence, status, pack, title, a
                **terms, 'conditions': asks, 'measures': ms,
                'screen': fsd50k.screen(ms, None)}
         rows.append(row)
-        kept += [_said_of(rel, terms, changed)] * bool(by_record and asks)
+        if by_record and asks or rel in changed and recorded.get('from'):
+            kept.append(_said_of(rel, recorded, changed))
         seen[digest] = row
         fresh.add(digest)
     if rows:

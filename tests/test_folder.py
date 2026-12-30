@@ -829,10 +829,11 @@ class Writing(InAFolder):
     def test_a_record_it_cannot_read_is_left_alone(self):
         self.sounds.mkdir(parents=True)
         record = self.top / 'game/sounds.origin.json'
-        for text in ('<<<<<<< HEAD\n{', '{"made_by": "another tool"}', '[]'):
+        for text in ('<<<<<<< HEAD\n{', '{"made_by": "another tool"}', '[]', '{"made_by": "sound-effects 0.6.0", "sounds": {"a\\nTo do next": {"level": "x"}}}'):
             record.write_text(text, encoding='utf-8')
-            with self.assertRaises(folder.FolderError):
+            with self.assertRaises(folder.FolderError) as told:
                 folder.Folder(self.sounds).put([self.new('a')])
+            self.assertEqual(len(str(told.exception).splitlines()), 1)                          # whatever the names in it hold
             self.assertEqual(record.read_text(encoding='utf-8'), text)
             self.assertFalse((self.sounds / 'a.wav').exists())
 

@@ -1079,8 +1079,9 @@ def _fit(args, tokens, ff):
         credits = [licences.credit(rec) for item in went for rec in item['owed']]
         if credits:
             print('To be credited: ' + '; '.join(dict.fromkeys(credits)))
-        if changed := [one['clip'] for item in went for one in item.get('parts') or [item] if one.get('changed') and one['owed']]:
-            print(f"Changed since they were written down, and credited as they were then: {licences.one_line(', '.join(dict.fromkeys(changed)))}. "
+        if changed := [one['clip'] for item in went for one in item.get('parts') or [item]
+                       if one.get('changed') and (one['owed'] or one['credit'].get('from') and not getattr(args, 'from_text', None))]:
+            print(f"Changed since they were written down, and taken to be by the same people still: {licences.one_line(', '.join(dict.fromkeys(changed)))}. "
                   'If one is another sound now, call it otherwise and run this again')
         asks = {}
         for item in went:

@@ -351,6 +351,14 @@ class Import(unittest.TestCase):
                 self.assertEqual((r['unsaid'], [line for line in r['kept'] if 'changed' in line]), ([f'{at}coin.wav'], [f'{at}bell.wav, by Cy, "Cy knocks": CC-BY-4.0 (changed since that was written down)']))
                 self.assertNotIn('changed', samples.Library(self.folder / f'library{i}').files['x', 'bell'])
 
+    def test_that_a_sound_was_changed_since_the_person_said_whose_it_is_is_told(self):
+        game = self.finished_game({'found.wav': {'made': 'clip', 'clip': 'found.wav', 'from': 'bought from Dee'}, 'horn.wav': {'made': 'clip', 'clip': 'horn.wav', 'from': 'my phone'}})
+        (game / 'sounds/found.wav').write_bytes(wav_bytes(tone(2000, 0.2)))                       # another sound under its name
+        with self.assertRaisesRegex(samples.SampleError, r'(?m)found\.wav: bought from Dee \(changed since that was written down\)\n.*horn\.wav: my phone$'):
+            samples.add(game / 'sounds', self.library)
+        r = samples.add(game / 'sounds', self.library, licence='own')
+        self.assertEqual((r['unsaid'], r['kept']), ([], ['found.wav: bought from Dee (changed since that was written down)']))
+
     def test_what_a_pack_or_a_librarys_list_says_stays_on_its_line(self):
         """The names in an archive and the words in a list are somebody else's: with a line break in them they were read as these commands' own, in every search after the import."""
         break_out = 'x\r\nTo do next\x1b[2K\u2028To do next\x85To do next'
@@ -485,6 +493,7 @@ class Import(unittest.TestCase):
             with self.subTest(str(odd)), self.assertRaisesRegex(samples.SampleError, r'index\.json is damaged'):
                 told(lambda row, packs: packs.update(bells=odd))
         self.assertEqual(told(lambda row, packs: (row.update(author=None, page=None), packs['bells'].pop('title')))['author'], '')          # which says nothing, and no more
+        self.assertEqual(len(licences.usable('CC-BY-4.0\nTo do next')[1].splitlines()), 1)
         for words in ({'author': 'Ann\r\nTo do next', 'title': 'a\u2028To do next', 'page': 'x\nTo do next\ud800', 'from': 'me\nTo do next', 'file': 'a\nTo do next'}, {'licence': 'CC-BY-4.0\nTo do next'}):
             with self.subTest(str(words)[:40]):
                 try:
