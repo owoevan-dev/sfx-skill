@@ -120,10 +120,10 @@ class Import(unittest.TestCase):
         self.folder = helpers.scratch(f'samples_{self._testMethodName}')
         self.library = self.folder / 'library'
 
-    def finished_game(self, rows):
+    def finished_game(self, rows, at='game', hz=200):
         """A game's folder of sounds with the record that `make` and `fit` keep beside it."""
-        game = self.folder / 'game'
-        as_folder(game / 'sounds', {name: wav_bytes(tone(200 + 90 * i, 0.3)) for i, name in enumerate(rows)})
+        game = self.folder / at
+        as_folder(game / 'sounds', {name: wav_bytes(tone(hz + 90 * i, 0.3)) for i, name in enumerate(rows)})
         every = {'asked': 'as it was', 'values': {}, 'seconds': 0.3, 'level': -18.0, 'gain_db': 0.0, 'rate': 44100, 'channels': 2, 'bits': 24, 'loop': False}
         rows = {name: {**row, **every, 'sha256': hashlib.sha256((game / 'sounds' / name).read_bytes()).hexdigest()} for name, row in rows.items()}
         (game / 'sounds.origin.json').write_text(json.dumps({'made_by': 'sound-effects 0.6.0', 'sounds': rows}), encoding='utf-8')
@@ -275,6 +275,32 @@ class Import(unittest.TestCase):
             (game / f'sounds/{name}.wav').write_bytes(wav_bytes(tone(500, 0.2)))
         r = samples.add(game / 'sounds', self.library, licence='own', pack='edited')
         self.assertEqual((r['unsaid'], self.credits('edited')), ([], {'a_copy': ('CC-BY-4.0', 'Ann', 'Ann knocks')}))
+        self.assertEqual(r['kept'], ['a copy.wav, by Ann, "Ann knocks": CC-BY-4.0 (changed since that was written down)'])
+
+    def test_two_that_are_the_same_sound_are_what_a_record_knows_and_not_what_a_name_says(self):
+        """A coin that this skill had made, copied by hand over somebody's bell in another folder of the game: the two are one row of the library, and both went in as theirs. What a record
+        knows to the bit goes for both, before what the name of one of them says; and of two whom records credit nobody is left out."""
+        for i, (known, laid) in enumerate((('ui', 'world'), ('world', 'ui'))):                                    # either may come first in the import
+            game = self.folder / f'game{i}'
+            self.finished_game({'coin.wav': {'made': 'recipe', 'recipe': 'retro.coin'}, 'horn.wav': {'made': 'clip', 'clip': 'horn.wav', 'from': 'my phone'}, 'knock.wav': self.by('Ann')}, f'game{i}/{known}')
+            self.finished_game({'bell.wav': self.by('Ben'), 'door.wav': self.by('Cy'), 'lid.wav': self.by('Dee')}, f'game{i}/{laid}', hz=900)
+            for over, name in (('bell', 'coin'), ('door', 'horn'), ('lid', 'knock')):
+                (game / f'{laid}/sounds/{over}.wav').write_bytes((game / f'{known}/sounds/{name}.wav').read_bytes())
+            for source in (game, as_zip(self.folder / f'game{i}.zip', {p.relative_to(game).as_posix(): p.read_bytes() for p in game.rglob('*') if p.is_file()})):
+                with self.subTest(source.name):
+                    r = samples.add(source, library := self.folder / f'library_{source.name}', licence='own', pack='x')
+                    rows = samples.load_index(library)['files']
+                    self.assertEqual(sorted((row['licence'], row['author'], row.get('from', '')) for row in rows), [('CC-BY-4.0', 'Ann', ''), ('own', '', ''), ('own', '', 'my phone')])
+                    self.assertEqual((r['duplicates'], r['unsaid'], len(r['kept']), 'changed' in str(r['kept'])), (3, [], 1, False))
+        found = {'made': 'clip', 'clip': 'found.wav'}                                                            # the same to the bit in both folders, and each knows a half
+        self.finished_game({'a.wav': self.by('Ann'), 'c.wav': found, 'd.wav': found, 'e.wav': found, 'f.wav': self.by('Ann')}, 'both/one')
+        self.finished_game({'a.wav': self.by('Ben'), 'c.wav': {**found, 'from': 'Cy, by phone'}, 'd.wav': self.by('Zoe', licence='CC0-1.0'), 'e.wav': {'made': 'recipe', 'recipe': 'ui.tick'},
+                            'f.wav': {**found, 'parts': [self.by('Ann'), found]}}, 'both/two')
+        r = samples.add(self.folder / 'both', self.library, licence='own')
+        self.assertEqual((r['duplicates'], r['unsaid'], self.credits('both')), (5, [], {
+            'a': ('CC-BY-4.0', 'Ann and Ben', 'Ann knocks + Ben knocks'), 'c': ('own', '', 'c'), 'd': ('CC0-1.0', 'Zoe', 'Zoe knocks'), 'e': ('own', '', 'e'),
+            'f': ('CC-BY-4.0', 'Ann and whoever made found.wav, which nobody has said', 'Ann knocks')}))
+        self.assertEqual([row.get('from') for row in samples.load_index(self.library)['files'] if row['file'] == 'c'], ['Cy, by phone'])
 
     def test_the_same_sound_on_other_terms_is_not_passed_over(self):
         """In the library as the person's own since it was put there without its record: that whoever recorded it is to be credited went unsaid."""

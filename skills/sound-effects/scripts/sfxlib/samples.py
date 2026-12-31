@@ -570,6 +570,14 @@ def _recorded(source, members, audio):
     return found, named
 
 
+def _of_one_sound(said):
+    """What the records say of one sound (as folder.terms has it), out of what they say of each file that is that sound: where one of them knows it to the bit, what only the name of another
+    says does not count; and nobody who is to be credited is left out."""
+    said = [one for one in said if not one['changed']] or said
+    return {'owed': [rec for one in said for rec in one['owed']], 'free': next((one['free'] for one in said if one['free']), None), 'made': any(one['made'] for one in said),
+            'unsaid': [clip for one in said for clip in one['unsaid']], 'from': next((one['from'] for one in said if one['from']), ''), 'changed': said[0]['changed']}
+
+
 def _listed(words):
     """Several names as a sentence has them."""
     return ' and '.join(filter(None, [', '.join(words[:-1]), *words[-1:]]))
@@ -712,10 +720,13 @@ def add(source, library, licence=None, pack=None, title=None, author=None, page=
         raise SampleError(f'no audio files ({", ".join(AUDIO)}) in {source.name}')
     evidence, doubts, unread = licence_evidence(members)
     recorded, named_there = _recorded(source, members, audio)
+    if recorded:                                         # files that are the same sound are one row of the library, those that no record has with them
+        sums, alike = {rel: _sha256(read()) for rel, read in audio}, {}
+        for rel, said in recorded.items():
+            alike.setdefault(sums[rel], []).append(said)
+        recorded = {rel: _of_one_sound(alike[digest]) for rel, digest in sums.items() if digest in alike}
     own = {rel: terms for rel, said in recorded.items() if (terms := _terms(said, Path(rel).stem))}
     changed = {rel for rel, said in recorded.items() if said['changed']}
-    copies = {_sha256(read()): own[rel] for rel, read in audio if rel in own}
-    own.update({rel: copies[digest] for rel, read in audio if copies and rel not in own for digest in [_sha256(read())] if digest in copies})      # one beside it that no record has
     others = [rel for rel, _ in audio if rel not in own]
     names = dict.fromkeys(_plain(rec['author']) for said in recorded.values() for rec in [*said['owed'], *filter(None, [said['free']])] if rec.get('author') and rec['licence'] != 'own')
     named = [who for who in names if author and re.search(rf'(?<!\w){re.escape(who)}(?!\w)', author, re.I)]
