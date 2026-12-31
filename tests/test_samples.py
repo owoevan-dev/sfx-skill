@@ -1075,6 +1075,43 @@ class Records(unittest.TestCase):
                 (folder / made / record).write_text(theirs % whole, encoding='utf-8')
                 run('fit', f'door={folder / made / clip}', '--into', folder / f'other_{made}')
 
+    def test_a_finished_file_that_was_changed_by_hand_is_said_to_be_by_its_export_and_its_page(self):
+        """Somebody had laid a recording over a file that has none in it: the export and the page took it for the one that was made here, and so did all that were given the exported one."""
+        folder, _, before, _ = self.render_with(BY_TEXT, licence='CC-BY-4.0', author='A. Recordist', name='laid_over')
+        masters, since = folder / 'render/master', 'Changed since they were rendered, so what is written down of them (how they were made, whom to credit) may not hold: '
+
+        def run(*asked):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(sfx.main([str(a) for a in asked]), 0, out.getvalue())
+            return out.getvalue()
+
+        def exported(name):
+            said = run('export', folder / 'render', '--target', 'generic', '--output', folder / name)
+            return said, json.loads((folder / name / 'manifest.json').read_text(encoding='utf-8'))
+        blob = (masters / 'knock_01.wav').read_bytes()
+        (masters / 'knock_01.wav').write_bytes(blob + b'LIST' + (12).to_bytes(4, 'little') + b'INFOINAMgate')                          # given a title: the same sound
+        self.assertEqual((exported('titled')[1]['flags'], exported('titled_2')[1]['recordings_note']), ([], before['recordings_note']))
+        (masters / 'beep_01.wav').write_bytes((masters / 'knock_02.wav').read_bytes())
+        wav.write(masters / 'knock_02.wav', 0.5 * wav.read(masters / 'knock_02.wav')[0], bits=24)
+        said, manifest = exported('changed')
+        self.assertIn('2 flag(s):\n', said)
+        for name in ('knock_02.wav', 'beep_01.wav'):
+            self.assertIn(f'  [changed] {name}: changed by hand since it was rendered, so what is written down of it here (how it was made, whom to credit) may not hold: ask the user what it is now\n', said)
+        self.assertEqual([f['path'] for s in manifest['sounds'] for f in s['files'] if f.get('changed')], [f'sfx/{bits}bit/{name}.wav' for name in ('knock_02', 'beep_01') for bits in (16, 24)])
+        self.assertEqual(manifest['recordings_note'], f"{before['recordings_note']} {since}knock_02.wav, beep_01.wav.")
+        run('audition', folder / 'render')
+        page = (folder / 'render/audition.html').read_text(encoding='utf-8')
+        self.assertEqual(json.loads(re.search(r'<script type="application/json" id="data">(.*?)</script>', page, re.S)[1])['recordings_note'], manifest['recordings_note'])
+        for n, (name, word) in enumerate((('knock_01', None), ('knock_02', 'Changed since'), ('beep_01', 'Not on record'), ('beep_02', None))):          # and none that is given the exported file takes it for that
+            said = run('fit', folder / f'changed/sfx/16bit/{name}.wav', '--into', folder / f'game_{n}')
+            self.assertEqual([w for w in ('Changed since', 'Not on record') if w in said], [word] * bool(word), said)
+        listed = folder / 'render/files.json'
+        listed.write_text(json.dumps([row for row in json.loads(listed.read_text(encoding='utf-8')) if row['path'] != 'master/beep_01.wav']), encoding='utf-8')
+        self.assertEqual([flag['file'] for flag in exported('listed')[1]['flags']], ['master/knock_02.wav'])                                            # of one that its list does not have nothing is known
+        listed.rename(folder / 'render/files.old')
+        self.assertEqual(exported('unlisted')[1]['flags'], [])                                                                                          # nor of any where there is no list
+
     def test_a_loop_of_an_export_for_godot_is_no_frame_longer_in_a_game(self):
         """It holds its first frame once more after its end; what was made of it had that in the loop, and one more after it."""
         folder = helpers.scratch('samples_records_godot')

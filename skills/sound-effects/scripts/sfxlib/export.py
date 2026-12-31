@@ -321,11 +321,15 @@ def export(render_dir, out_dir, target, formats=None, ffmpeg=None, res_path='res
     def flag(kind, sound, file, message):
         flags.append({'kind': kind, 'sound': sound, 'file': file, 'message': message})
 
+    changed = render_record.changed(folder, resolved)
     for s in resolved['sounds']:
         loop = s.get('use') == 'loop'
         files, lengths = [], []
         for v in s['variants']:
             data = render_record.master(folder, v['file'])
+            if v['file'] in changed:
+                flag('changed', s['id'], v['file'], 'changed by hand since it was rendered, so what is written down of it here (how it was made, whom to credit) may not hold: '
+                     'ask the user what it is now')
             x = data.astype(np.float64)
             x = x[:, None] if x.ndim == 1 else x
             lengths.append(len(x))
@@ -343,6 +347,8 @@ def export(render_dir, out_dir, target, formats=None, ffmpeg=None, res_path='res
                              'bits': bits, 'channels': x.shape[1]}
                     if v.get('recordings'):
                         entry['recordings'] = v['recordings']
+                    if v['file'] in changed:
+                        entry['changed'] = True
                     if fmt == 'wav' and bits == 24:
                         shutil.copyfile(folder / v['file'], path)
                         y = x
@@ -415,7 +421,8 @@ def export(render_dir, out_dir, target, formats=None, ffmpeg=None, res_path='res
                 'sources': {k: SOURCES[k] for k in cited}}
     if resolved.get('recordings'):
         manifest['recordings'] = resolved['recordings']
-        manifest['recordings_note'] = licences.note(resolved['recordings'], resolved['sounds'])
+    if note := licences.note(resolved.get('recordings', []), resolved['sounds'], changed):
+        manifest['recordings_note'] = note
     if target == 'godot':
         manifest['res_path'] = res_path
     if target == 'roblox':

@@ -79,6 +79,7 @@ Roblox `Sound.Looped`, Web Audio `loop`).
 | `time_shift` | an encoded file's sound starts 1 ms or more after the master's: it lags its trigger |
 | `roblox_size`, `roblox_length`, `roblox_allowance` | Roblox's limits above |
 | `web_ogg` | Ogg for the web: Safari plays Vorbis only from 18.4 (macOS 15.4, iOS 18.4) |
+| `changed` | somebody changed a finished file by hand since the render, so what the manifest says of it (how it was made, whom to credit) may not hold: ask the user what it is now |
 
 Measured with the FFmpeg of music-production 0.8.0's configuration: MP3 files decoded to their master's length (FFmpeg
 honours the encoder's gapless information; other decoders, browsers among them, may not), and Ogg one-shots of a

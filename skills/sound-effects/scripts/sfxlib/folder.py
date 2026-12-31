@@ -30,7 +30,7 @@ from pathlib import Path
 import numpy as np
 
 from . import RATE, VERSION, check, clips, export, licences, loudness, measure, render, samples, wav
-from .record import is_link
+from .record import as_it_was, is_link
 
 LEVEL = -18.0                      # a coin made alone and one made in a set of fifty stand at the same level
 BED_UNDER_DB = 12.0                # loops lie this far under the one-shots where there are none to follow
@@ -227,7 +227,7 @@ def told(path, read, strict=False):
 
 def _set_down(folder, read):
     """{a file: {'owed': the recordings in it that are to be credited, 'by': what made it, 'loop': whether it goes round, 'frames': how many it does so in, where that is
-    said, 'sha256': the checksum it was written with, or None}} of a folder that `render` or `export` made, {} of another."""
+    said, 'sha256': the checksum it was written with, '' where the file it was exported from had been changed before, or None}} of a folder that `render` or `export` made, {} of another."""
     for record in (folder / name for name in RENDERED):
         try:
             text = record.read_text(encoding='utf-8', errors='replace')
@@ -249,7 +249,7 @@ def _set_down(folder, read):
             with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RecursionError):
                 sums = {f['path']: f['sha256'] for f in json.loads((folder / 'files.json').read_text(encoding='utf-8'))}
             return {name: {'owed': [lists[n] for n in names if n in asks], 'by': f"designed with {held['made_by']}", 'loop': bool(s.get('loop')) or s.get('use') == 'loop',
-                           'frames': f['loop']['end'] if isinstance(f.get('loop'), dict) and isinstance(f['loop'].get('end'), int) else None, 'sha256': sums.get(name)} for name, s, f, names in files}
+                           'frames': f['loop']['end'] if isinstance(f.get('loop'), dict) and isinstance(f['loop'].get('end'), int) else None, 'sha256': '' if f.get('changed') else sums.get(name)} for name, s, f, names in files}
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
             read.setdefault('unread', {})[record] = f'{record} cannot be read ({error}): mend it, or move it away, and run this again'
     return {}
@@ -417,11 +417,6 @@ def _one_file(a, b):
         return os.path.samefile(a, b)
     except OSError:
         return False
-
-
-def as_it_was(data, sha256):
-    """Whether the sound in a file's bytes is the one a record tells of: they are the same, or, of a WAV, but for what somebody wrote beside its sound, such as a title."""
-    return sha256 is not None and (hashlib.sha256(data).hexdigest() == sha256 or data[:4] == b'RIFF' and hashlib.sha256(wav.bare(data)).hexdigest() == sha256)
 
 
 def heard(path, ffmpeg):

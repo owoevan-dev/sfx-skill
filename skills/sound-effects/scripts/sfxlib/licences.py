@@ -261,9 +261,15 @@ def _what_each_file_asks(recordings, sounds):
     return out
 
 
-def note(recordings, sounds=()):
+def note(recordings, sounds=(), changed=()):
     """What the sounds made with these recordings carry, for the audition page and export manifests; with the render's
-    `sounds`, which of them use a recording that asks for something."""
+    `sounds`, which of them use a recording that asks for something, and with the files that somebody `changed` since, that it may not hold for them."""
+    names = ', '.join(name.split('/')[-1] for name in changed)
+    since = f'Changed since they were rendered, so what is written down of them (how they were made, whom to credit) may not hold: {names}.' if names else ''
+    return ' '.join(filter(None, [_note(recordings, sounds), since]))
+
+
+def _note(recordings, sounds):
     if not recordings:
         return ''
     bound = [r for r in recordings if r.get('conditions')]

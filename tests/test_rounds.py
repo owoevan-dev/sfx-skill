@@ -351,6 +351,20 @@ class Credits(unittest.TestCase):
         self.assertEqual(data['recordings'], [])
         self.assertIn('A. Recordist', data['before']['recordings_note'])
 
+    def test_a_finished_file_that_was_changed_by_hand_is_named_whichever_version_it_is_of(self):
+        folder, since = helpers.scratch('rounds_changed'), 'Changed since they were rendered, so what is written down of them (how they were made, whom to credit) may not hold: '
+        render.render(proj(sound('a', TONE), sound('b', PAD), sound('c', TONE)), folder / 'render_1', page=False)
+        render.render(proj(sound('a', dict(TONE, pitch=550.0)), sound('b', PAD)), folder / 'render_2', previous=folder / 'render_1')
+        (folder / 'render_1/master/c_01.wav').write_bytes((folder / 'render_1/master/b_01.wav').read_bytes())                    # of a sound that is gone: the page plays nothing of it
+        audition.build(folder / 'render_2', previous=folder / 'render_1')
+        data = data_of(folder / 'render_2')
+        self.assertEqual((data['recordings_note'], data['before']['recordings_note']), ('', ''))
+        for n in (1, 2):                                                                                        # none of the two has a recording in it, as far as anybody wrote down
+            wav.write(folder / f'render_{n}/master/a_01.wav', 0.5 * wav.read(folder / f'render_{n}/master/a_01.wav')[0], bits=24)
+            audition.build(folder / 'render_2', previous=folder / 'render_1')
+            data = data_of(folder / 'render_2')
+            self.assertEqual((data['recordings_note'], data['before']['recordings_note']), (f'{since}a_01.wav.' * (n == 2), f'{since}a_01.wav.'))
+
     def test_a_recording_none_of_the_earlier_clips_use_is_not_named(self):
         import test_samples
         from sfxlib import samples
