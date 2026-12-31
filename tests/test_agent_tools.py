@@ -120,6 +120,19 @@ class RecordingEvents(unittest.TestCase):
         self.assertAlmostEqual(takes[0]['offset'], 0.248, delta=0.004)
         self.assertAlmostEqual(takes[1]['offset'], 0.698, delta=0.004)
 
+    def test_several_recordings_are_drawn_by_one_command(self):
+        """The guide writes `--spectrogram PACK/FILE ...`; until 0.6 the second name was an unknown argument, and each needed an option of its own."""
+        folder = helpers.scratch('agent_several_pictures')
+        x = np.zeros((RATE, 1))
+        self.strike(x[:, 0], 0.25, 0.8)
+        members = {'one.wav': ts.wav_bytes(x, rate=RATE), 'two.wav': ts.wav_bytes(x * 0.5, rate=RATE), 'License.txt': ts.CC0_TEXT.encode('utf-8')}
+        samples.add(ts.as_folder(folder / 'Hit Pack', members), folder / 'library', licence='CC0-1.0')
+        for i, asked in enumerate((('hit-pack/one', 'hit-pack/two'), ('hit-pack/one', '--spectrogram', 'hit-pack/two'))):
+            pictures = folder / f'pictures_{i}'
+            proc = run('samples', '--library', folder / 'library', '--spectrogram', *asked, '--output', pictures)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertEqual(sorted(p.name for p in pictures.iterdir()), ['hit-pack_one.spectrogram.png', 'hit-pack_two.spectrogram.png'])
+
     def test_a_pack_not_in_the_library_names_the_option_this_command_has(self):
         """`samples` names its library with --library; 0.4.0 told it to add another --samples, which only render has."""
         folder = helpers.scratch('agent_events_no_pack')

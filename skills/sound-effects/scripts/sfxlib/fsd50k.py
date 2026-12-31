@@ -130,6 +130,7 @@ ATTEMPTS = 6                       # tries in a row without a byte of progress b
 RELEASE_GONE = (404, 410)          # what a release answers for a file it no longer holds (RFC 9110)
 EMAIL_NAME = re.compile(r'[^@\s]+@[^@\s]+\.[^@\s]+')     # a Freesound name can be someone's email address
 NO_ADDRESS = 'a Freesound user (see the page)'
+PACKS = ('fsd50k-eval', 'fsd50k-dev')
 
 # Screening thresholds: this skill's own choices from measuring the 4,914 CC0 evaluation clips (research notes).
 CLIP_LEVEL = 0.999                 # a sample at or above this fraction of full scale ...
@@ -197,6 +198,11 @@ def credited_author(name):
     return NO_ADDRESS if EMAIL_NAME.search(str(name)) else name
 
 
+def author_of(library, name):
+    """The name whoever made a recording is credited by: in the dataset's packs as `credited_author` has it, in the person's own as they gave it."""
+    return credited_author(name) if str(library) in PACKS else name
+
+
 def sha256_of(path):
     h = hashlib.sha256()
     with open(path, 'rb') as f:
@@ -207,7 +213,7 @@ def sha256_of(path):
 
 def withdrawn(library, file):
     """True for a recording of the dataset's two packs that this project no longer offers (WITHDRAWN)."""
-    return str(library) in ('fsd50k-eval', 'fsd50k-dev') and str(file) in WITHDRAWN
+    return str(library) in PACKS and str(file) in WITHDRAWN
 
 
 # ---------------------------------------------------------------- download

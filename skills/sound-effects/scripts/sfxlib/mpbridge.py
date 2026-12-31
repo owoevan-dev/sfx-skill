@@ -118,13 +118,20 @@ def parse_listing(text):
     return names
 
 
+def _listing(ffmpeg, what, env=None):
+    proc = subprocess.run([str(ffmpeg), '-hide_banner', f'-{what}'], capture_output=True, text=True,
+                          encoding='utf-8', errors='replace', env=env or child_env(), timeout=60)
+    return parse_listing(proc.stdout)
+
+
+def encoders(ffmpeg):
+    """The names of the encoders this FFmpeg has."""
+    return _listing(ffmpeg, 'encoders')
+
+
 def ffmpeg_features(ffmpeg, env=None):
     """{'encoders', 'decoders', 'filters'}: the sets of names this FFmpeg lists."""
-    def listing(flag):
-        proc = subprocess.run([str(ffmpeg), '-hide_banner', flag], capture_output=True, text=True,
-                              encoding='utf-8', errors='replace', env=env or child_env(), timeout=60)
-        return parse_listing(proc.stdout)
-    return {'encoders': listing('-encoders'), 'decoders': listing('-decoders'), 'filters': listing('-filters')}
+    return {what: _listing(ffmpeg, what, env) for what in ('encoders', 'decoders', 'filters')}
 
 
 def missing_features(features):

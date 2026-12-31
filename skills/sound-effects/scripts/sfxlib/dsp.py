@@ -41,7 +41,8 @@ CUTOFF_HZ = 21000.0   # passes everything up to 20 kHz and stops before 24 kHz, 
 
 
 def upsample(x, factor=FACTOR):
-    """x at `factor` times the rate: zero-stuffed and low-passed, delay taken back (same start, len(x) * factor)."""
+    """x at `factor` times the rate: zero-stuffed and low-passed, delay taken back (same start, len(x) * factor).
+    A quicker way (loudness._phases) gives other last digits, and by them one driven sound in a hundred is no longer the file that an earlier version wrote."""
     h = fir_lowpass(CUTOFF_HZ, RATE * factor, TAPS) * factor
     up = np.zeros(len(x) * factor)
     up[::factor] = x

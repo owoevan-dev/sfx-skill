@@ -116,7 +116,7 @@ def free(licence):
 def usable(licence):
     """(True, '') or (False, why): a recording may be layered unless its licence forbids sharing adapted material."""
     if licence not in CONDITIONS:
-        return False, f"its licence '{licence}' is not one this skill knows; import it with --licence other"
+        return False, f"its licence '{one_line(licence)}' is not one this skill knows; import it with --licence other"
     if 'no-derivatives' in CONDITIONS[licence]:
         return False, (f'{licence} forbids sharing adapted material, and a sound made from a recording is adapted '
                        'material')
@@ -232,14 +232,19 @@ def licence_url(licence):
     return 'https://creativecommons.org/licenses/sampling+/1.0/' if licence == 'CC-Sampling-Plus-1.0' else ''
 
 
+def one_line(text):
+    """Somebody else's words as a part of a line of ours: what would end the line, steer the terminal or is no character at all is a space."""
+    return re.sub('[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]+', ' ', str(text))
+
+
 def credit(rec):
     """A credit line for one recording (provenance as render.py records it): its title, creator and source, its licence
-    with the licence's address, and that it was changed, as CC BY asks."""
+    with the licence's address, and that it was changed, as CC BY asks, but for one that is marked as `unchanged`."""
     who = rec.get('author') or 'unknown author'
     title = rec.get('recording') or rec.get('file')
     page = f" ({rec['page']})" if rec.get('page') else ''
     url = licence_url(rec.get('licence'))
-    return f'"{title}" by {who}{page}, {rec.get("licence")}{", " + url if url else ""}, changed for this sound'
+    return one_line(f'"{title}" by {who}{page}, {rec.get("licence")}{", " + url if url else ""}{"" if rec.get("unchanged") else ", changed for this sound"}')
 
 
 def _what_each_file_asks(recordings, sounds):
@@ -256,9 +261,15 @@ def _what_each_file_asks(recordings, sounds):
     return out
 
 
-def note(recordings, sounds=()):
+def note(recordings, sounds=(), changed=()):
     """What the sounds made with these recordings carry, for the audition page and export manifests; with the render's
-    `sounds`, which of them use a recording that asks for something."""
+    `sounds`, which of them use a recording that asks for something, and with the files that somebody `changed` since, that it may not hold for them."""
+    names = ', '.join(name.split('/')[-1] for name in changed)
+    since = f'Changed since they were rendered, so what is written down of them (how they were made, whom to credit) may not hold: {names}.' if names else ''
+    return ' '.join(filter(None, [_note(recordings, sounds), since]))
+
+
+def _note(recordings, sounds):
     if not recordings:
         return ''
     bound = [r for r in recordings if r.get('conditions')]

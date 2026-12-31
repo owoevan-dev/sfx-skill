@@ -47,6 +47,15 @@ async function check(name) {
     flac: DATA.sounds.every(s => s.variants.every(v => v.audio.startsWith('ZkxhQw'))),
   }));
   if (process.env.SFX_PAGE_FLAC === '1' && !expected.flac) throw new Error('the page was to hold FLAC and does not');
+  // the line of credits is on the page, also where all it says is that a finished file was changed since it was rendered
+  const line = await page.evaluate(() => {
+    const kept = [DATA.recordings, DATA.recordings_note], shown = document.getElementById('recordings').textContent;
+    [DATA.recordings, DATA.recordings_note] = [[], 'Changed since.'];
+    const alone = creditLine();
+    [DATA.recordings, DATA.recordings_note] = kept;
+    return { shown, note: DATA.recordings_note, alone };
+  });
+  if (!line.shown.startsWith(line.note) || !line.alone.startsWith('Changed since.')) throw new Error(`the line of credits: ${JSON.stringify(line)}`);
   const cards = await page.locator('#cards > .card').count();
   if (cards !== expected.sounds) throw new Error(`${cards} cards for ${expected.sounds} sounds`);
 

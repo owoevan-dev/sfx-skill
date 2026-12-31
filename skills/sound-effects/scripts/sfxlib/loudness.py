@@ -189,6 +189,28 @@ def _oversampling_filter(factor=4, taps_per_phase=32, beta=8.0):
     return h * factor / np.sum(h)
 
 
+OVERSAMPLE_BLOCK = 4096     # the frames one transform of the oversampling reads
+
+
+def _phases(x, taps, factor):
+    """x (n) with factor - 1 zeros put after each sample, convolved with `taps`, phase by phase: the samples 0, factor, 2 factor ..., then 1,
+    factor + 1 ... (n + t - 1 of each, t being the taps a sample meets). It works in blocks (overlap-save, the filter split into one for each phase),
+    which stay in a processor's cache: one transform of a whole loop took ten times as long."""
+    meets = -(-len(taps) // factor)
+    phases = np.concatenate([taps, np.zeros(meets * factor - len(taps))]).reshape(meets, factor)
+    rows, hop = len(x) + meets - 1, OVERSAMPLE_BLOCK - meets + 1
+    blocks = -(-rows // hop)
+    padded = np.concatenate([np.zeros(meets - 1), x, np.zeros(blocks * hop - len(x))])
+    spectra = np.fft.rfft(np.lib.stride_tricks.sliding_window_view(padded, OVERSAMPLE_BLOCK)[::hop], axis=1)
+    for taps_of_one in phases.T:
+        y = np.fft.irfft(spectra * np.fft.rfft(taps_of_one, OVERSAMPLE_BLOCK), OVERSAMPLE_BLOCK, axis=1)
+        yield y[:, meets - 1:].reshape(-1)[:rows]
+
+
+def _reach(x):
+    return max(float(np.max(x)), -float(np.min(x)))
+
+
 def true_peak_db(x, factor=4):
     """True peak (dBTP) as BS.1770 defines it: the sample peak of the signal oversampled four times (at 48 kHz), here
     with a 129-tap Kaiser-windowed sinc interpolator; the largest over channels. -inf for silence."""
@@ -198,11 +220,7 @@ def true_peak_db(x, factor=4):
     h = _oversampling_filter(factor)
     peak = 0.0
     for ch in range(x.shape[1]):
-        up = np.zeros(len(x) * factor)
-        up[::factor] = x[:, ch]
-        size = fast_length(len(up) + len(h) - 1)
-        y = np.fft.irfft(np.fft.rfft(up, size) * np.fft.rfft(h, size), size)[:len(up) + len(h) - 1]
-        peak = max(peak, float(np.max(np.abs(y))), float(np.max(np.abs(x[:, ch]))))
+        peak = max(peak, _reach(x[:, ch]), *map(_reach, _phases(x[:, ch], h, factor)))
     return 20 * math.log10(peak) if peak > 0 else -np.inf
 
 
@@ -274,11 +292,9 @@ def loop_true_peak_db(x, factor=4):
     interpolator would ring there)."""
     frames = _frames(x)
     h = _oversampling_filter(factor)
+    before = -(-len(h) // factor) - 1                       # the samples the filter still holds when the period begins: its own last ones
     peak = 0.0
     for ch in range(frames.shape[1]):
-        up = np.zeros(len(frames) * factor)
-        up[::factor] = frames[:, ch]
-        folded = np.bincount(np.arange(len(h)) % len(up), weights=h, minlength=len(up))
-        y = np.fft.irfft(np.fft.rfft(up) * np.fft.rfft(folded), len(up))
-        peak = max(peak, float(np.max(np.abs(y))), float(np.max(np.abs(frames[:, ch]))))
+        round_it = np.take(frames[:, ch], np.arange(-before, len(frames)), mode='wrap')
+        peak = max(peak, _reach(frames[:, ch]), *(_reach(y[before:-before]) for y in _phases(round_it, h, factor)))
     return 20 * math.log10(peak) if peak > 0 else -np.inf

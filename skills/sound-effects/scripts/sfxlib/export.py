@@ -101,10 +101,11 @@ def _reads(container, protocol, source):
     return ['-f', container, '-protocol_whitelist', protocol, '-i', source]
 
 
-def encode(ffmpeg, fmt, source, target):
-    """Encode `source` (a WAV path, or WAV bytes) into `target` with FFmpeg (never overwriting a file)."""
+def encode(ffmpeg, fmt, source, target, exact=False):
+    """Encode `source` (a WAV path, or WAV bytes) into `target` with FFmpeg (never overwriting a file); `exact`: the same bytes every time (an Ogg stream is
+    given a random number otherwise)."""
     codec = {'flac': ['-c:a', 'flac'], 'ogg': ['-c:a', 'libvorbis', '-q:a', str(VORBIS_QUALITY)],
-             'mp3': ['-c:a', 'libmp3lame', '-q:a', str(MP3_QUALITY)]}[fmt]
+             'mp3': ['-c:a', 'libmp3lame', '-q:a', str(MP3_QUALITY)]}[fmt] + (['-fflags', '+bitexact', '-flags:a', '+bitexact'] if exact else [])
     if isinstance(source, (bytes, bytearray)):
         _run(ffmpeg, [*_reads('wav', 'pipe', 'pipe:0'), *codec, '-n', str(target)], data=bytes(source))
     else:
@@ -145,12 +146,12 @@ def godot_loop_frames(x):
     return np.concatenate([x, x[:1]]), (0, len(x) + 1)
 
 
-def godot_loop_wav(x, seed):
-    """The bytes of a loop's 16-bit WAV for Godot: the period dithered and quantized first, then its first frame as
+def godot_loop_wav(x, seed, rate=RATE, bits=16):
+    """The bytes of a loop's WAV for Godot: the period dithered and quantized first, then its first frame as
     written repeated after the end (godot_loop_frames), so the two copies are the same bit for bit."""
-    q = wav.quantize(x, 16, dither=True, seed=seed)
+    q = wav.quantize(x, bits, dither=True, seed=seed)
     frames, smpl = godot_loop_frames(q)
-    return wav.encode(frames, rate=RATE, bits=16, dither=False, loop=smpl)
+    return wav.encode(frames, rate=rate, bits=bits, dither=False, loop=smpl)
 
 
 def godot_playback(n_frames, loop_begin, loop_end, count):
@@ -320,11 +321,15 @@ def export(render_dir, out_dir, target, formats=None, ffmpeg=None, res_path='res
     def flag(kind, sound, file, message):
         flags.append({'kind': kind, 'sound': sound, 'file': file, 'message': message})
 
+    changed = render_record.changed(folder, resolved)
     for s in resolved['sounds']:
         loop = s.get('use') == 'loop'
         files, lengths = [], []
         for v in s['variants']:
             data = render_record.master(folder, v['file'])
+            if v['file'] in changed:
+                flag('changed', s['id'], v['file'], 'changed by hand since it was rendered, so what is written down of it here (how it was made, whom to credit) may not hold: '
+                     'ask the user what it is now')
             x = data.astype(np.float64)
             x = x[:, None] if x.ndim == 1 else x
             lengths.append(len(x))
@@ -342,6 +347,8 @@ def export(render_dir, out_dir, target, formats=None, ffmpeg=None, res_path='res
                              'bits': bits, 'channels': x.shape[1]}
                     if v.get('recordings'):
                         entry['recordings'] = v['recordings']
+                    if v['file'] in changed:
+                        entry['changed'] = True
                     if fmt == 'wav' and bits == 24:
                         shutil.copyfile(folder / v['file'], path)
                         y = x
@@ -414,7 +421,8 @@ def export(render_dir, out_dir, target, formats=None, ffmpeg=None, res_path='res
                 'sources': {k: SOURCES[k] for k in cited}}
     if resolved.get('recordings'):
         manifest['recordings'] = resolved['recordings']
-        manifest['recordings_note'] = licences.note(resolved['recordings'], resolved['sounds'])
+    if note := licences.note(resolved.get('recordings', []), resolved['sounds'], changed):
+        manifest['recordings_note'] = note
     if target == 'godot':
         manifest['res_path'] = res_path
     if target == 'roblox':

@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.6.0
+
+- **Small sounds take one command.** `make coin=retro.coin,base_hz=1175 jump=retro.jump --into game/sounds` writes any number of recipe sounds
+  straight into the game's folder, at the loudness of the sounds there and in their rate (up to 48 kHz), channels and format (WAV, Ogg, MP3 or FLAC;
+  among MP3s a loop comes as WAV, since an MP3 cannot go round without a gap). In an empty folder the first ones come out equally loud, with hovers,
+  ticks and other small cues softer (`--even` makes them all the same). `seconds=` sets how long one lasts, `variants=` writes several, and `--list`
+  reads the sounds from a file. There is no project file to write.
+- **Sounds you already have go in the same way.** `fit` takes files, folders and recordings of the library, whoever or whatever made them. It cuts the
+  silence and hiss around a sound, makes a loop of a clip (a ticking clock keeps time across the join), and can write a file for each sound of a clip
+  that holds several, or for single steps out of a run of them. It can play one lower or higher, make it shorter or longer at its own pitch, and join
+  clips into one sound (`gate=creak.wav+latch.wav`). A clip that cannot be read, or whose end is missing, is named and the others go in. Any licence
+  text that came with the clips is named too. Your own clips are never changed.
+- **A sound is changed by its name.** `make coin,base_hz=x1.12` or `fit door,seconds=x0.5` changes one that these commands put into the folder, unless
+  somebody has edited it since. Neither command writes over a file of yours.
+- **Each file's origin is kept** in `sounds.origin.json` beside the folder `sounds`: the recipe with its values, or the clip with its cut, author and
+  licence, and who you say made it, so that you can say which sounds were generated if a store asks. A clip that nobody has said the maker of is named
+  when it goes in, and on the page of `listen`. `samples --add` reads that record too, so a finished game's sounds can go into your library for the next
+  one without losing whom to credit.
+- **`listen` makes a page of any folder**, when you ask for one. Play one sound or all of them in a row; what you mark can be pasted back to the agent.
+- **The agent reads one page first.** `SKILL.md` was 26 KB and is 7 KB now, with all that a small job needs. The rest moved to
+  `references/designing.md`, for layered sounds, voices, ambience and sets judged in rounds, and works as before.
+- **Loops render faster.** A rain loop that took 169 seconds on our computer takes 13, and its files are the same byte for byte.
+- **Searching for recordings finds the right ones sooner.** `samples --find` skips words such as "in" and "from", so "boots in snow" no longer
+  starts with coins in a glass. When no recording holds every word, the rarest word counts most. Several searches fit in one command, and the list
+  says how many separate sounds a recording on this computer holds if it is no longer than a minute, and where they lie if there are at most
+  twelve. `samples --spectrogram` draws several recordings at once.
+- FFmpeg is also found where WinGet, Scoop, Chocolatey, Homebrew and MacPorts put it, when the PATH does not name it. With FFmpeg, M4A, AAC, Opus and
+  CAF files can be read too.
+- A project made with 0.5.3 sounds the same, and every earlier command takes the same options.
+
 ## 0.5.3
 
 - **What exists in the real world starts from a recording.** The guide has the agent ask of every sound whether anything in the world makes

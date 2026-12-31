@@ -7,7 +7,7 @@ import math
 import re
 from pathlib import Path
 
-from . import chip, curves, dsp, modal, recipes
+from . import chip, curves, dsp, licences, modal, recipes
 from .filters import KINDS as FILTER_KINDS
 from .level import DEFAULT_LIMIT_DB
 from .noise import COLORS
@@ -26,11 +26,11 @@ VARY_LIMITS = {'cents': 1200.0, 'pct': 50.0, 'db': 12.0}
 
 
 class ProjectError(Exception):
-    """The project does not validate; .errors lists every problem as 'path: message'."""
+    """The project does not validate; .errors lists every problem as 'path: message', each on one line, whatever the project's own words in it hold."""
 
     def __init__(self, errors):
-        super().__init__('\n'.join(errors))
-        self.errors = list(errors)
+        self.errors = [licences.one_line(line) for line in errors]
+        super().__init__('\n'.join(self.errors))
 
 
 def _join(path, key):

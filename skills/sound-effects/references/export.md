@@ -21,7 +21,7 @@ engine takes, into a new folder:
   open with a short gap, its consonant's: import it untrimmed (references/voices.md).
 
 `--formats wav,flac,ogg,mp3` adds formats (WAV is the default for every target). FLAC, Ogg Vorbis and MP3 are encoded by
-FFmpeg (`--ffmpeg`, `SFX_SKILL_FFMPEG`, music-production's configuration with `--config`, or the PATH), from the 24-bit masters for the lossy formats (Vorbis
+FFmpeg (`--ffmpeg`, `SFX_SKILL_FFMPEG`, music-production's configuration with `--config`, the PATH, or where a package manager puts it), from the 24-bit masters for the lossy formats (Vorbis
 quality 5, MP3 VBR quality 2: this skill's choices) and from the 16-bit file for FLAC, then decoded back and measured.
 Homebrew's `ffmpeg` has no Vorbis encoder (its `ffmpeg-full` does): `doctor` says so, and an export asking for Ogg stops
 before writing anything.
@@ -39,9 +39,11 @@ before writing anything.
 
 A render holds hundreds of files. Keep render and export folders out of what the game ships. Each render carries a
 `.gdignore`, so a Godot project skips it; in Unity keep them outside `Assets`. Copy the export's `sfx/` where the game
-wants it. In Godot, a one-shot's variants come with a `<sound>.tres` (a bank's always; a line of text's never, since the game plays the
-file whose timing table it reads); a loop is one file, `<sound>_01.wav` (a long loop can go as Ogg
-to keep it small: `--formats ogg`, then switch Loop on in the Import dock).
+wants it. Whom to credit does not go along: `manifest.json`, beside `sfx/`, says it (`recordings_note`). Put that into the
+game's credits, and make a page to pass on of the export folder, not of the copy. In Godot, a one-shot's variants come with
+a `<sound>.tres` (a bank's always; a line of text's never, since the game plays the file whose timing table it reads); a
+loop is one file, `<sound>_01.wav` (a long loop can go as Ogg to keep it small: `--formats ogg`, then switch Loop on in the
+Import dock).
 
 ## Playing on the web
 
@@ -77,6 +79,7 @@ Roblox `Sound.Looped`, Web Audio `loop`).
 | `time_shift` | an encoded file's sound starts 1 ms or more after the master's: it lags its trigger |
 | `roblox_size`, `roblox_length`, `roblox_allowance` | Roblox's limits above |
 | `web_ogg` | Ogg for the web: Safari plays Vorbis only from 18.4 (macOS 15.4, iOS 18.4) |
+| `changed` | somebody changed a finished file by hand since the render, so what the manifest says of it (how it was made, whom to credit) may not hold: ask the user what it is now |
 
 Measured with the FFmpeg of music-production 0.8.0's configuration: MP3 files decoded to their master's length (FFmpeg
 honours the encoder's gapless information; other decoders, browsers among them, may not), and Ogg one-shots of a

@@ -1,6 +1,9 @@
-"""sound-effects: synthesize original game sound effects from a project file, measure them and audition them.
+"""sound-effects: small sounds and finished clips straight into a game's folder, and sound effects designed in a project file.
 
 Commands (python sfx.py COMMAND --help for each):
+  make       small sounds from recipes, written into a game's sound folder as loud and in the form of what is there
+  fit        sounds that exist already, into that folder: silence cut, levelled, loops closed
+  listen     a page to hear a folder of sounds on, when the person asks for one
   recipes    list the recipes and their parameters
   validate   check a project file
   expand     write a project in which recipe sounds become explicit layers you can edit
@@ -53,11 +56,12 @@ except ImportError:
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from sfxlib import VERSION, export, fsd50k, record  # noqa: E402
+from sfxlib import VERSION, export, folder, fsd50k, record  # noqa: E402
 from sfxlib.cli.cleanup import cmd_clean  # noqa: E402
 from sfxlib.cli.common import EVENTS_SHOWN, FIND_SHOWN  # noqa: E402
 from sfxlib.cli.doctor import _ffmpeg_line, _library_line, cmd_doctor  # noqa: E402,F401
 from sfxlib.cli.library import cmd_samples  # noqa: E402
+from sfxlib.cli.quick import cmd_fit, cmd_listen, cmd_make  # noqa: E402
 from sfxlib.cli.renders import (cmd_audition, cmd_check, cmd_expand, cmd_export, cmd_readout, cmd_render,  # noqa: E402
                                 cmd_spectrogram, cmd_validate)
 from sfxlib.cli.sources import cmd_banks, cmd_music, cmd_recipes, cmd_surge  # noqa: E402
@@ -69,11 +73,57 @@ def _previous_options(parser):
     parser.add_argument('--round', metavar='NOTES.json', help='with --previous: {"sounds": {"ID": {"said": what the listener asked for, "changed": what was changed}}}, shown on the cards')
 
 
+def _into_options(parser):
+    parser.add_argument('--into', required=True, metavar='FOLDER', help="the game's sound folder (made if it is not there). The new sounds take the loudness and form of those "
+                        'it holds; none of its files is ever changed')
+    parser.add_argument('--like', metavar='FOLDER', help='follow the sounds of another folder instead')
+    parser.add_argument('--list', action='append', metavar='FILE', help='a text file with one of them a line (repeatable), beside those named here or instead')
+    parser.add_argument('--replace', action='store_true', help='make a sound anew that these commands made and nobody changed since')
+    parser.add_argument('--even', action='store_true', help='all equally loud (else the recipes for hovering, ticking, opening and the like come softer than the rest)')
+    parser.add_argument('--format', choices=[e[1:] for e in folder.WRITTEN], help="the files' format (default: the folder's, else wav; all but wav need FFmpeg)")
+    parser.add_argument('--level', type=float, metavar='LUFS', help=f"the loudness of what is written: a one-shot's over its loudest 200 ms, a loop's as it plays (default: the folder's own, "
+                        f"else {folder.LEVEL:g}); loops made beside one-shots lie {folder.BED_UNDER_DB:g} dB under them")
+    parser.add_argument('--target', choices=export.TARGETS, help='the engine (default: read from the project the folder lies in); a loop is written as it plays one')
+    parser.add_argument('--ffmpeg', help='the FFmpeg executable (reads and writes what is not WAV); default: $SFX_SKILL_FFMPEG, the one music-production names (--config), or '
+                        'ffmpeg on the PATH')
+    parser.add_argument('--config', help="music-production's configuration file (another place to find FFmpeg)")
+
+
 def build_parser():
     parser = argparse.ArgumentParser(prog='sfx.py', description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--version', action='version', version=f'sound-effects {VERSION}')
     sub = parser.add_subparsers(dest='command', required=True, metavar='COMMAND')
+
+    mk = sub.add_parser('make', help="small sounds from recipes, straight into a game's folder", description='Make sounds from recipes and write them into a folder, '
+                        'each at the level and in the form of the sounds that are there, measured as written. All of them or none; the same command again changes nothing.')
+    mk.add_argument('sounds', nargs='*', metavar='NAME=RECIPE[,VALUE=...]', help='the file\'s name (ui/click for a subfolder), a recipe (sfx.py recipes) and its values; also '
+                    'seconds= (how long it lasts), variants=N (NAME_1 ... NAME_N), gain_db= (louder or softer than the rest) and channels=. NAME,VALUE=... without a recipe changes a sound made there before: the '
+                    'rest of it stays, and seconds=x0.5 is half of what it was')
+    _into_options(mk)
+    mk.set_defaults(func=cmd_make)
+
+    ft = sub.add_parser('fit', help="sounds that exist already, into a game's folder", description='Put clips (generated elsewhere, bought, recorded, or recordings of the '
+                        'sample library) into a folder: their silence cut off, at the level and in the form of the sounds that are there, measured as written. The clips are only '
+                        'read. One that cannot be read is left out and named; a name that is taken stops all.')
+    ft.add_argument('clips', nargs='*', metavar='[NAME=]CLIP[,OPTION]', help='a file, a folder of them, or PACK/FILE of the library, and the name wanted; after it loop (its end is '
+                    'faded into its start; what ticks goes round by whole beats, and its line says how many: a clock whose tick is not its tock needs an even number, and to= half a beat '
+                    'before the end that the line names leaves one out), takes or takes=N (a file for each sound in it), strikes=N (N single strikes out of runs of them, as steps are), take=N (alone the Nth of those that samples --find lists), from= and to= (seconds, the stretch to look in; cut '
+                    'while it sounds, its end fades), keep (nothing is cut or faded), semitones= (played slower and so lower, or faster and higher), seconds= (made that long at its '
+                    'pitch; x0.5 is half as long), gain_db= (louder or softer than the rest), channels=. NAME=CLIP[,OPTION]+CLIP[,OPTION] is one sound of several clips, each as loud: one '
+                    'after the other, or from at= on (seconds after its start). The name of a sound that these commands put there, with options, changes that sound')
+    _into_options(ft)
+    ft.add_argument('--from', dest='from_text', metavar='TEXT', help='where the clips come from, in the words of the person who has them; kept in the record')
+    ft.add_argument('--library', help='the sample library that PACK/FILE names (default: $SFX_SKILL_LIBRARY or ~/.sfx-skill/library)')
+    ft.set_defaults(func=cmd_fit)
+
+    lis = sub.add_parser('listen', help='a page to hear a folder of sounds on, when the person asks for one', description='Write one HTML file with the sounds of a folder '
+                         'in it, as they are: each plays by itself or all in a row, and what the person marks as wanted or not is text to copy back. The sounds are only read.')
+    lis.add_argument('sounds', nargs='+', metavar='FOLDER_OR_FILE', help='folders and sound files')
+    lis.add_argument('--output', metavar='PAGE.html', help="the page (default: in the computer's temporary folder, so that none lies in the game)")
+    lis.add_argument('--ffmpeg', help='the FFmpeg executable (reads what is not WAV; without one the browser reads what it can)')
+    lis.add_argument('--config', help="music-production's configuration file (another place to find FFmpeg)")
+    lis.set_defaults(func=cmd_listen)
 
     rec = sub.add_parser('recipes', help='list recipes', description='List the recipes with their parameters, '
                          'ranges and how each varies between variants.')
@@ -146,7 +196,7 @@ def build_parser():
     xp.add_argument('--formats', help='comma-separated: wav (default), flac, ogg, mp3 (the last three need FFmpeg)')
     xp.add_argument('--config', help="music-production's configuration file (another place to find FFmpeg)")
     xp.add_argument('--ffmpeg', help='the FFmpeg executable (encodes flac, ogg and mp3); default: $SFX_SKILL_FFMPEG, '
-                    'the one music-production names, or ffmpeg on the PATH')
+                    'the one music-production names, or ffmpeg on the PATH or where a package manager puts it')
     xp.add_argument('--res-path', default='res://sfx', help='godot: the project folder the files will sit in '
                     '(default res://sfx)')
     xp.set_defaults(func=cmd_export)
@@ -217,17 +267,18 @@ def build_parser():
     sm.add_argument('--add', action='append', help="a folder or zip of sounds the person has (repeatable): their own "
                     'recordings, a library they downloaded or bought, the game\'s sounds')
     sm.add_argument('--licence', help='the licence of the sounds to --add, as the person says: own, CC0-1.0, public domain, '
-                    'CC-BY-4.0, ... or other. Without it nothing is imported and the licence text that came with them is printed')
+                    'CC-BY-4.0, ... or other. Without it nothing is imported and the licence text that came with them is printed. One that this '
+                    "skill's own record credits somebody for keeps what it says: this, --author and --page are for the others")
     sm.add_argument('--confirm-licence', action='store_true', help='the person has seen what the files of --add say and '
-                    'holds to the --licence named for all of them')
+                    'holds to the --licence named for all of them (but not for one that has its own in this skill\'s record)')
     sm.add_argument('--pack', help='the pack id for --add (default: from the folder or zip name)')
     sm.add_argument('--title', help='a title for the pack of --add')
-    sm.add_argument('--author', help='who made the sounds of --add (recorded for credits)')
+    sm.add_argument('--author', help="who made the sounds of --add (recorded for credits); never somebody whom this skill's own record names for one of them")
     sm.add_argument('--page', help='where the sounds of --add came from (recorded for credits)')
     sm.add_argument('--ffmpeg', help='the FFmpeg executable (decodes FLAC, Ogg, MP3 and AIFF); default: '
-                    '$SFX_SKILL_FFMPEG, the one music-production names (--config), or ffmpeg on the PATH')
-    sm.add_argument('--find', help="recordings whose name, pack, title, tags or labels hold this text: the library's, then those of "
-                    "this project's release that are not on the computer, each with its size (nothing is downloaded to search them)")
+                    '$SFX_SKILL_FFMPEG, the one music-production names (--config), or ffmpeg on the PATH or where a package manager puts it')
+    sm.add_argument('--find', action='append', metavar='WORDS', help="recordings whose name, pack, title, tags or labels hold these words: the library's, then those of "
+                    "this project's release that are not on the computer, each with its size (nothing is downloaded to search them); repeatable, a list for each")
     sm.add_argument('--fetch', nargs='+', action='extend', metavar='PACK/FILE', help="bring these recordings of this project's release into the "
                     'library, each on its own (ask the person first, saying how many and how large: --find gives the sizes)')
     sm.add_argument('--fetch-project', metavar='PROJECT', help='bring the recordings a project plays that are not in the library')
@@ -248,8 +299,8 @@ def build_parser():
                     'and a toe as one step; about 0.3 for a walk)')
     sm.add_argument('--even', action='store_true', help="with --events: give each take the gain that brings it to the level "
                     'of the loudest strike')
-    sm.add_argument('--spectrogram', action='append', metavar='PACK/FILE', help='draw a recording, to look at it before '
-                    'building on it (repeatable)')
+    sm.add_argument('--spectrogram', nargs='+', action='extend', metavar='PACK/FILE', help='draw these recordings, to look at them '
+                    'before building on them')
     sm.add_argument('--output', help='with --spectrogram: the folder for the pictures (default: here)')
     sm.add_argument('--not', dest='exclude', action='append', metavar='WORD', help='with --find: leave out recordings '
                     'holding any of these words (repeatable)')

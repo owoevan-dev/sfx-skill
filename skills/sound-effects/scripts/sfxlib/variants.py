@@ -52,6 +52,32 @@ def _scale_curve(spec, value=1.0, time=1.0):
     return [[float(pt[0]) * time, float(pt[1]) * value] + list(pt[2:]) for pt in spec]
 
 
+def _paced(layer, time, pitch=1.0, cutoff=1.0):
+    """The layer's own times, and every curve that runs along them, `time` times as long; its pitch and its filter moved."""
+    if 'pitch' in layer:
+        layer['pitch'] = _scale_curve(layer['pitch'], pitch, time)
+    layer['start'] = float(layer.get('start', 0.0)) * time
+    layer['length'] = float(layer['length']) * time
+    env = layer.get('env')
+    if isinstance(env, dict):
+        layer['env'] = {k: (float(v) * time if k in ('attack', 'hold', 'decay') else v) for k, v in env.items()}
+    elif env is not None:
+        layer['env'] = _scale_curve(env, 1.0, time)
+    src = layer.get('source', {})
+    if src.get('type') == 'fm' and not isinstance(src.get('index', 1.0), (int, float)):
+        src['index'] = _scale_curve(src['index'], 1.0, time)
+    if 'filter' in layer:
+        layer['filter']['cutoff'] = _scale_curve(layer['filter']['cutoff'], cutoff, time)
+
+
+def slower(spec, time):
+    """A copy of {'layers', 'chain'} played `time` times as slowly at the same pitch; its room and its echoes stay as they are."""
+    layers = copy.deepcopy(spec['layers'])
+    for layer in layers:
+        _paced(layer, time)
+    return dict(spec, layers=layers)
+
+
 def layer_spec(sound, project_seed, variant):
     """({'layers', 'chain'} for this variant, {name: value drawn}) for a sound written as layers."""
     layers = copy.deepcopy(sound['layers'])
@@ -109,18 +135,7 @@ def layer_spec(sound, project_seed, variant):
                 layer['start'] = (float(layer.get('start', 0.0)) + move) % seconds
         if variant == 0:
             continue
-        if 'pitch' in layer:
-            layer['pitch'] = _scale_curve(layer['pitch'], pitch, time)
-        layer['start'] = float(layer.get('start', 0.0)) * time
-        layer['length'] = float(layer['length']) * time
-        env = layer.get('env')
-        if isinstance(env, dict):
-            layer['env'] = {k: (float(v) * time if k in ('attack', 'hold', 'decay') else v) for k, v in env.items()}
-        elif env is not None:
-            layer['env'] = _scale_curve(env, 1.0, time)
-        src = layer.get('source', {})
-        if src.get('type') == 'fm' and not isinstance(src.get('index', 1.0), (int, float)):
-            src['index'] = _scale_curve(src['index'], 1.0, time)
+        _paced(layer, time, pitch, cutoff)
         if src.get('type') == 'instrument':               # a recording moves in pitch by resampling, in time by its notes
             src['cents'] = float(src.get('cents', 0.0)) + drawn['pitch_cents']
             src['notes'] = [[float(n[0]) * time, n[1], float(n[2]) * time, n[3]] for n in src.get('notes', [])]
@@ -136,8 +151,6 @@ def layer_spec(sound, project_seed, variant):
                 for name in ('bend', 'wheel'):
                     if name in src:
                         src[name] = [[float(p[0]) * time, p[1]] for p in src[name]]
-        if 'filter' in layer:
-            layer['filter']['cutoff'] = _scale_curve(layer['filter']['cutoff'], cutoff, time)
         if g:
             layer['gain_db'] = float(layer.get('gain_db', 0.0)) + g
     return {'layers': layers, 'chain': copy.deepcopy(sound.get('chain', {}))}, drawn

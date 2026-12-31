@@ -820,14 +820,15 @@ function showLanguage() {
   });
   if (flows.replaceChildren) flows.replaceChildren(...buttons); else buttons.forEach(b => flows.appendChild(b));
 }
-function setup() {
-  document.getElementById('title').textContent = DATA.title;
+function creditLine() {
   const packs = {};
   for (const r of DATA.recordings) (packs[r.title + ' by ' + r.author] = packs[r.title + ' by ' + r.author] || []).push(r.file);
-  document.getElementById('recordings').textContent = DATA.recordings.length ? DATA.recordings_note +
-    ' Recordings layered in these sounds: ' + Object.entries(packs).map(([pack, files]) => pack + ' (' + files.join(', ') +
-    ')').join('; ') + '.' : '';
-  if (DATA.before && DATA.before.recordings_note) document.getElementById('recordings').textContent += ' ' + t('previous_credits') + ' ' + DATA.before.recordings_note;
+  return DATA.recordings_note + (DATA.recordings.length ? ' Recordings layered in these sounds: ' + Object.entries(packs).map(([pack, files]) =>
+    pack + ' (' + files.join(', ') + ')').join('; ') + '.' : '') + (DATA.before && DATA.before.recordings_note ? ' ' + t('previous_credits') + ' ' + DATA.before.recordings_note : '');
+}
+function setup() {
+  document.getElementById('title').textContent = DATA.title;
+  document.getElementById('recordings').textContent = creditLine();
   const select = document.getElementById('lang');
   for (const code of DATA.languages) select.appendChild(el('option', { value: code }, DATA.text[code].name));
   select.value = LANG;
@@ -947,7 +948,9 @@ def _add_previous(data, folder, resolved, previous, notes, ffmpeg):
     played = {f"{layer['source']['library']}/{layer['source']['file']}" for s in heard for v in s['variants'] for layer in v['spec']['layers']
               if layer.get('source', {}).get('type') == 'sample'}                 # the recordings in the clips that are on the page
     credited = [r for r in earlier['resolved'].get('recordings', []) if f"{r.get('library')}/{r.get('file')}" in played]
-    data['before'] = {'render': _named(earlier['folder']), 'id': earlier['id'], 'gone': gone, 'recordings_note': licences.note(credited, heard)}
+    there = {v['file'] for s in heard for v in s['variants']}
+    changed = [name for name in record.changed(earlier['folder'], earlier['resolved']) if name in there]
+    data['before'] = {'render': _named(earlier['folder']), 'id': earlier['id'], 'gone': gone, 'recordings_note': licences.note(credited, heard, changed)}
     order = {'changed': 0, 'new': 1, 'level': 2, 'same': 3}
     data['sounds'].sort(key=lambda s: order[s['state']])
 
@@ -988,7 +991,7 @@ def build(render_dir, ffmpeg=None, previous=None, notes=None):
     data = {'title': resolved['title'], 'render': _named(folder), 'id': rounds.identity(folder), 'made_by': resolved['made_by'],
             'level': resolved['level'], 'flows': resolved['flows'], 'sounds': sounds,
             'recordings': resolved.get('recordings', []),
-            'recordings_note': licences.note(resolved.get('recordings', []), resolved['sounds']),
+            'recordings_note': licences.note(resolved.get('recordings', []), resolved['sounds'], record.changed(folder, resolved)),
             'languages': list(page_text.LANGUAGES), 'text': page_text.TEXT}
     if previous is not None:
         _add_previous(data, folder, resolved, previous, notes, ffmpeg)

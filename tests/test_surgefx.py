@@ -345,15 +345,15 @@ class Takes(unittest.TestCase):
         cases = {'tone': {}, 'panned': {'pan': 0.6}, 'noise': {'source': {'type': 'noise', 'color': 'white'}}, 'spread': {'source': {'type': 'noise', 'color': 'white'}, 'spread': 1.0},
                  'chip': {'source': {'type': 'chip', 'wave': 'pulse'}}, 'sample': {'source': {'type': 'sample', 'library': 'test-sounds', 'file': 'woodKnock_light_000'}},
                  'mono sample': {'source': {'type': 'sample', 'library': 'test-sounds', 'file': 'footstep_wood_1'}}, 'surge': {'source': copied()['source']}}
-        for channels in (1, 2):
+        for channels in (1, 2):                                # a dB under the ceiling: at it, the last digit decides whether the limiter takes a hundredth of a dB off one of the two
             for name, change in cases.items():
                 layer = dict(tone(surge_fx=effects(tail=0.0)), **change)
                 if layer['source']['type'] == 'noise' or layer['source']['type'] == 'sample' or layer['source']['type'] == 'surge':
                     layer.pop('pitch')
                 dry = {k: v for k, v in layer.items() if k != 'surge_fx'}
                 beside = {'source': {'type': 'osc', 'wave': 'triangle'}, 'length': 0.2, 'pitch': 150.0, 'gain_db': -6.0}        # its own level: the set's level step hides none of the wet one's
-                wet_run = self.render(proj(layer, beside, channels=channels), f'wet_{name}_{channels}'.replace(' ', '_'), samples=library / 'library')
-                self.render(proj(dry, beside, channels=channels), f'dry_{name}_{channels}'.replace(' ', '_'), samples=library / 'library')
+                wet_run = self.render(proj(layer, beside, channels=channels, trim_db=-1.0), f'wet_{name}_{channels}'.replace(' ', '_'), samples=library / 'library')
+                self.render(proj(dry, beside, channels=channels, trim_db=-1.0), f'dry_{name}_{channels}'.replace(' ', '_'), samples=library / 'library')
                 a, b = self.audio(f'wet_{name}_{channels}'.replace(' ', '_')), self.audio(f'dry_{name}_{channels}'.replace(' ', '_'))
                 n = min(len(a), len(b))
                 self.assertLess(20 * math.log10(max(float(np.max(np.abs(a[:n] - b[:n]))), 1e-12)), -100.0, (name, channels))

@@ -1,4 +1,5 @@
 """The samples command: the sample library, its search, time maps, strikes and imports, and the release's recordings fetched one at a time."""
+import argparse
 import functools
 import json
 import os
@@ -6,12 +7,17 @@ import re
 import shlex
 import sys
 import textwrap
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .. import catalogue, denoise, fetch, fsd50k, licences, project, samples, spectrogram
+from .. import RATE, catalogue, clips, denoise, fetch, fsd50k, licences, project, samples, spectrogram, wav
+from .. import folder as places
 from .common import FIND_SHOWN, EVENTS_SHOWN, EVENT_LEAD_S, _at_the_default, _ffmpeg, _library, _load_project, _only
 
 SETS_SHOWN, SET_NAMED = 3, 6        # after a search for cries: authors with several among those found, and how many of each are named
+HELD_SHOWN = 12                     # the sounds of a recording that holds no more than this are listed, each with its time
+FIND_EACH = 10                      # recordings listed for each of several searches
 
 
 def _heard(args, name, ff):
@@ -227,13 +233,51 @@ def _to_have(f, places):
     return f"{catalogue.size_text(f['at'][2])} to fetch" if 'at' in f else ''
 
 
-def _print_rows(files, text, places=None):
-    """A line for each recording; one that is not on the computer ends with what fetching it takes (_to_have)."""
-    for f in files:
+def _wants_ffmpeg(f, lib):
+    """Whether a recording that is on this computer is one that only FFmpeg reads: any but a WAV, and a WAV that is compressed."""
+    try:
+        return bool(f.get('path')) and not (f['path'].endswith('.wav') and wav.info(lib / f['path']))
+    except ValueError:
+        return True
+    except OSError:
+        return False
+
+
+def _holds(f, lib, ff):
+    """What `fit NAME=PACK/FILE,takes=N` can choose from in a recording that is on this computer, or ''."""
+    try:
+        if f['seconds'] > places.LONGEST_S:
+            return ''
+        x, rate = samples.decode(lib / f['path'], ff)
+        x = clips.rated(clips.centred(x)[0], rate, RATE)
+        held, apart, single = clips.counted(x)
+    except (KeyError, OSError, ValueError, samples.SampleError):         # not here, or FFmpeg is not, which has to read it
+        return ''
+    if len(held) < 2:
+        return ''
+    parted, (where, each) = apart > 1, (f", at {' '.join(f'{a:.2f}-{b:.2f}' for a, b in some)} s" if len(some) <= HELD_SHOWN else '' for some in (held, single))
+    if single and (parted or len(single) != len(held)):                    # steps, or a laugh, which is one sound: whoever asks says which
+        what = f'holds {len(single)} strikes in {apart} runs with silence between them' if parted else f'{len(single)} strikes and no silence between them'
+        return f"; {what} (strikes=N for single ones{'' if len(single) == len(held) else f'; take=N counts {len(held)}, those close together as one'}){each}"
+    what = f'holds {len(held)} sounds' if parted else f'{len(held)} strikes and no silence between them'       # which a rain is as well as a quick walk
+    if where:
+        return f'; {what}{where}'
+    low, high = (f'{pick(b - a for a, b in held):.2f}' for pick in (min, max))
+    return f"; {what}{'' if not parted else f' of {low} s' if low == high else f' of {low} to {high} s'}"
+
+
+def _print_rows(files, text, places=None, lib=None, ff=None, packs=None):
+    """A line for each recording; one that is not on the computer ends with what fetching it takes (_to_have), one that is in `lib` with how many sounds it holds. One that is
+    under another licence than its pack, of the library's `packs`, says which."""
+    looked = files[:FIND_SHOWN] if lib and text else []
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        holds = list(pool.map(lambda f: _holds(f, lib, ff), looked)) + [''] * (len(files) - len(looked))
+    for f, more in zip(files, holds):
         line = f"  {f['library']}/{f['file']}  {f['seconds']:.2f} s {'mono' if f['channels'] == 1 else 'stereo'}"
         if f.get('title'):
             m = f.get('measures', {})
-            by = f" by {fsd50k.credited_author(f['author'])}" if f.get('author') else ''
+            by = f" by {fsd50k.author_of(f['library'], f['author'])}" if f.get('author') else ''
+            by += f", {f['licence']}" if packs and f.get('licence', packs[f['library']]['licence']) != packs[f['library']]['licence'] else ''
             line += (f"  '{f['title'][:60]}'{by} [{', '.join(f.get('labels', [])[:4])}] peak {m.get('peak_db')} dB, "
                      f"range {m.get('range_db')} dB, {'; '.join(f['screen']) if f.get('screen') else 'passes'}")
             via = samples.matched_tags(f, text) if text else []
@@ -242,9 +286,11 @@ def _print_rows(files, text, places=None):
         if 'matched_words' in f:
             line += f" (holds only: {', '.join(f['matched_words'])})"
         takes = _to_have(f, places)
-        print(line + (f'; {takes}' if takes else ''))
+        print(licences.one_line(line + (f'; {takes}' if takes else more)))
         if f.get('author_note'):
-            print(f"      author's note (read and respect it before use): {f['author_note']}")
+            print(licences.one_line(f"      author's note (read and respect it before use): {f['author_note']}"))
+    if looked and len(files) > len(looked):
+        print(f'How many sounds each holds is told of the first {len(looked)}')
 
 
 def _count(files, shown, text, more=''):
@@ -276,8 +322,9 @@ def _print_sets(files, text, places=None):
           'together and name the cries you need; what they lack, from another recording of its kind at the same height' + (':' if sets else ' (none of these authors has two)'))
     for who, mine in sets:
         named = [f"{f['library']}/{f['file']} '{f.get('title', '')[:40]}'" + (f' ({takes})' if takes else '') for f in mine[:SET_NAMED] for takes in [_to_have(f, places)]]
-        print(f"  by {fsd50k.credited_author(who)}: " + ', '.join(named) + (f' and {len(mine) - SET_NAMED} more' if len(mine) > SET_NAMED else '')
-              + ('' if any(samples.titled(f, text) for f in mine) else f"; found by their tags: none of these titles says '{text}'"))
+        print(licences.one_line(f"  by {fsd50k.author_of(next((f['library'] for f in mine if f['library'] in fsd50k.PACKS), ''), who)}: " + ', '.join(named)
+                                + (f' and {len(mine) - SET_NAMED} more' if len(mine) > SET_NAMED else '')
+                                + ('' if any(samples.titled(f, text) for f in mine) else f"; found by their tags: none of these titles says '{text}'")))
 
 
 def _to_fetch(f):
@@ -285,15 +332,35 @@ def _to_fetch(f):
     return dict({k: v for k, v in f.items() if k != 'at'}, bytes_to_fetch=f['at'][2])
 
 
-def _listing(args, lib):
+def _listings(args, lib):
+    """One listing, or one for each `--find`, what to do with them said once."""
+    texts = args.find or [None]
+    if len(texts) > 1 and args.json:                                      # one answer for a program to read
+        print(f"samples: with --json only the last search is answered: '{texts[-1]}'", file=sys.stderr)
+        texts = texts[-1:]
+    if not all(map(_readable, [*texts, *(args.exclude or ())] if args.find else [])):
+        return 1
+    for i, text in enumerate(texts):
+        if len(texts) > 1:
+            print(f"{chr(10) if i else ''}'{text}':")
+        code = _listing(argparse.Namespace(**dict(vars(args), find=text)), lib, FIND_EACH if len(texts) > 1 else FIND_SHOWN, last=i == len(texts) - 1)
+        if code:
+            return code
+    return 0
+
+
+def _readable(text):
+    if not samples.searchable(text):
+        print(f"samples: '{text}' holds no letters A-Z or digits to search by. Names, titles, tags and labels are "
+              'matched by those, so search in English, for example --find "wood door"')
+        return False
+    return True
+
+
+def _listing(args, lib, most, last):
     """What `samples` lists: the library's recordings, those a search finds or the classes; and beside them the release's recordings that
-    the library does not hold, which the list that comes with the skill tells of."""
+    the library does not hold, which the list that comes with the skill tells of. `most` of them unless --limit says it; `last`: nothing comes after it."""
     held = (lib / samples.INDEX).is_file()
-    for text in (args.find, *(args.exclude or ())) if args.find is not None else ():
-        if not samples.searchable(text):
-            print(f"samples: '{text}' holds no letters A-Z or digits to search by. Names, titles, tags and labels are "
-                  'matched by those, so search in English, for example --find "wood door"')
-            return 1
     try:
         index = samples.offered(samples.load_index(lib)) if held else samples.new_index()
     except samples.SampleError as error:
@@ -321,14 +388,14 @@ def _listing(args, lib):
         else:
             print(f'{len(classes)} classes (how many recordings carry each' + (f'; {len(away) - len(there):,} of the recordings are not on this computer yet' if len(away) > len(there) else '')
                   + '); search them with --find:')
-            print(textwrap.fill(', '.join(f'{name} {count}' for name, count in classes.items()), 118))
+            print(textwrap.fill(licences.one_line(', '.join(f'{name} {count}' for name, count in classes.items())), 118))
         return 0
     how = dict(passing=args.passing, exclude=args.exclude or (), min_seconds=args.min_seconds, max_seconds=args.max_seconds, project=Path.cwd().name)
     files = [f for f in index['files'] if not (args.passing and f.get('screen'))] if args.find is None else samples.find(index, args.find, **how)
     more = catalogue.find(index, args.find, **how) if args.find is not None and away else []
     more = [dict(f, held_at=str(default)) if (f['library'], f['file']) in there and fetch.beside(f, default) is not None else f for f in more]
     summary = args.find is None and not args.json and args.limit is None
-    limit = args.limit if args.limit is not None else (FIND_SHOWN if args.find and not args.json else 0)
+    limit = args.limit if args.limit is not None else (most if args.find and not args.json else 0)
     files = files if summary else _marked(files, lib)
     shown, more_shown = ([] if summary else rows[:limit] if limit else rows for rows in (files, more))
     if args.json:                        # files and matched hold every word, as before; those holding some of them come apart
@@ -339,13 +406,17 @@ def _listing(args, lib):
         print(json.dumps(out, indent=1))
         return 0
     named = {f['library'] for f in shown} if args.find else set(index['packs'])
-    for pack_id, pack in sorted(index['packs'].items()):        # a search names only the packs whose licence asks for something
-        if pack_id in named and (not args.find or licences.conditions(pack['licence'])):
-            asks = ', '.join(licences.conditions(pack['licence'])) or 'no credit needed'
-            print(f"{pack_id}: {pack['title']}" + (f" by {pack['author']}" if pack.get('author') else '') +
-                  f" ({pack['licence']}: {asks}), {pack['files']} files")
+    under = {pack_id: Counter() for pack_id in index['packs']}
+    for f in index['files']:                                    # a sound may have a licence of its own
+        under[f['library']][f.get('licence', index['packs'][f['library']]['licence'])] += 1
+    for pack_id, pack in sorted(index['packs'].items()):        # a search names only the packs with something in them whose licence asks for something
+        held = under[pack_id] or Counter([pack['licence']])
+        if pack_id in named and (not args.find or any(map(licences.conditions, held))):
+            asks = '; '.join(f"{licence}: {', '.join(licences.conditions(licence)) or 'no credit needed'}" + (f' ({n} of them)' if len(held) > 1 else '') for licence, n in held.most_common())
+            print(licences.one_line(f"{pack_id}: {pack['title']}" + (f" by {pack['author']}" if pack.get('author') else '') + f" ({asks}), {pack['files']} files"))
     places = {(r['library'], r['file']): r['at'] for r in release['files']} if release else None
-    _print_rows(shown, args.find, places)
+    ff = _ffmpeg(args, 'samples')[1] if args.find and any(_wants_ffmpeg(f, lib) for f in shown) else None
+    _print_rows(shown, args.find, places, lib, ff, index['packs'])
     if summary:
         print(f"{len(files)} recording{'s' if len(files) != 1 else ''} in all. Search them with --find WORDS, see the classes they are "
               'labelled with by --labels, or list them with --limit N (0 for all)')
@@ -364,7 +435,11 @@ def _listing(args, lib):
             print(f'Fetch the ones you choose into {lib} (ask the person first, saying how many and how large): ' + _command(args, '--fetch PACK/FILE [PACK/FILE ...]'))
     if args.find:
         _print_sets(files + more, args.find, places)
-    print('A layer plays one: {"type": "sample", "library": PACK, "file": NAME} (or "file": [NAME, ...], a take per '
+    if not last:
+        return 0
+    print("Into a game's folder: sfx.py fit NAME=PACK/FILE --into FOLDER; after the file ,takes=4 (four of the sounds it holds, each printed with its shape), "
+          ',take=2 (the second), ,from=0.4,to=1.9 (a part, in seconds) or ,loop. samples --map PACK/FILE draws one over time')
+    print('In a design, a layer plays one: {"type": "sample", "library": PACK, "file": NAME} (or "file": [NAME, ...], a take per '
           'variant)')
     return 0
 
@@ -434,17 +509,27 @@ def cmd_samples(args):
                                 author=args.author, page=args.page, ffmpeg=ff,
                                 confirm_licence=args.confirm_licence)
             except (samples.SampleError, OSError) as error:
-                print(f'{Path(source).name}: not imported: {error}')
+                print(f'{licences.one_line(Path(source).name)}: not imported: {error}')
                 status = 1
                 continue
             asks = ', '.join(r['conditions']) or 'nothing (no credit needed)'
             print(f"{r['pack']}: {r['added']} recordings added ({r['files']} in the pack, {r['passing']} pass every "
-                  f"screen), licence {r['licence']} ({r['licence_status']}); it asks: {asks}")
+                  f"screen), licence {r['licence']} ({r['licence_status']}); it asks: {asks}"
+                  + (f", but {len(r['kept'])} of them keep{'s' if len(r['kept']) == 1 else ''} what {samples.OWN_RECORD} says:" if r['kept'] else ''))
+            for line in r['kept'][:samples.QUOTED_LINES]:
+                print(f'    {line}')
+            if len(r['kept']) > samples.QUOTED_LINES:
+                print(f"    ... and {len(r['kept']) - samples.QUOTED_LINES} more, each as it says there")
+            if r['unsaid']:
+                print(f"  not on record: who made {samples.who_made(r['unsaid'], r['sounds'])}. By the person's word alone: {r['licence']}")
+            if r['near']:
+                print(f"  not read: {licences.one_line(', '.join(r['near']))}. If it is about these sounds and says other than {r['licence']}, read it to the person")
             _print_back(r['restored'])
             if r['duplicates']:
-                print(f"  {r['duplicates']} duplicates of recordings already in the library were left out")
+                print(f"  {r['duplicates']} duplicates of recordings already in the library were left out"
+                      + (f", and stay as they are there, credited to {', '.join(r['stay'])}" if r['stay'] else ''))
             for rel, why in r['skipped']:
-                print(f'  left out {rel}: {why}')
+                print(licences.one_line(f'  left out {rel}: {why}'))
             if r['reasons']:
                 print('  screens: ' + ', '.join(f'{k} {v}' for k, v in sorted(r['reasons'].items())))
         print(f'library: {lib}')
@@ -455,4 +540,4 @@ def cmd_samples(args):
         return _samples_events(args)
     if args.spectrogram:
         return _samples_spectrograms(args)
-    return _listing(args, lib)
+    return _listings(args, lib)

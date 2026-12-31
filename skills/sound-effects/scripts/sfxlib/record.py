@@ -1,6 +1,7 @@
 """A render folder as the commands that read it take it. Its records may have come from someone else, so the names in them
 are checked before any is used as a path: a sound is a plain id and a master a file in master/, and a master must still be
 at the rate a render writes."""
+import hashlib
 import json
 import os
 import re
@@ -44,6 +45,21 @@ def load(folder):
             if not MASTER_RE.fullmatch(str(v.get('file'))):
                 raise RecordError(f"{folder}: {v.get('file')!r} is not a master file of this render; the record was changed")
     return data
+
+
+def as_it_was(data, sha256):
+    """Whether the sound in a file's bytes is the one a record tells of: they are the same, or, of a WAV, but for what somebody wrote beside its sound, such as a title."""
+    return sha256 is not None and (hashlib.sha256(data).hexdigest() == sha256 or data[:4] == b'RIFF' and hashlib.sha256(wav.bare(data)).hexdigest() == sha256)
+
+
+def changed(folder, resolved):
+    """The finished files of a render that hold another sound than it wrote, by the sums in its list: somebody edited one, or laid another over it, and what is written down of them is of the
+    ones rendered. None where it has no such list."""
+    try:
+        sums = {row['path']: row['sha256'] for row in json.loads((Path(folder) / 'files.json').read_text(encoding='utf-8'))}
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return []
+    return [v['file'] for s in resolved['sounds'] for v in s['variants'] if v['file'] in sums and not as_it_was((Path(folder) / v['file']).read_bytes(), sums[v['file']])]
 
 
 def master(folder, rel):

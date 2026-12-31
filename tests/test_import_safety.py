@@ -347,7 +347,7 @@ class Bounds(unittest.TestCase):
         def fake(cmd, **kw):
             calls.append(cmd)
             pcm = np.zeros(4800, dtype='<f4').tobytes()
-            banner = 'Duration: 00:00:00.10, Stream #0:0: Audio: vorbis, 48000 Hz, mono, fltp'
+            banner = '  Duration: 00:00:00.10, start: 0.000000, bitrate: 80 kb/s\n  Stream #0:0: Audio: vorbis, 48000 Hz, mono, fltp\n'
             return subprocess.CompletedProcess(cmd, 0, pcm, banner if kw.get('text') else banner.encode())
         with mock.patch.object(samples.subprocess, 'run', side_effect=fake):
             x, rate = samples.decode(path, 'ffmpeg')
@@ -359,6 +359,21 @@ class Bounds(unittest.TestCase):
             self.assertEqual(cmd[cmd.index('-protocol_whitelist') + 1], 'file')
             self.assertIn('-nostdin', cmd)
         self.assertIn('-t', calls[-1])
+
+    def test_a_title_does_not_say_how_fast_a_recording_is_played(self):
+        """A clip at 48 kHz whose title reads "Audio: PCM 24000 Hz, mono" came at half its pitch."""
+        def heard(stream):
+            banner = ("Input #0, flac, from 'clip.flac':\n  Metadata:\n    title           : Audio: PCM 24000 Hz, mono\n                    : Stream #0:0: Audio: pcm, 12000 Hz, mono\n"
+                      f'  Duration: 00:00:00.10, start: 0.000000, bitrate: 500 kb/s\n{stream}\n')
+            with mock.patch.object(samples.subprocess, 'run', side_effect=lambda cmd, **kw: subprocess.CompletedProcess(
+                    cmd, 0, np.zeros(9600, dtype='<f4').tobytes(), banner if kw.get('text') else b'')):
+                x, rate = samples.decode(self.folder / 'clip.flac', 'ffmpeg')
+            return rate, x.shape[1]
+        self.assertEqual(heard('  Stream #0:0: Audio: flac, 48000 Hz, stereo, s16'), (48000, 2))
+        self.assertEqual(heard('    Stream #0:1[0x2](und): Audio: aac (LC) (mp4a / 0x6134706D), 44100 Hz, mono, fltp, 69 kb/s (default)'), (44100, 1))
+        for none in ('  Stream #0:0: Video: png, rgba(pc), 300x300', '  Stream #0:0: Audio: flac, 999999999 Hz, mono, s16', '  Stream #0:0: Audio: flac, 0 Hz, mono, s16'):
+            with self.assertRaises(samples.SampleError):
+                heard(none)
 
     def test_a_recording_longer_than_the_limit_is_refused(self):
         path = self.folder / 'long.wav'

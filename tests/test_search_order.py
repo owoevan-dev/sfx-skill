@@ -9,7 +9,7 @@ from sfxlib import samples
 
 
 def rec(name, title='', labels=(), clean=30.0, screen=(), seconds=1.0, tags=()):
-    return {'library': 'fsd50k-eval', 'file': name, 'title': title or name, 'labels': list(labels), 'tags': list(tags), 'seconds': seconds,
+    return {'library': 'fsd50k-eval', 'file': name, 'path': f'fsd50k-eval/{name}.wav', 'sha256': '0' * 64, 'title': title or name, 'labels': list(labels), 'tags': list(tags), 'seconds': seconds,
             'channels': 1, 'measures': {'range_db': clean}, 'screen': list(screen)}
 
 

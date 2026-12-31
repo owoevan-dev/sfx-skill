@@ -136,3 +136,6 @@ jobs:
         env:
           SFX_PAGE_FLAC: "1"
         run: node audition.mjs "$RUNNER_TEMP/render/audition.html" && node audition.mjs "$RUNNER_TEMP/render_2/audition.html" && node rounds.mjs "$RUNNER_TEMP/render_2/audition.html"
+      - name: Open a folder's page in each
+        working-directory: tests/browser
+        run: python ../../skills/sound-effects/scripts/sfx.py listen "$RUNNER_TEMP/render" --output "$RUNNER_TEMP/listen.html" && node listen.mjs "$RUNNER_TEMP/listen.html"

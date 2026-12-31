@@ -92,6 +92,31 @@ class Godot(Base):
         self.assertIn('path="res://audio/sfx/knock_01.wav"', (out / 'sfx' / 'knock.tres').read_text(encoding='utf-8'))
         self.assertEqual(manifest['res_path'], 'res://audio/sfx')
 
+    def test_godot_is_run_again_until_every_sound_is_in(self):
+        """On a busy machine of CI it quit with one left out, and the test that played it heard nothing. This is the tests' own way of running it."""
+        proj, runs = self.base / 'godot_twice', []
+        for name in ('a/door.wav', 'b/door.wav'):
+            (proj / name).parent.mkdir(parents=True)
+            (proj / name).write_bytes(b'RIFF')
+
+        def godot(command, **_):
+            runs.append(command[1:])
+            if '--help' not in command and (left := [p for p in sorted(proj.rglob('*.wav')) if not Path(f'{p}.import').exists()]) and len(runs) != 3:       # the second time nothing
+                made = proj / '.godot' / 'imported' / f'door.wav-{len(runs)}.sample'
+                made.parent.mkdir(parents=True, exist_ok=True)
+                made.write_bytes(b'')
+                Path(f'{left[0]}.import').write_text(f'[remap]\n\npath="res://.godot/imported/{made.name}"\n', encoding='utf-8')
+            return subprocess.CompletedProcess(command, 0, '  --import  imports and quits', '')
+        with mock.patch.object(helpers.subprocess, 'run', godot):
+            helpers.godot_import('godot', proj)
+            self.assertEqual((len(runs), helpers.not_imported(proj)), (4, []))
+            self.assertEqual(runs[1], ['--headless', '--path', str(proj), '--import'])
+            (proj / 'c.wav').write_bytes(b'RIFF')
+            (proj / '.godot' / 'imported' / 'door.wav-2.sample').unlink()                       # what was made of one is gone
+            with mock.patch.object(helpers, 'not_imported', return_value=['c.wav']), self.assertRaisesRegex(AssertionError, 'four times and has not imported c.wav'):
+                helpers.godot_import('godot', proj)
+            self.assertEqual(helpers.not_imported(proj)[0], 'door.wav')
+
     @unittest.skipUnless(godot_or_none(), 'no Godot (SFX_TEST_GODOT, or work/godot/bin)')
     def test_godot_itself_reads_the_export(self):
         manifest, out = self.export('godot_real', 'godot')
