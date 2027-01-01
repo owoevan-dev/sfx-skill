@@ -2,6 +2,7 @@
 
     python tools/make_fsd50k_packs.py LIBRARY OUT_FOLDER [--part-bytes N]
     python tools/make_fsd50k_packs.py --list PACKS_FOLDER
+    python tools/make_fsd50k_packs.py --shapes LIBRARY
 
 Takes every recording of the packs fsd50k-eval and fsd50k-dev that is CC0, passes all of the skill's screens and has not
 been withdrawn (fsd50k.WITHDRAWN), and those the project's examples play, and writes, into a new folder:
@@ -13,10 +14,13 @@ been withdrawn (fsd50k.WITHDRAWN), and those the project's examples play, and wr
 - SHA256SUMS.txt: the sums of all of the above.
 
 Once fsd50k.py names the release they went to and their index's sum, --list writes the list of them that ships with the skill
-(assets/recordings, read by sfxlib/catalogue.py): their entries, and where each one's bytes lie in the parts.
+(assets/recordings, read by sfxlib/catalogue.py): their entries, where each one's bytes lie in the parts, and what each holds as
+`sfx.py fit` cuts it. After a change of how it cuts (sfxlib/clips.py, sfxlib/shapes.py), --shapes writes that last column anew, from a
+library that holds the release's recordings (sfx.py samples --download-fsd50k).
 
 Nothing is uploaded here, and nothing in the library is changed."""
 import argparse
+import concurrent.futures
 import csv
 import hashlib
 import io
@@ -30,7 +34,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / 'skills' / 'sound-effects' / 'scripts'))
-from sfxlib import catalogue, fsd50k, samples  # noqa: E402
+from sfxlib import catalogue, fsd50k, samples, shapes, wav  # noqa: E402
 
 PACKS = ('fsd50k-eval', 'fsd50k-dev')
 PART_BYTES = 1_900_000_000          # of audio per part, under a release asset's 2 GiB even if nothing compresses
@@ -226,29 +230,67 @@ def make_list(packs, folder=catalogue.FOLDER, url=None, log=print):
         with open(path, 'rb') as f:
             for name, (start, size, full) in places(path).items():
                 f.seek(start)
-                where[name] = [number, start, size, full, _sha256(zlib.decompress(f.read(size), -zlib.MAX_WBITS))]
+                blob = zlib.decompress(f.read(size), -zlib.MAX_WBITS)
+                where[name] = [number, start, size, full, _sha256(blob), blob_shape(blob)]
+    rows = {pack: [] for pack in PACKS}
+    for r in index['files']:
+        *place, sha256, shape = where[r['path']]
+        if sha256 != r['sha256']:
+            raise SystemExit(f"{r['path']}: the bytes at its place are not the recording")
+        rows[r['library']].append(catalogue.line_of(as_listed(r), place, shape))
+    listing = {'schema': catalogue.SCHEMA, 'about': ABOUT, 'url': fsd50k.RELEASE_URL if url is None else url,
+               'index_sha256': fsd50k.sha256_of(packs / fsd50k.PACK_INDEX), 'recordings': len(index['files']), 'packs': index['packs'],
+               'parts': [{'name': p['name'], 'bytes': p['bytes']} for p in index['parts']]}
+    return _write_list(folder, listing, rows, log)
+
+
+def blob_shape(blob):
+    """What a recording holds, as its line has it (shapes.packed), from the bytes of its file."""
+    x, info = wav.decode(blob)
+    return shapes.packed(shapes.read(x, info['rate']))
+
+
+def _shape_there(path, sha256):
+    blob = Path(path).read_bytes()
+    if _sha256(blob) != sha256:
+        raise SystemExit(f'{path}: not the recording that the list tells of')
+    return blob_shape(blob)
+
+
+def renew_shapes(library, folder=catalogue.FOLDER, log=print, workers=None):
+    """Write anew what each recording of the list in `folder` holds, from the files of `library`; nothing else of the list changes."""
+    folder, listing, rows = Path(folder), json.loads((Path(folder) / catalogue.RELEASE).read_text(encoding='utf-8')), {pack: [] for pack in PACKS}
+    for name in listing.pop('tables'):
+        with open(folder / name, encoding='utf-8', newline='') as f:
+            rows[catalogue.TABLE_RE.fullmatch(name).group(1)] += list(csv.DictReader(f))
+    every = [(row, Path(library) / pack / f"{row['file']}.wav") for pack in PACKS for row in rows[pack]]
+    lacking = [path for _, path in every if not path.is_file()]
+    if lacking:
+        raise SystemExit(f"{library} lacks {len(lacking)} of the list's {len(every)} recordings, {lacking[0].name} for one")
+    with concurrent.futures.ProcessPoolExecutor(workers) as pool:
+        for (row, _), shape in zip(every, pool.map(_shape_there, [path for _, path in every], [row['sha256'] for row, _ in every], chunksize=16)):
+            row['shape'] = shape
+    return _write_list(folder, listing, {pack: [[row[k] for k in catalogue.COLUMNS] for row in rows[pack]] for pack in PACKS}, log)
+
+
+def _write_list(folder, listing, rows, log):
+    """The list's files in `folder`: release.json, and the lines `rows` of each pack in tables small enough to be read."""
     tables = {}
     for pack in PACKS:
         head, lines, size, count = _line(catalogue.COLUMNS), [], 0, 0
-        for r in (r for r in index['files'] if r['library'] == pack):
-            *place, sha256 = where[r['path']]
-            if sha256 != r['sha256']:
-                raise SystemExit(f"{r['path']}: the bytes at its place are not the recording")
-            line = _line(catalogue.line_of(as_listed(r), place))
+        for line in map(_line, rows[pack]):
             if not lines or size + len(line) > TABLE_BYTES:
                 count, size = count + 1, len(head)
                 lines = tables[f'{pack}-{count}.csv'] = [head]
             lines.append(line)
             size += len(line)
-    listing = {'schema': catalogue.SCHEMA, 'about': ABOUT, 'url': fsd50k.RELEASE_URL if url is None else url,
-               'index_sha256': fsd50k.sha256_of(packs / fsd50k.PACK_INDEX), 'recordings': len(index['files']), 'packs': index['packs'],
-               'parts': [{'name': p['name'], 'bytes': p['bytes']} for p in index['parts']], 'tables': list(tables)}
+    listing = dict(listing, tables=list(tables))
     folder.mkdir(parents=True, exist_ok=True)
     (folder / catalogue.RELEASE).write_bytes((json.dumps(listing, ensure_ascii=False, indent=1) + '\n').encode('utf-8'))
     for name, lines in tables.items():
         (folder / name).write_bytes(b''.join(lines))
     left = sorted(f.name for f in folder.iterdir() if f.name != catalogue.RELEASE and f.name not in tables)
-    log(f"{folder}: {len(index['files'])} recordings in {len(tables)} tables, {sum(len(line) for lines in tables.values() for line in lines) / 1e6:.2f} MB"
+    log(f"{folder}: {listing['recordings']} recordings in {len(tables)} tables, {sum(len(line) for lines in tables.values() for line in lines) / 1e6:.2f} MB"
         + (f"; not of this list, to be removed by hand: {', '.join(left)}" if left else ''))
     return listing
 
@@ -265,13 +307,16 @@ def main():
     parser.add_argument('out', nargs='?', help='a new folder for the packs')
     parser.add_argument('--part-bytes', type=int, default=PART_BYTES, help='audio bytes per part')
     parser.add_argument('--list', metavar='PACKS_FOLDER', help="write the skill's list of the recordings in this folder of packs")
+    parser.add_argument('--shapes', metavar='LIBRARY', help="write anew what each recording of the skill's list holds, from this library")
     args = parser.parse_args()
     if args.list:
         make_list(args.list)
+    elif args.shapes:
+        renew_shapes(args.shapes)
     elif args.library and args.out:
         build(args.library, args.out, args.part_bytes)
     else:
-        parser.error('name a library and a new folder, or --list and a folder of packs')
+        parser.error('name a library and a new folder, --list and a folder of packs, or --shapes and a library')
 
 
 if __name__ == '__main__':

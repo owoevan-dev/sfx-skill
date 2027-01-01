@@ -85,6 +85,8 @@ class ReadingLicences(unittest.TestCase):
                            ('You may not modify the recordings.', 'no derivatives'),
                            ('You may not redistribute these files.', 'no redistribution'),
                            ('Not for resale.', 'no redistribution'),
+                           ('The samples may not be resold.', 'no redistribution'),
+                           ('These sounds cannot be sold as they are.', 'no redistribution'),
                            ('Do not use to train machine learning models.', 'AI or machine-learning terms'),
                            ('No AI use.', 'AI or machine-learning terms'),
                            ('Distributed under the GPL.', 'another licence'),
@@ -211,7 +213,7 @@ class Settling(unittest.TestCase):
         for stem, want in (('my_pack.v2', 'my-pack-v2'), ('A  B__C', 'a-b-c'), ('...', 'sounds')):
             src = ts.as_zip(self.folder / f'{stem}.zip', ts.pack_members())
             lib = self.folder / f'lib_{want}'
-            r = samples.add(src, lib, licence='CC0-1.0')
+            r = samples.add(src, lib, licence='CC0-1.0', pack=stem)
             self.assertEqual(r['pack'], want)
             project.validate({'schema': 'sound-effects/1', 'title': 't', 'sounds': [
                 {'id': 'x', 'category': 'impact', 'layers': [{'source': {
@@ -245,7 +247,7 @@ class StayingInside(unittest.TestCase):
         link_dir(self.library / 'src', self.outside)
         src = ts.as_folder(self.folder / 'src', ts.pack_members())
         with self.assertRaisesRegex(samples.SampleError, 'is a link'):
-            samples.add(src, self.library, licence='CC0-1.0')
+            samples.add(src, self.library, licence='CC0-1.0', pack='src')
         self.assertEqual(list(self.outside.iterdir()), [])
 
     def test_a_pack_folder_linking_to_another_pack_is_refused(self):
@@ -270,7 +272,7 @@ class StayingInside(unittest.TestCase):
         link_dir(self.library / '.staging', self.outside)
         src = ts.as_folder(self.folder / 'src', ts.pack_members())
         with self.assertRaisesRegex(samples.SampleError, 'is a link'):
-            samples.add(src, self.library, licence='CC0-1.0')
+            samples.add(src, self.library, licence='CC0-1.0', pack='src')
         self.assertEqual(list(self.outside.iterdir()), [])
 
     def test_an_existing_file_at_a_name_is_never_written_through(self):
@@ -279,7 +281,7 @@ class StayingInside(unittest.TestCase):
         keep = pack / 'woodKnock_light_000.wav'
         keep.write_bytes(b'not this audio')
         src = ts.as_folder(self.folder / 'src', ts.pack_members())
-        r = samples.add(src, self.library, licence='CC0-1.0')
+        r = samples.add(src, self.library, licence='CC0-1.0', pack='src')
         self.assertEqual(r['added'], 3)
         self.assertEqual(keep.read_bytes(), b'not this audio')
         names = {f['file'] for f in samples.load_index(self.library)['files']}
@@ -392,8 +394,8 @@ class Interrupted(unittest.TestCase):
         src = ts.as_folder(self.folder / 'src', ts.pack_members())
         with mock.patch.object(samples, '_write_index', side_effect=KeyboardInterrupt):
             with self.assertRaises(KeyboardInterrupt):
-                samples.add(src, self.library, licence='CC0-1.0')
-        r = samples.add(src, self.library, licence='CC0-1.0')
+                samples.add(src, self.library, licence='CC0-1.0', pack='src')
+        r = samples.add(src, self.library, licence='CC0-1.0', pack='src')
         self.assertEqual((r['added'], r['files'], r['skipped']), (3, 3, []))
         names = sorted(p.name for p in (self.library / 'src').iterdir() if p.suffix == '.wav')
         self.assertEqual(len(names), 3)                 # no second copies

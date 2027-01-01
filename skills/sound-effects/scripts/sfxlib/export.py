@@ -321,7 +321,7 @@ def export(render_dir, out_dir, target, formats=None, ffmpeg=None, res_path='res
     def flag(kind, sound, file, message):
         flags.append({'kind': kind, 'sound': sound, 'file': file, 'message': message})
 
-    changed = render_record.changed(folder, resolved)
+    resolved, changed, moved = render_record.as_it_lies(folder, resolved)
     for s in resolved['sounds']:
         loop = s.get('use') == 'loop'
         files, lengths = [], []
@@ -330,6 +330,8 @@ def export(render_dir, out_dir, target, formats=None, ffmpeg=None, res_path='res
             if v['file'] in changed:
                 flag('changed', s['id'], v['file'], 'changed by hand since it was rendered, so what is written down of it here (how it was made, whom to credit) may not hold: '
                      'ask the user what it is now')
+            if v['file'] in moved:
+                flag('changed', s['id'], v['file'], f"holds the sound rendered as {Path(moved[v['file']]).name}, laid here by hand since, and is credited as that one: ask the user whether it is meant to")
             x = data.astype(np.float64)
             x = x[:, None] if x.ndim == 1 else x
             lengths.append(len(x))
@@ -421,7 +423,7 @@ def export(render_dir, out_dir, target, formats=None, ffmpeg=None, res_path='res
                 'sources': {k: SOURCES[k] for k in cited}}
     if resolved.get('recordings'):
         manifest['recordings'] = resolved['recordings']
-    if note := licences.note(resolved.get('recordings', []), resolved['sounds'], changed):
+    if note := licences.note(resolved.get('recordings', []), resolved['sounds'], changed, moved):
         manifest['recordings_note'] = note
     if target == 'godot':
         manifest['res_path'] = res_path

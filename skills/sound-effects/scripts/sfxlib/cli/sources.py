@@ -59,7 +59,7 @@ def cmd_banks(args):
         rows = [r for r in rows if r['name'] in args.bank]
     if args.find:
         needle = args.find.lower()
-        rows = [dict(r, presets=[p for p in r['presets'] if needle in p[2].lower()]) if r['usable'] else r
+        rows = [dict(r, presets=[p for p in r['presets'] if needle in p[2].lower() or needle in r['name'].lower()]) if r['usable'] else r
                 for r in rows]
     if args.json:
         print(json.dumps(rows, indent=1))

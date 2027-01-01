@@ -25,7 +25,7 @@ the same skills folder); `~/.claude/skills/music-production`. A folder counts wh
 | `ffmpeg.path` | one of the places FFmpeg is found (encoding exports, decoding recordings that are not WAV) |
 | `fluidsynth.path`, `fluidsynth.sha256` | the FluidSynth program that plays instrument layers (`sfx.py render --config`); the hash goes into each layer's cache key |
 | `soundfont.path`, `.license`, `.sha256` | the default bank (`"soundfont": "default"` in an instrument layer) |
-| `soundfonts.<name>.path`, `.license`, `.sha256` | the named banks; a bank is used only when its licence starts with CC0, University of Iowa, Unlicense or MIT (music-production's soundbanks.md: music rendered with the banks its setup installs needs no credit). `sfx.py banks` lists them all, marking those it may not use |
+| `soundfonts.<name>.path`, `.license`, `.sha256` | the named banks; a bank is used only when its licence starts with CC0, Public domain, University of Iowa, Unlicense or MIT, and names no other licence that asks for something and no credit to be given (music-production's soundbanks.md: music rendered with the banks its setup installs needs no credit). `sfx.py banks` lists them all, marking those it may not use. The file of a bank is checked against its hash when a render first plays it, from 0.6.1 |
 | `surge.path`, `.binary`, `.sha256`, `.version`, `.catalog` | the Surge XT plugin (its bundle, and the file inside it checked by hash), and the folder of its 3,008 patches |
 | `surge_fx.path`, `.binary`, `.sha256`, `.version` | the Surge XT Effects plugin, from 0.11 (its bundle, and the file inside it checked by hash) |
 | `pedalboard.path`, `.record_sha256`, `.version` | the folder of the pedalboard package the host loads; each of its files is checked against its `RECORD` before a take is recorded |
@@ -49,7 +49,7 @@ at 60 quarters a minute) and ends three seconds after the last note, so releases
 | `ffmpeg -hide_banner -loglevel error -f wav -protocol_whitelist pipe -i pipe:0 -c:a flac -n OUT.flac` | FLAC from the 16-bit dithered WAV bytes given on standard input |
 | `ffmpeg -hide_banner -loglevel error -f OGG_MP3_OR_FLAC -protocol_whitelist file -i FILE -f f32le -c:a pcm_f32le -ac C -ar 48000 pipe:1` | every encoded file decoded back to float frames for measurement |
 | `ffmpeg -hide_banner -nostdin -protocol_whitelist file -f CONTAINER -i FILE` (its stderr: `Audio: ..., RATE Hz, mono` or `stereo`) | a library recording's own rate and channels (`sfx.py samples --add`, sample layers) |
-| `ffmpeg -hide_banner -loglevel error -nostdin -protocol_whitelist file -f CONTAINER -i FILE -map 0:a:0 -t SECONDS -f f32le -c:a pcm_f32le -ac C pipe:1` | a library recording (Ogg, FLAC, MP3) decoded at its own rate; this skill resamples it to 48 kHz itself |
+| `ffmpeg -hide_banner -loglevel error -nostdin -protocol_whitelist file -f CONTAINER -i FILE -map 0:a:0 -t SECONDS -f f32le -c:a pcm_f32le -ac C pipe:1` | a library recording that is not WAV (FLAC, Ogg, MP3, AIFF, M4A, AAC, Opus, CAF) decoded at its own rate; this skill resamples it to 48 kHz itself |
 
 Observed with the FFmpeg of music-production's configuration (9.0.2): MP3 files decode to their master's length (the
 encoder's gapless information is honoured); Ogg one-shots of a fraction of a second may decode up to one long Vorbis

@@ -93,7 +93,79 @@ class WordsOnlyTagsHold(unittest.TestCase):
         self.assertEqual(self.names(index, 'caves'), [])
 
 
+class SeveralNames(unittest.TestCase):
+    """'boot step, footsteps wood': commas part the names that one sound may go by, and one list comes of them."""
+
+    def found(self, index, text):
+        return [(f['file'], f.get('sought')) for f in samples.find(index, text, project='x')]
+
+    def test_the_best_of_each_come_in_turn_and_none_twice(self):
+        index = library(rec('boot_step_a', clean=59.0), rec('step_wood_boot', clean=45.0), rec('boot_step_b', clean=30.0), rec('wood_step', clean=30.0), rec('box'))
+        self.assertEqual(self.found(index, 'boot step, wood step,'),
+                         [('boot_step_a', 'boot step'), ('step_wood_boot', 'wood step'), ('boot_step_b', 'boot step'), ('wood_step', 'wood step')])
+        self.assertEqual(self.found(index, 'boot step, '), [(name, None) for name in ('boot_step_a', 'step_wood_boot', 'boot_step_b')] + self.found(index, 'boot step')[3:])
+
+    def test_what_the_person_starred_and_kept_comes_first_whichever_name_finds_it(self):
+        index = library(rec('boot_step_a', clean=59.0), rec('boot_step_b', clean=50.0), rec('wood_step_a', clean=59.0), dict(rec('wood_step_b', clean=9.0), starred=True), dict(rec('boot_step_c', clean=9.0), library='mine'))
+        index['packs']['mine'] = {'title': 'mine', 'licence': 'own', 'files': 1}
+        self.assertEqual([name for name, _ in self.found(index, 'boot step, wood step')], ['wood_step_b', 'boot_step_c', 'boot_step_a', 'wood_step_a', 'boot_step_b'])
+
+    def test_a_name_that_nothing_has_in_full_keeps_its_best_three(self):
+        """'iron gate, metal clang': 40 clangs, and the gate that was wanted is among those that say 'gate' alone."""
+        clangs = [rec(f'metal_clang_{i}', clean=50.0 - 10 * i) for i in range(5)]
+        index = library(*clangs, *[rec(f'gate_{i}', clean=59.0 - 10 * i) for i in range(5)], rec('metal_box'))
+        found = samples.find(index, 'iron gate, metal clang', project='x')
+        self.assertEqual([f['file'] for f in found], ['gate_0', 'metal_clang_0', 'gate_1', 'metal_clang_1', 'gate_2', 'metal_clang_2', 'metal_clang_3', 'metal_clang_4'])
+        self.assertEqual([f.get('matched_words') for f in found[:2]], [['gate'], None])
+
+    def test_with_few_in_full_the_list_goes_on_with_those_that_hold_some_words(self):
+        index = library(rec('boot_step'), rec('wood_step', clean=59.0), rec('boot_box', clean=50.0), rec('wood_box', clean=40.0))
+        found = samples.find(index, 'boot step, wood step', project='x')
+        self.assertEqual([(f['file'], f.get('matched_words')) for f in found], [('boot_step', None), ('wood_step', None), ('boot_box', ['boot']), ('wood_box', ['wood'])])       # each once, and as what fits best
+
+    def test_what_holds_one_name_in_full_is_told_of_by_that_one(self):
+        """'step' is all that 'iron step' has here: the wooden one is what the other name asks for, not one that lacks its iron."""
+        found = samples.find(library(rec('wood_step', clean=59.0), rec('snow_step', clean=30.0)), 'iron step, wood step', project='x')
+        self.assertEqual([(f['file'], f['sought'], f.get('matched_words')) for f in found], [('snow_step', 'iron step', ['step']), ('wood_step', 'wood step', None)])
+
+    def test_the_tags_that_are_told_are_those_of_the_name_that_found_it(self):
+        entry = dict(rec('a17', title='wood step', tags=['boot', 'floor']), sought='floor step')
+        self.assertEqual(samples.matched_tags(entry, 'boot step, floor step'), ['floor'])
+        self.assertEqual(samples.titled(entry, 'wood knock, floor step'), 1)
+
+
+    def test_a_word_of_several_names_counts_for_each_of_them(self):
+        """'tennis ball, ball bounce, rubber ball' gave things of rubber first, since fewer recordings have that word. Of 2,000 lists of three names out of the titles of one class's recordings, with
+        all taken out that holds one in full, one of that class was among the first ten in 60 %, and in 77 % since."""
+        index = library(*[rec(f'rubber_{i}', clean=59.0) for i in range(2)], *[rec(f'ball_{i}', clean=20.0) for i in range(4)], rec('bounce_a', clean=59.0), rec('bounce_ball_box', tags=['tennis'], clean=9.0), *[rec(f'box_{i}') for i in range(20)])
+        text = 'tennis racket, tennis court, ball bounce, rubber ball, ball game'
+        found = samples.find(index, text, project='x')
+        ball, rubber = ('ball', 'rubber ball', ['ball']), ('rubber', 'rubber ball', ['rubber'])                                    # each goes by the first name that has the most of it
+        self.assertEqual([(f['file'][:-2], f['sought'], f.get('matched_words')) for f in found],
+                         [ball, ('bounce_ball_b', 'ball bounce', None), ball, ball, rubber, ball, rubber, ('bounce', 'ball bounce', ['bounce'])])
+        self.assertEqual(len({f['file'] for f in found}), len(found))
+
+    def test_names_that_nothing_has_in_full_share_their_turns(self):
+        """With one name found in full and four that are not, four in five of the first lines held some words only."""
+        index = library(*[rec(f'metal_clang_{i}', clean=50.0 - 10 * i) for i in range(5)], *[rec(f'gate_{i}', clean=59.0 - 10 * i) for i in range(5)], *[rec(f'fence_{i}', clean=59.0 - 10 * i) for i in range(5)], rec('box'))
+        found = samples.find(index, 'iron gate, metal clang, iron fence', project='x')
+        self.assertEqual([f['file'] for f in found], ['gate_0', 'metal_clang_0', 'fence_0', 'metal_clang_1', 'gate_1', 'metal_clang_2', 'fence_1', 'metal_clang_3', 'gate_2', 'metal_clang_4', 'fence_2'])
+        self.assertEqual([f['sought'] for f in found[:3]], ['iron gate', 'metal clang', 'iron fence'])
+
+
 class SomeOfTheWords(unittest.TestCase):
+    def test_each_word_has_its_turn(self):
+        """'rubber ball' gave everything of rubber before any ball. Of 2,000 pairs of words out of recordings' titles, one of that recording's kind was among the first ten in 52 %, and in 72 % since."""
+        index = library(*[rec(f'rubber_{i:02d}', clean=59.0) for i in range(12)], *[rec(f'ball_{i:02d}', clean=30.0) for i in range(24)], *[rec(f'box_{i}') for i in range(40)])
+        found = samples.find(index, 'rubber ball', project='x')
+        self.assertEqual(''.join(f['matched_words'][0][0] for f in found[:12]), 'rrrrrbrbrbrb')          # the rarer first, each a tenth less than the one before
+        self.assertEqual(sorted(f['file'] for f in found), sorted(f['file'] for f in index['files'] if 'box' not in f['file']))
+        self.assertEqual(found, samples.find(index, 'rubber ball', project='x'))
+
+    def test_of_two_that_count_alike_the_one_that_passes_comes_first(self):
+        for files in ([rec('left_a', screen=['clipped'], clean=59.0), rec('right_b', clean=9.0)], [rec('right_a', clean=9.0), rec('left_b', screen=['clipped'], clean=59.0)]):
+            self.assertEqual(samples.find(library(*files), 'left right', project='x')[0]['screen'], [])
+
     def test_few_full_matches_go_on_with_partial_ones_after_them(self):
         index = library(rec('heavy_door', labels=['Door']), rec('door_a', labels=['Door'], clean=59.0), rec('heavy_box'), rec('plain'))
         found = samples.find(index, 'heavy door', project='x')

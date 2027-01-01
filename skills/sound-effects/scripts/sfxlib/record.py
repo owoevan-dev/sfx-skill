@@ -52,14 +52,41 @@ def as_it_was(data, sha256):
     return sha256 is not None and (hashlib.sha256(data).hexdigest() == sha256 or data[:4] == b'RIFF' and hashlib.sha256(wav.bare(data)).hexdigest() == sha256)
 
 
-def changed(folder, resolved):
-    """The finished files of a render that hold another sound than it wrote, by the sums in its list: somebody edited one, or laid another over it, and what is written down of them is of the
-    ones rendered. None where it has no such list."""
+def as_it_lies(folder, resolved, only=None):
+    """(what a render wrote down, held to the finished files that lie there now; those that hold a sound it did not write; {one that holds the sound of another of them: that one}), by the sums in
+    its list, and nothing said of any where it has none. Somebody may have edited a finished file, or laid one over another: of a sound that is known to be another file's, the recordings are that
+    one's. `only`: the files to look at."""
     try:
         sums = {row['path']: row['sha256'] for row in json.loads((Path(folder) / 'files.json').read_text(encoding='utf-8'))}
     except (OSError, ValueError, KeyError, TypeError, RecursionError):
-        return []
-    return [v['file'] for s in resolved['sounds'] for v in s['variants'] if v['file'] in sums and not as_it_was((Path(folder) / v['file']).read_bytes(), sums[v['file']])]
+        return resolved, [], {}
+    wrote, changed, moved = {}, [], {}
+    for v in (v for s in resolved['sounds'] for v in s['variants']):
+        wrote.setdefault(sums.get(v['file']), []).append(v)
+    for name in (v['file'] for s in resolved['sounds'] for v in s['variants'] if v['file'] in sums and (only is None or v['file'] in only)):
+        data = (Path(folder) / name).read_bytes()
+        if as_it_was(data, sums[name]):
+            continue
+        if of := next((wrote[digest] for digest in wrote if as_it_was(data, digest)), None):
+            moved[name] = of
+        else:
+            changed.append(name)
+    return _credited_so(resolved, moved) if moved else resolved, changed, {name: of[0]['file'] for name, of in moved.items()}
+
+
+def _credited_so(resolved, moved):
+    """A render's record in which each of these finished files has the recordings of the ones whose sound it holds, and its list none that is in no file any more."""
+    def those(variants):
+        return list(dict.fromkeys(name for v in variants for name in v.get('recordings', ())))
+
+    def one(thing, names):
+        return {**{k: v for k, v in thing.items() if k != 'recordings'}, **({'recordings': names} if names else {})}
+    sounds = []
+    for s in resolved['sounds']:
+        variants = [one(v, those(moved[v['file']])) if v['file'] in moved else v for v in s['variants']]
+        sounds.append(one(dict(s, variants=variants), those(variants)) if any(v['file'] in moved for v in variants) else s)
+    out = {name for s in resolved['sounds'] for name in those(s['variants'])} - {name for s in sounds for name in those(s['variants'])}
+    return dict(resolved, sounds=sounds, **({'recordings': [r for r in resolved['recordings'] if f"{r.get('library')}/{r.get('file')}" not in out]} if resolved.get('recordings') else {}))
 
 
 def master(folder, rel):

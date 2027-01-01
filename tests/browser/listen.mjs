@@ -29,6 +29,10 @@ async function check(name) {
     if (!await page.locator('#whose').isVisible()) await page.locator('#t-unsaid').click();
     want(await page.locator('#whose').isVisible(), 'their names are there for a press');
   }
+  for (const [id, lines] of [['credits', 'credits'], ['said', 'said']]) {
+    const [shown, all] = await page.evaluate(([id, lines]) => [at(id).textContent, DATA[lines]], [id, lines]);
+    want(all.every(line => shown.includes(line)) && !!shown === !!all.length, `the page shows all that its data says under ${id}, and nothing where there is nothing`);
+  }
 
   await page.locator('.play').first().click();
   await page.waitForFunction(() => source !== null || inRow === false && now === 0 && !document.querySelector('.row.now'), null, { timeout: 20000 });

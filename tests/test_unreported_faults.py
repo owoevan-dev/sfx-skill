@@ -898,7 +898,7 @@ class SearchingTheLibrary(unittest.TestCase):
         self.assertIn('pack/a', cli('samples', '--library', self.library('limit'), '--limit', '5').stdout)
 
     def test_it_lists_the_classes_it_holds(self):
-        index = {'packs': {}, 'files': [self.row('1', 'x', ['Door', 'Wood']), self.row('2', 'y', ['Door'], ['noisy'])]}
+        index = {'packs': {}, 'files': [dict(self.row(*row), library='fsd50k-eval') for row in (('1', 'x', ['Door', 'Wood']), ('2', 'y', ['Door'], ['noisy']))]}
         self.assertEqual(samples.labels(index), {'Door': 2, 'Wood': 1})
         self.assertEqual(samples.labels(index, passing=True), {'Door': 1, 'Wood': 1})
 

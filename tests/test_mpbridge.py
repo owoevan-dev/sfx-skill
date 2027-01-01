@@ -47,8 +47,9 @@ class Config(unittest.TestCase):
         exe = self.base / 'ffmpeg.exe'
         exe.write_bytes(b'')
         cfg = self.base / 'config.json'
-        cfg.write_text(json.dumps({'ffmpeg': {'path': str(exe)}}), encoding='utf-8')
-        self.assertEqual(mpbridge.ffmpeg_path(mpbridge.load_config(cfg)), exe)
+        for coding in ('utf-8', 'utf-8-sig'):                                       # the second as Windows PowerShell saves it
+            cfg.write_text(json.dumps({'ffmpeg': {'path': str(exe)}}), encoding=coding)
+            self.assertEqual(mpbridge.ffmpeg_path(mpbridge.load_config(cfg)), exe)
 
     def test_missing_ffmpeg_field_names_the_field(self):
         cfg = self.base / 'config.json'

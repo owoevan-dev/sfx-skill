@@ -6,6 +6,7 @@ loops summed as geometric series) on a signal padded for their tails; drive runs
 With loop=True the input is one period of a loop and so is the output: the linear effects use their transfer
 functions at the period's DFT frequencies (the tails fold back onto the start, as they do when the loop plays on), and
 drive runs on the period with a little of its own end before it and of its start after it."""
+import functools
 import math
 
 import numpy as np
@@ -155,6 +156,28 @@ def room(x, size=1.0, decay_s=0.6, mix=0.2, loop=False):
         n = fast_length(total + int(2.5 * decay_s * RATE))
         return filters.causal(ch, np.fft.irfft(np.fft.rfft(ch, n) * response(_z(n)), n)[:total])
     return _per_channel(x, one)
+
+
+def room_size(seconds):
+    """The size of a room that dies away in that time: its walls are the farther apart the longer it rings."""
+    return min(max(math.sqrt(seconds / 0.6), 0.2), 3.0)
+
+
+@functools.lru_cache(maxsize=8)
+def one_room(seconds, mix):
+    """lay(x, loop): x in the room that dies away in `seconds`. It is `room`, asked once, by a single sample; what that heard is laid on every sound of a set, a hundredth of the work of
+    asking it anew for each."""
+    click = np.zeros((1, 2))
+    click[0] = 1
+    heard = room(click, room_size(seconds), seconds, mix)
+
+    def lay(x, loop=False):
+        h, n = heard[:, :x.shape[1]], len(x) if loop else len(x) + len(heard) - 1
+        if loop:                                           # what goes on past the end is there at the start of the next round
+            h = np.sum(np.pad(h, ((0, -len(h) % n), (0, 0))).reshape(-1, n, h.shape[1]), axis=0)
+        size = n if loop else fast_length(n)
+        return np.fft.irfft(np.fft.rfft(x, size, axis=0) * np.fft.rfft(h, size, axis=0), size, axis=0)[:n]
+    return lay
 
 
 def eq(x, low_cut_hz=None, high_cut_hz=None, peak=None, low_shelf=None, high_shelf=None, loop=False):

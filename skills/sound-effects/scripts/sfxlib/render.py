@@ -92,24 +92,29 @@ LIMIT_HOLD_MS = 25.0      # a period of 40 Hz: the gain stays down across a low 
 OFFSET_MARGIN = 0.8       # a limited file's offset is kept under this share of the check's DC flag
 
 
-def _at(it, ceiling):
+def _at(it, ceiling, around=None):
     """A file at any gain (dB): a function that gives (its frames, limited under the ceiling if they pass it; dB of peak reduction).
-    The true-peak limiter holds its gain for LIMIT_HOLD_MS; a loop is limited as it plays on (its period three times, the middle one kept),
-    so its join stays seamless. The peaks the limiter goes by are read once, at the first gain that needs them, and scaled from then on: read
-    again at every gain a search tries, they were most of a loop's render."""
+    The true-peak limiter holds its gain for LIMIT_HOLD_MS; a loop is limited as it plays on (its period three times, the middle one kept; or once,
+    with `around` frames of it before and after, where that is less), so its join stays seamless. The peaks the limiter goes by are read once, at the
+    first gain that needs them, and scaled from then on: read again at every gain a search tries, they were most of a loop's render."""
     audio, n = it['audio'], len(it['audio'])
-    first, times = (n, 3) if it['sound'].get('loop') else (0, 1)
-    read = []
+    first, end = (n, 3 * n) if it['sound'].get('loop') else (0, n)
+    if around and first > around:
+        first, end = around, n + 2 * around
+    read, last = [], [None, None]
 
     def at(gain_db):
         gain = 10 ** (gain_db / 20)
         if it['true_peak'] + gain_db <= ceiling:
             return audio * gain, 0.0
-        plays = np.tile(audio, (times, 1))
+        if last[0] == gain_db:                           # how far a file may be limited is asked first, and then how loud it is so
+            return last[1]
+        plays = np.take(audio, np.arange(-first, end - first), axis=0, mode='wrap')
         if not read:
             read.append(dynamics.peaks(plays))
         y, reduction = dynamics.limit(plays * gain, ceiling, hold_ms=LIMIT_HOLD_MS, span=(first, first + n), read=read[0] * gain)
-        return y[first:first + n], reduction
+        last[:] = gain_db, (y[first:first + n], reduction)
+        return last[1]
     return at
 
 
@@ -201,12 +206,52 @@ def _refine(items, plan, ceiling):
 
 def to_level(audio, want, loop=False, ceiling=-1.0, limit_db=level.DEFAULT_LIMIT_DB):
     """(one file's frames at the loudness `want`, by itself; the loudness they have; dB taken off its peaks): as near as at most `limit_db` off its peaks
-    lets it come under the ceiling."""
-    it = {'key': '', 'audio': audio, 'sound': {'loop': loop, 'trim_db': 0.0}, 'limit_db': limit_db, 'loudness': _loudness(audio, loop),
+    lets it come under the ceiling, at the gain that `_refine` gives it: the least that makes it so loud, for more would only lift what is soft beside the peaks. But of the
+    gains that one tries, a dozen with three periods of a loop each, those are left out that a straight line between two others speaks against, and of a loop only a second
+    before and after it is limited with it: a crackling fire of 25 s took 15 s."""
+    heard = _loudness(audio, loop)
+    if heard == -math.inf and np.any(audio):                             # a loop under -70 LUFS is silence to the meter's gate
+        audio = audio / np.max(np.abs(audio))
+        heard = _loudness(audio, loop)
+    if heard == -math.inf:
+        return audio, heard, 0.0
+    it = {'key': '', 'audio': audio, 'sound': {'loop': loop, 'trim_db': 0.0}, 'limit_db': limit_db, 'loudness': heard,
           'true_peak': (loudness.loop_true_peak_db if loop else loudness.true_peak_db)(audio)}
-    got, gains, _ = _refine([it], {'target_lufs': want, 'limited_by': None}, ceiling)
-    y, off = _at(it, ceiling)(gains[''])
-    return y, got, off
+    at = _at(it, ceiling, RATE)                                          # (a second is sixteen times what the limiter's release goes by)
+    if it['true_peak'] + want - heard > ceiling:
+        high = ceiling + _offset_free_limit(it, at, ceiling) - it['true_peak']
+        best = at(high)
+        most = _loudness(best[0], loop)
+        beyond, want = most - min(want, most), min(want, most)
+    low = want - heard                                                   # limiting only takes loudness away: no gain under this one can do
+    if it['true_peak'] + low <= ceiling:
+        return at(low)[0], want, 0.0
+    steps = 1
+    while (high - low) / 2 ** steps >= MATCH_TOLERANCE_DB / 2:
+        steps += 1
+
+    def gain(k):
+        """The k-th of the 2 ** steps gains from `low` to `high`, as halving comes to it."""
+        a, b, first, last = low, high, 0, 2 ** steps
+        while last - first > 1:
+            half, middle = (a + b) / 2, (first + last) // 2
+            a, b, first, last = (a, half, first, middle) if k <= middle else (half, b, middle, last)
+        return b
+    under, over, short, slow = 0, 2 ** steps, 0.0, 0                     # the first that makes it so loud is past the one and no further than the other
+    k = 1 if beyond > 0 else over // 2
+    while over - under > 1:
+        now, wide = at(gain(k)), over - under
+        by = _loudness(now[0], loop) - want
+        if by < 0:
+            under, short = k, by
+        else:
+            over, beyond, best = k, by, now
+        slow = slow + 1 if over - under > wide / 2 else 0
+        if beyond > 0 and slow < 2:
+            k = min(max(math.ceil(under - short * (over - under) / (beyond - short)), under + 1), over - 1)
+        else:                                                            # as loud as it can be, it may be so at many gains: there every half is asked, as `_refine` does
+            k, slow = (under + over) // 2, 0
+    return best[0], want, best[1]
 
 
 def _is_real(sound, spec, library):

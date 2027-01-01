@@ -21,7 +21,7 @@ import numpy as np
 import helpers
 import sfx
 from sfxlib import folder as places
-from sfxlib import licences, listen, project, render, samples, synth, variants, wav
+from sfxlib import licences, listen, project, render, samples, shelf, synth, variants, wav
 from sfxlib.cli import library as library_cli
 
 RATE = 48000
@@ -159,8 +159,9 @@ class Import(unittest.TestCase):
         for source in (game / 'sounds', game, zipped):
             library = self.folder / f'library_{source.name}'
             with self.subTest(source.name):
-                with self.assertRaisesRegex(samples.SampleError, r'(?s)--licence is for the other 1\n  .*chest\.wav, by A\. Maker, "oak chest": CC-BY-4\.0'):
-                    samples.add(source, library)
+                known = self.folder / f'known_{source.name}'                                              # whose each is stands there: nobody is to be asked
+                r = samples.add(source, known, pack='mine')
+                self.assertEqual((r['licence'], r['licence_status'], self.credits('mine', known)), ('own', 'made with this skill', {**chest, 'gate': ('own', '', 'gate')}))
                 with self.assertRaisesRegex(samples.SampleError, r'asks for credit, here for (?:sounds/)?gate\.wav: '):
                     samples.add(source, library, licence='CC-BY-4.0')
                 self.assertFalse((library / 'index.json').exists())
@@ -171,7 +172,7 @@ class Import(unittest.TestCase):
                 self.assertEqual(samples.Library(library).provenance('mine', 'chest')['page'], 'https://example.invalid/chest')
                 self.assertEqual({f['file']: f['conditions'] for f in samples.load_index(library)['files']}, {'chest': ['attribution'], 'gate': []})
         for named, who in (('CC-BY-4.0', 'Somebody Else'), ('own', '')):                                     # however the others came to their licence, and whatever is held to
-            samples.add(game / 'sounds', self.folder / f'held_to_{named}', licence=named, author=who, confirm_licence=True)
+            samples.add(game / 'sounds', self.folder / f'held_to_{named}', licence=named, author=who, confirm_licence=True, pack='sounds')
             self.assertEqual(self.credits('sounds', self.folder / f'held_to_{named}'), {**chest, 'gate': (named, who, 'gate')})
 
     def test_what_a_recipe_made_is_not_by_somebody_the_record_credits(self):
@@ -182,13 +183,15 @@ class Import(unittest.TestCase):
             with self.subTest(who), self.assertRaisesRegex(samples.SampleError, r'leave them out of --author.* coin\.wav.*(?:Ann|Ben)'):
                 samples.add(game / 'sounds', self.library, licence='CC-BY-4.0', author=who)
         for who in ('Dee', 'Anna'):                                                                           # who is somebody else
-            samples.add(game / 'sounds', self.folder / f'library_{who}', licence='CC-BY-4.0', author=who)
+            samples.add(game / 'sounds', self.folder / f'library_{who}', licence='CC-BY-4.0', author=who, pack='sounds')
             self.assertEqual({name: one[:2] for name, one in self.credits('sounds', self.folder / f'library_{who}').items()}, {
                 'a': ('CC-BY-4.0', 'Ann'), 'b': ('CC-BY-4.0', 'Ben'), 'coin': ('CC-BY-4.0', who), 'mix': ('CC-BY-4.0', who)})
 
     def test_one_that_nobody_has_named_may_be_theirs_too(self):
         game = self.finished_game({'a.wav': self.by('Ann'), 'found.wav': {'made': 'clip', 'clip': 'found.wav'}})
-        samples.add(game / 'sounds', self.library, licence='CC-BY-4.0', author='Ann')
+        with self.assertRaisesRegex(samples.SampleError, r'(?s)--licence is for the other 1\n  .*a\.wav, by Ann, "Ann knocks": CC-BY-4\.0'):
+            samples.add(game / 'sounds', self.library, pack='sounds')
+        samples.add(game / 'sounds', self.library, licence='CC-BY-4.0', author='Ann', pack='sounds')
         self.assertEqual(self.credits('sounds'), {'a': ('CC-BY-4.0', 'Ann', 'Ann knocks'), 'found': ('CC-BY-4.0', 'Ann', 'found')})
 
     def test_each_of_two_makers_keeps_their_own(self):
@@ -217,12 +220,20 @@ class Import(unittest.TestCase):
         for row in rows['files']:                                                                             # an index that says nothing of a file's maker: the pack's
             row.pop('author')
         samples._write_index(library, rows)
+        self.assertEqual({one[1] for one in self.credits('sounds', library).values()}, {''})
+        rows['packs']['sounds']['author'] = 'Ann'
+        samples._write_index(library, rows)
         self.assertEqual({one[1] for one in self.credits('sounds', library).values()}, {'Ann'})
+        next(row for row in rows['files'] if row['file'] == 'coin')['author'] = ''                            # and of one it says that nobody is known to have made it, as 0.6.0 wrote it
+        samples._write_index(library, rows)
+        self.assertEqual({name: one[1] for name, one in self.credits('sounds', library).items()}, {**dict.fromkeys(('x', 'latch', 'found'), 'Ann'), 'coin': ''})
+        samples.add(as_folder(self.folder / 'more', {'late.wav': wav_bytes(tone(950, 0.2))}), library, licence=licence, author='Cas', pack='sounds')
+        self.assertEqual({name: one[1] for name, one in self.credits('sounds', library).items()}, {**dict.fromkeys(('x', 'latch', 'found'), 'Ann'), 'coin': '', 'late': 'Cas'})         # hers still, in a pack of two
 
     def test_what_asks_for_nothing_keeps_its_licence_too(self):
         game = self.finished_game({'step.wav': {'made': 'clip', 'clip': 'fsd50k-dev/1', 'licence': 'CC0-1.0', 'author': 'somebody', 'page': 'https://example.invalid/1', 'recording': 'boots'},
                                    'mine.wav': {'made': 'clip', 'clip': 'mine/1', 'licence': 'own', 'author': 'Me'}, 'found.wav': {'made': 'clip', 'clip': 'found.wav', 'from': 'bought from Dee: name her'}})
-        samples.add(game / 'sounds', self.library, licence='CC-BY-4.0', author='Me')
+        samples.add(game / 'sounds', self.library, licence='CC-BY-4.0', author='Me', pack='sounds')
         self.assertEqual(self.credits('sounds'), {'step': ('CC0-1.0', 'somebody', 'boots'), 'mine': ('own', 'Me', 'mine'), 'found': ('CC-BY-4.0', 'Me', 'found')})
         self.assertEqual(samples.Library(self.library).provenance('sounds', 'found')['from'], 'bought from Dee: name her')
         self.assertNotIn('from', samples.Library(self.library).provenance('sounds', 'step'))
@@ -233,11 +244,11 @@ class Import(unittest.TestCase):
         ann, ben = self.by('Ann', page='https://example.invalid/a'), self.by('Ben', page='https://example.invalid/b')
         game = self.finished_game({'both.wav': {'made': 'clip', 'clip': 'a + b', 'parts': [ann, ben, {'clip': 'coin.wav', 'origin': {'made': 'recipe', 'by': 'synthesized by sound-effects 0.6.0'}}]}, 'one.wav': {'made': 'clip', 'clip': 'a + a', 'parts': [ann, ann]},
                                    'terms.wav': {'made': 'clip', 'clip': 'a + b + c', 'parts': [ann, dict(ben, licence='CC-BY-NC-4.0'), {'clip': 'found.wav'}]},
-                                   'half.wav': {'made': 'clip', 'clip': 'a + c', 'parts': [ann, {'clip': 'found.wav'}, {'clip': 'given.wav'}, {'clip': 'found.wav'}]}})
-        r = samples.add(game / 'sounds', self.library, licence='own')
+                                   'half.wav': {'made': 'clip', 'clip': 'a + c', 'parts': [ann, {'clip': 'found.wav'}, {'clip': 'given.wav'}, {'clip': 'found.wav'}]}, 'mine.wav': {'made': 'clip', 'clip': 'mine.wav'}})
+        r = samples.add(game / 'sounds', self.library, licence='own', pack='sounds')
         self.assertEqual(self.credits('sounds'), {
             'both': ('CC-BY-4.0', 'Ann (https://example.invalid/a) and Ben (https://example.invalid/b)', 'Ann knocks + Ben knocks'), 'one': ('CC-BY-4.0', 'Ann', 'Ann knocks'),
-            'half': ('CC-BY-4.0', 'Ann (https://example.invalid/a) and whoever made found.wav and given.wav, which nobody has said', 'Ann knocks')})
+            'half': ('CC-BY-4.0', 'Ann (https://example.invalid/a) and whoever made found.wav and given.wav, which nobody has said', 'Ann knocks'), 'mine': ('own', '', 'mine')})
         self.assertEqual([rel for rel, _ in r['skipped']], ['terms.wav'])
         with self.assertRaisesRegex(samples.SampleError, r'terms\.wav, by Ann \(https://example\.invalid/a, CC-BY-4\.0\), Ben \(https://example\.invalid/b, CC-BY-NC-4\.0\) and whoever made found\.wav, which '
                                                          r'nobody has said, "Ann knocks \+ Ben knocks": CC-BY-4\.0 and CC-BY-NC-4\.0(\n|$)'):
@@ -269,7 +280,7 @@ class Import(unittest.TestCase):
         """The copy came first by its name, went in as the person's own, and the one on record was a duplicate of it."""
         game = self.finished_game({'door.wav': self.by('Ann')})
         (game / 'sounds/a copy.wav').write_bytes((game / 'sounds/door.wav').read_bytes())
-        r = samples.add(game / 'sounds', self.library, licence='own')
+        r = samples.add(game / 'sounds', self.library, licence='own', pack='sounds')
         self.assertEqual((r['added'], r['duplicates'], self.credits('sounds')), (1, 1, {'a_copy': ('CC-BY-4.0', 'Ann', 'Ann knocks')}))
         for name in ('door', 'a copy'):                                                                       # both edited since: no record has the sum of either
             (game / f'sounds/{name}.wav').write_bytes(wav_bytes(tone(500, 0.2)))
@@ -306,15 +317,16 @@ class Import(unittest.TestCase):
         """In the library as the person's own since it was put there without its record: that whoever recorded it is to be credited went unsaid."""
         game = self.finished_game({'door.wav': self.by('Ann')})
         samples.add(as_folder(self.folder / 'loose', {'door.wav': (game / 'sounds/door.wav').read_bytes()}), self.library, licence='own', pack='sounds')
-        r = samples.add(game / 'sounds', self.library, licence='own')
-        self.assertEqual((r['added'], r['duplicates'], [rel for rel, _ in r['skipped']]), (0, 0, ['door.wav']))
-        self.assertRegex(r['skipped'][0][1], 'already in pack sounds under own.* by Ann.*CC-BY-4.0.*ask the person')
+        for pack in (None, 'sounds'):                                          # into the very pack it lies in, too
+            r = samples.add(game / 'sounds', self.library, licence='own', pack=pack)
+            self.assertEqual((r['added'], r['duplicates'], [rel for rel, _ in r['skipped']]), (0, 0, ['door.wav']), pack)
+            self.assertRegex(r['skipped'][0][1], 'already in pack sounds under own.* by Ann.*CC-BY-4.0.*ask the person')
 
     def test_of_one_that_was_changed_since_only_the_credit_holds(self):
         game = self.finished_game({'door.wav': self.by('Ann'), 'coin.wav': {'made': 'recipe', 'recipe': 'retro.coin'}, 'step.wav': {'made': 'clip', 'clip': 'x/1', 'licence': 'CC0-1.0', 'author': 'somebody'}})
         for i, name in enumerate(('door', 'coin', 'step')):
             (game / f'sounds/{name}.wav').write_bytes(wav_bytes(tone(700 + 90 * i, 0.2)))
-        samples.add(game / 'sounds', self.library, licence='CC-BY-4.0', author='Ann')                          # who may have made the new ones too
+        samples.add(game / 'sounds', self.library, licence='CC-BY-4.0', author='Ann', pack='sounds')           # who may have made the new ones too
         self.assertEqual(self.credits('sounds'), {'door': ('CC-BY-4.0', 'Ann', 'Ann knocks'), 'coin': ('CC-BY-4.0', 'Ann', 'coin'), 'step': ('CC-BY-4.0', 'Ann', 'step')})
 
     def test_a_sound_called_otherwise_since_keeps_whom_it_credits(self):
@@ -383,7 +395,7 @@ class Import(unittest.TestCase):
         with self.assertRaisesRegex(samples.SampleError, r'(?m)found\.wav: bought from Dee \(changed since that was written down\)\n.*horn\.wav: my phone$'):
             samples.add(game / 'sounds', self.library)
         r = samples.add(game / 'sounds', self.library, licence='own')
-        self.assertEqual((r['unsaid'], r['kept']), ([], ['found.wav: bought from Dee (changed since that was written down)']))
+        self.assertEqual((r['unsaid'], r['kept'], r['words']), ([], [], {'bought from Dee (changed since that was written down)': ['found.wav'], 'my phone': ['horn.wav']}))
 
     def test_what_a_pack_or_a_librarys_list_says_stays_on_its_line(self):
         """The names in an archive and the words in a list are somebody else's: with a line break in them they were read as these commands' own, in every search after the import."""
@@ -454,11 +466,11 @@ class Import(unittest.TestCase):
 
     def test_a_long_name_leaves_room_for_whom_to_credit(self):
         long, who = 'environment/doors_and_gates/' + 'heavy_iron_gate_that_closes_slowly_' * 2 + '01.wav', 'Maria Ximena de la Cruz Villalobos and the Field Recording Society of the North'
-        game = self.finished_game({long: self.by(who, recording='gate')})
+        game = self.finished_game({long: self.by(who, recording='gate'), 'found.wav': {'made': 'clip', 'clip': 'found.wav'}})
         with self.assertRaisesRegex(samples.SampleError, who):
             samples.add(game, self.library)
-        self.assertIn(who, samples.add(game, self.library, licence='own')['kept'][0])
-        self.assertEqual([one[1] for one in self.credits('game').values()], [who])
+        self.assertIn(who, samples.add(game, self.library, licence='own', pack='game')['kept'][0])
+        self.assertEqual(sorted(one[1] for one in self.credits('game').values()), ['', who])
         who += ', South and West'
         game = self.finished_game({'gate.wav': self.by(who), 'coin.wav': {'made': 'recipe', 'recipe': 'retro.coin'}})
         with self.assertRaisesRegex(samples.SampleError, rf'leave them out of --author.*{who}'):
@@ -489,10 +501,9 @@ class Import(unittest.TestCase):
         for i, (source, credits) in enumerate(((first, {**a, **b}), (first / 'bells', a), (first / 'taps', b), (zipped, {**a, **b}))):
             library = self.folder / f'library{i}'
             with self.subTest(source.name):
-                with self.assertRaisesRegex(samples.SampleError, r'a\.wav, by Ann, "a": CC-BY-4\.0' if 'a' in credits else 'ask the person'):
-                    samples.add(source, library)
-                self.assertEqual(samples.add(source, library, licence='own', pack='mine')['added'], len(credits))
-                self.assertEqual(self.credits('mine', library), credits)
+                for named, into in ((None, self.folder / f'unasked{i}'), ('own', library)):                        # its list says whose each is, and nobody has to be asked
+                    self.assertEqual(samples.add(source, into, licence=named, pack='mine')['added'], len(credits))
+                    self.assertEqual(self.credits('mine', into), credits)
         (first / 'bells/a.wav').write_bytes(wav_bytes(tone(900, 0.2)))                                          # whose that is nobody knows
         with self.assertRaisesRegex(samples.SampleError, 'a.wav has changed since it was imported'):
             samples.add(first, self.library, licence='own')
@@ -505,13 +516,14 @@ class Import(unittest.TestCase):
         first = self.folder / 'first'
         samples.add(as_folder(self.folder / 'bells', {'a.wav': wav_bytes(tone(300, 0.2))}), first, licence='CC-BY-4.0', author='Ann', pack='bells')
         path, sound = first / 'index.json', first / 'bells/a.wav'
-        good, digest = json.loads(path.read_text(encoding='utf-8')), hashlib.sha256(sound.read_bytes()).hexdigest()
+        good = json.loads(path.read_text(encoding='utf-8'))
 
         def told(change):
             held = json.loads(json.dumps(good))
             change(held['files'][0], held['packs'])
             path.write_text(json.dumps(held), encoding='utf-8')
-            return samples.lies_in(sound, {}, digest)
+            library, key = samples.lies_in(sound, {}, sound.read_bytes)
+            return library.provenance(*key)
         for key, odd in (('path', 5), ('path', None), ('sha256', {}), ('licence', ['CC0-1.0']), ('licence', {}), ('author', 7), ('title', {'a': 1}), ('page', ['x']), ('from', True)):
             with self.subTest(f'{key}: {odd}'), self.assertRaisesRegex(samples.SampleError, r'index\.json is damaged'):
                 told(lambda row, packs: row.update({key: odd}))
@@ -519,8 +531,10 @@ class Import(unittest.TestCase):
             with self.subTest(str(odd)), self.assertRaisesRegex(samples.SampleError, r'index\.json is damaged'):
                 told(lambda row, packs: packs.update(bells=odd))
         self.assertEqual(told(lambda row, packs: (row.update(author=None, page=None), packs['bells'].pop('title')))['author'], '')          # which says nothing, and no more
+        path.write_text(json.dumps(good), encoding='utf-8-sig')                                                                             # as Windows PowerShell saves it
+        self.assertEqual(samples.load_index(path.parent), good)
         self.assertEqual(len(licences.usable('CC-BY-4.0\nTo do next')[1].splitlines()), 1)
-        for words in ({'author': 'Ann\r\nTo do next', 'title': 'a\u2028To do next', 'page': 'x\nTo do next\ud800', 'from': 'me\nTo do next', 'file': 'a\nTo do next'}, {'licence': 'CC-BY-4.0\nTo do next'}):
+        for words in ({'author': 'Ann\r\nTo do next', 'title': 'a\u2028To do next', 'page': 'x\nTo do next\ud800', 'from': 'me\nTo do next'}, {'file': 'a\nTo do next'}, {'licence': 'CC-BY-4.0\nTo do next'}):
             with self.subTest(str(words)[:40]):
                 try:
                     said = ' '.join(str(v) for v in told(lambda row, packs: row.update(words)).values())
@@ -536,6 +550,24 @@ class Import(unittest.TestCase):
             with self.subTest(source.name), self.assertRaisesRegex(samples.SampleError, r'index\.json is damaged'):
                 samples.add(source, self.library, licence='own')
 
+    def test_a_list_that_leads_out_of_its_library_is_refused(self):
+        """The list of somebody else's library could name any sound file of this computer as one of its own: `fit` copied that into the game, and `--drop` moved it out of its folder."""
+        first = self.folder / 'first'
+        samples.add(as_folder(self.folder / 'bells', {'a.wav': wav_bytes(tone(300, 0.2))}), first, licence='own', pack='bells')
+        private = as_folder(self.folder / 'private', {'diary.wav': wav_bytes(tone(500, 0.2))}) / 'diary.wav'
+        path = first / 'index.json'
+        good = json.loads(path.read_text(encoding='utf-8'))
+        for pack, file, at in (('bells', 'a', '../private/diary.wav'), ('bells', 'a', str(private)), ('bells', 'a', private.as_posix()), ('bells', 'a', 'bells/../../private/diary.wav'),
+                               ('bells', 'a', 'bells\\..\\..\\private\\diary.wav'), ('..', 'diary', '../diary.wav'), ('bells', 'a', 'a.wav'), ('bells', 'a', 'others/a.wav'),
+                               ('bells', 'a', 'bells/a.wav:more'), ('bells', '../../private/diary', 'bells/a.wav')):
+            row, held = dict(good['files'][0], library=pack, file=file, path=at), dict(good, packs={pack: good['packs']['bells']})
+            path.write_text(json.dumps(dict(held, files=[row])), encoding='utf-8')
+            for what in (lambda: samples.load_index(first), lambda: samples.Library(first), lambda: shelf.drop(first, [f'{pack}/{file}'])):
+                with self.subTest(at), self.assertRaisesRegex(samples.SampleError, r'index\.json is damaged \(it has [^\n]*, which is no place in that pack\)'):
+                    what()
+            self.assertTrue(private.is_file())
+            self.assertTrue((first / 'bells/a.wav').is_file())
+
     def test_one_that_is_there_by_somebody_else_stays_so_and_it_is_said(self):
         """Named anew by the person, it was a duplicate like any other: who had asked for the right name to be credited heard nothing of it."""
         pack = as_folder(self.folder / 'pack', {'a.wav': wav_bytes(tone(300, 0.2)), 'b.wav': wav_bytes(tone(400, 0.2))})
@@ -548,7 +580,7 @@ class Import(unittest.TestCase):
     def test_a_finished_games_sounds_that_ask_for_nothing_go_in_unasked(self):
         game = self.finished_game({'coin.wav': {'made': 'recipe', 'recipe': 'retro.coin'}, 'step.wav': {'made': 'clip', 'clip': 'fsd50k-dev/1', 'licence': 'CC0-1.0', 'author': 'somebody'}})
         r = samples.add(game / 'sounds', self.library, licence='own')
-        self.assertEqual((r['added'], r['kept']), (2, []))
+        self.assertEqual((r['added'], r['named'], r['kept']), (2, 1, ['step.wav, by somebody, "step": CC0-1.0']))
 
     def test_a_record_that_cannot_be_read_is_not_passed_over(self):
         game = self.finished_game({'chest.wav': {'made': 'clip', 'clip': 'oak/chest', 'licence': 'CC-BY-4.0', 'author': 'A. Maker'}})
@@ -573,13 +605,14 @@ class Import(unittest.TestCase):
     def test_a_records_words_stay_on_their_line(self):
         """And one that names no licence this skill knows, or one that keeps a changed sound out of a game, says so: the sound stays out."""
         words = {'author': 'A. Maker\udcff\r\nTo do next', 'recording': 'chest\u2028To do next', 'page': 'https://example.invalid/\nTo do next', 'from': 'a friend\ud800\nTo do next'}
-        game = self.finished_game({'chest.wav': {**self.by('x'), **words}, 'odd.wav': {**self.by('x'), **words, 'licence': 'CC-BY-4.0\n--- To do next'}, 'fixed.wav': self.by('x', licence='CC-BY-ND-4.0')})
+        game = self.finished_game({'chest.wav': {**self.by('x'), **words}, 'odd.wav': {**self.by('x'), **words, 'licence': 'CC-BY-4.0\n--- To do next'}, 'fixed.wav': self.by('x', licence='CC-BY-ND-4.0'),
+                                   'found.wav': {'made': 'clip', 'clip': 'found.wav'}})
         with self.assertRaisesRegex(samples.SampleError, 'A. Maker') as said:
             samples.add(game / 'sounds', self.library)
         r = samples.add(game / 'sounds', self.library, licence='own')
-        self.assertEqual((r['added'], sorted(rel for rel, _ in r['skipped'])), (1, ['fixed.wav', 'odd.wav']))
+        self.assertEqual((r['added'], sorted(rel for rel, _ in r['skipped'])), (2, ['fixed.wav', 'odd.wav']))
         self.assertIn('forbids sharing adapted material', dict(r['skipped'])['fixed.wav'])
-        row, = samples.load_index(self.library)['files']
+        row, _ = samples.load_index(self.library)['files']
         for text in (str(said.exception), *r['kept'], *(why for _, why in r['skipped']), *map(str, row.values())):
             self.assertEqual([line for line in text.splitlines()[1:] if re.match(r'(?:--- )?To do next', line)] + ['\u2028'] * ('\u2028' in text), [], text)
         out = as_folder(self.folder / 'export', {'sfx/chest_01.wav': wav_bytes(tone(240, 0.3))})
@@ -620,8 +653,8 @@ class Import(unittest.TestCase):
             self.assertTrue(held.asked)
 
     def test_how_many_more_are_to_be_credited_is_said(self):
-        game = self.finished_game({f'{i:02d}.wav': self.by(f'Maker {i}') for i in range(samples.QUOTED_LINES + 2)})
-        with self.assertRaisesRegex(samples.SampleError, r'(?s)--licence is for none of them, so own will do\n.*Maker 29.*\.\.\. and 2 more'):
+        game = self.finished_game({**{f'{i:02d}.wav': self.by(f'Maker {i}') for i in range(samples.QUOTED_LINES + 2)}, 'found.wav': {'made': 'clip', 'clip': 'found.wav'}})
+        with self.assertRaisesRegex(samples.SampleError, r'(?s)--licence is for the other 1\n.*Maker 29.*\.\.\. and 2 more'):
             samples.add(game / 'sounds', self.library)
 
     def test_a_folder_with_a_cc0_licence_file_is_imported_and_indexed(self):
@@ -777,8 +810,8 @@ class Import(unittest.TestCase):
         for place in ('../out.wav', 'pack/../../out.wav', 'other/out.wav', str(self.folder / 'out.wav'), 'pack/deep/out.wav'):
             index['files'][0]['path'] = place
             samples._write_index(self.library, index)
-            again = samples.add(src, self.library, licence='CC0-1.0')
-            self.assertEqual((again['restored'], len(again['skipped'])), (0, 1), place)
+            with self.subTest(place), self.assertRaisesRegex(samples.SampleError, 'which is no place in that pack'):
+                samples.add(src, self.library, licence='CC0-1.0')
             self.assertEqual([p for p in self.folder.rglob('out.wav')], [], place)
 
     def test_a_file_that_needs_ffmpeg_is_left_out_with_its_reason(self):
@@ -855,10 +888,11 @@ class Import(unittest.TestCase):
         self.assertEqual(len(self.found(index, 'metal gate')), 22)
         self.assertEqual(samples.find(self.titled(), 'metal gate'), [])
         # of two words that hardly any recording holds, neither is more telling: then the title decides
-        few = self.titled('horse 1', 'horse 2', 'mower', *[f'pipe {i}' for i in range(5)])
-        few['files'][2]['tags'] = ['grass']
-        with mock.patch.object(samples, 'RARE', 4):
-            self.assertEqual(set(self.found(few, 'horse grass')[:2]), {'horse 1', 'horse 2'})
+        few = self.titled(*[f'horse {i}' for i in range(5)], 'mower', *[f'pipe {i}' for i in range(10)])
+        few['files'][5]['tags'] = ['grass']
+        self.assertEqual(self.found(few, 'horse grass')[0], 'mower')
+        with mock.patch.object(samples, 'RARE', 3):
+            self.assertEqual(set(self.found(few, 'horse grass')[:5]), {f'horse {i}' for i in range(5)})
 
     def test_a_text_with_no_latin_word_finds_nothing(self):
         samples.add(as_folder(self.folder / 'Wood Pack', pack_members()), self.library, licence='CC0-1.0')
@@ -1061,11 +1095,14 @@ class Records(unittest.TestCase):
             self.assertEqual(len(credits(folder / made / clip)), 1)
             (folder / made / record).write_text(json.dumps({**json.loads(whole), 'a_note': 'x' * 2000}, sort_keys=True, indent=4), encoding='utf-8')               # or an editor that puts it in order
             self.assertEqual(len(credits(folder / made / clip)), 1)
-            for spoiled in (lambda held: held.pop('recordings'), lambda held: held.update(recordings=[]), lambda held: [r.pop('licence') for r in held['recordings']]):
+            (folder / made / record).write_text(whole, encoding='utf-8-sig')                                                             # or Windows PowerShell, with a byte order mark
+            self.assertEqual(len(credits(folder / made / clip)), 1)
+            unlisted = 'a sound in it names a recording that it does not list'
+            for spoiled, why in ((lambda held: held.pop('recordings'), unlisted), (lambda held: held.update(recordings=[]), unlisted), (lambda held: [r.pop('licence') for r in held['recordings']], "'licence'")):
                 held = json.loads(whole)                                                                                                 # somebody tidied it up
                 spoiled(held)
                 (folder / made / record).write_text(json.dumps(held), encoding='utf-8')
-                self.assertRegex(run('fit', f'door={folder / made / clip}', '--into', folder / 'other', code=1), rf'{record} cannot be read \(.*\): mend it, or move it away, and run this again\n1 fault')
+                self.assertRegex(run('fit', f'door={folder / made / clip}', '--into', folder / 'other', code=1), rf'{record} cannot be read \({why}\): mend it, or move it away, and run this again\n1 fault')
             (folder / made / record).write_text(whole[:len(whole) // 2], encoding='utf-8')
             self.assertRegex(run('listen', folder / made / clip, '--output', folder / 'heard.html'), rf'Left out, 1: {record}: .*cannot be read.*whom it credits is not on the page')
             self.assertRegex(run('fit', f'door={folder / made / clip}', '--into', folder / 'other', code=1), rf'{record} cannot be read \(.*\): mend it, or move it away, and run this again\n1 fault')
@@ -1096,16 +1133,19 @@ class Records(unittest.TestCase):
         wav.write(masters / 'knock_02.wav', 0.5 * wav.read(masters / 'knock_02.wav')[0], bits=24)
         said, manifest = exported('changed')
         self.assertIn('2 flag(s):\n', said)
-        for name in ('knock_02.wav', 'beep_01.wav'):
-            self.assertIn(f'  [changed] {name}: changed by hand since it was rendered, so what is written down of it here (how it was made, whom to credit) may not hold: ask the user what it is now\n', said)
-        self.assertEqual([f['path'] for s in manifest['sounds'] for f in s['files'] if f.get('changed')], [f'sfx/{bits}bit/{name}.wav' for name in ('knock_02', 'beep_01') for bits in (16, 24)])
-        self.assertEqual(manifest['recordings_note'], f"{before['recordings_note']} {since}knock_02.wav, beep_01.wav.")
+        self.assertIn('  [changed] knock_02.wav: changed by hand since it was rendered, so what is written down of it here (how it was made, whom to credit) may not hold: ask the user what it is now\n', said)
+        self.assertIn('  [changed] beep_01.wav: holds the sound rendered as knock_02.wav, laid here by hand since, and is credited as that one: ask the user whether it is meant to\n', said)
+        self.assertEqual([f['path'] for s in manifest['sounds'] for f in s['files'] if f.get('changed')], [f'sfx/{bits}bit/knock_02.wav' for bits in (16, 24)])
+        self.assertTrue(manifest['recordings_note'].endswith(f'{since}knock_02.wav. Changed about since they were rendered, and credited as what they are now: beep_01.wav holds what was rendered as knock_02.wav.'))
+        self.assertIn('Only these sounds use them: knock.', before['recordings_note'])
+        self.assertNotIn('Only these sounds use them', manifest['recordings_note'])                                                                      # the beep does too, by now
         run('audition', folder / 'render')
         page = (folder / 'render/audition.html').read_text(encoding='utf-8')
         self.assertEqual(json.loads(re.search(r'<script type="application/json" id="data">(.*?)</script>', page, re.S)[1])['recordings_note'], manifest['recordings_note'])
-        for n, (name, word) in enumerate((('knock_01', None), ('knock_02', 'Changed since'), ('beep_01', 'Not on record'), ('beep_02', None))):          # and none that is given the exported file takes it for that
+        for n, (name, word) in enumerate((('knock_01', None), ('knock_02', 'Changed since'), ('beep_01', None), ('beep_02', None))):          # and none that is given the exported file takes it for that
             said = run('fit', folder / f'changed/sfx/16bit/{name}.wav', '--into', folder / f'game_{n}')
             self.assertEqual([w for w in ('Changed since', 'Not on record') if w in said], [word] * bool(word), said)
+            self.assertEqual('by A. Recordist' in said, name != 'beep_02', said)
         listed = folder / 'render/files.json'
         listed.write_text(json.dumps([row for row in json.loads(listed.read_text(encoding='utf-8')) if row['path'] != 'master/beep_01.wav']), encoding='utf-8')
         self.assertEqual([flag['file'] for flag in exported('listed')[1]['flags']], ['master/knock_02.wav'])                                            # of one that its list does not have nothing is known
@@ -1239,7 +1279,7 @@ class CommandLine(unittest.TestCase):
         """To find the four steps they wanted, agents cut the recordings up and drew their levels first."""
         folder = helpers.scratch('samples_cli_holds')
         t = np.arange(int(0.45 * RATE)) / RATE
-        knock = 0.5 * np.sin(2 * np.pi * 300 * t) * np.exp(-t / 0.03)
+        knock = 0.5 * np.sin(2 * np.pi * 700 * t) * np.exp(-t / 0.03)
         (folder / 'Knocks').mkdir()
         wav.write(folder / 'Knocks' / 'wood_knock_five.wav', np.tile(knock, 5)[:, None], rate=RATE, bits=16)
         wav.write(folder / 'Knocks' / 'wood_knock_nine.wav', np.tile(knock, 9)[:, None], rate=RATE, bits=16)
@@ -1253,20 +1293,21 @@ class CommandLine(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             self.assertEqual(sfx.main(['samples', '--library', str(folder / 'library'), '--find', 'wood knock']), 0)
         lines = {name: next(line for line in out.getvalue().splitlines() if name in line) for name in ('wood_knock_five', 'wood_knock_nine', 'wood_knock_one', 'wood_knock_long', 'wood_knock_rain', 'wood_knock_few')}
-        self.assertRegex(lines['wood_knock_nine'], r'; holds 9 sounds, at (?:\d\.\d\d-\d\.\d\d ){9}s$')
-        self.assertRegex(lines['wood_knock_five'], r'; holds 5 sounds, at 0\.00-0\.[12]\d 0\.4[45]-0\.[56]\d 0\.(?:89|90)-1\.[01]\d 1\.3[45]-1\.[45]\d 1\.(?:79|80)-[12]\.[09]\d s$')
-        self.assertNotRegex(lines['wood_knock_one'] + lines['wood_knock_long'], 'holds|strikes')
-        self.assertRegex(lines['wood_knock_rain'], r'; 24 strikes and no silence between them$')
-        self.assertRegex(lines['wood_knock_few'], r'; 6 strikes and no silence between them, at (?:\d\.\d\d-\d\.\d\d ){6}s$')
+        self.assertRegex(lines['wood_knock_nine'], r'; 9 sounds, the best 0\.\d\d(?: to 0\.\d\d)? s long, at (?:\d\.\d\d-\d\.\d\d ){6}s$')
+        self.assertRegex(lines['wood_knock_five'], r'; 5 sounds, 0\.\d\d(?: to 0\.\d\d)? s long, at 0\.00-0\.[12]\d 0\.4[45]-0\.[56]\d 0\.(?:89|90)-1\.[01]\d 1\.3[45]-1\.[45]\d 1\.(?:79|80)-[12]\.[09]\d s$')
+        self.assertRegex(lines['wood_knock_one'], r'; one sound of 0\.\d\d s$')
+        self.assertNotRegex(lines['wood_knock_long'], 'sound|strikes')
+        self.assertRegex(lines['wood_knock_rain'], r'; 24 strikes in one sound of 4\.\d\d s, the best 0\.\d\d to 0\.\d\d s long, at (?:\d\.\d\d-\d\.\d\d ){6}s$')
+        self.assertRegex(lines['wood_knock_few'], r'; 6 strikes in one sound of 1\.\d\d s, 0\.\d\d to 0\.\d\d s long, at (?:\d\.\d\d-\d\.\d\d ){6}s$')
         steps = np.concatenate([p for _ in range(3) for p in (np.tile(knock[:int(0.3 * RATE)], 8), np.zeros(int(0.5 * RATE)))])
         (folder / 'Runs').mkdir()
         wav.write(folder / 'Runs' / 'hall_run.wav', steps[:, None], rate=RATE, bits=16)
-        slow = 0.5 * np.sin(2 * np.pi * 300 * t) * np.exp(-t / 0.12)        # each rings into the next, and the end of a run dies away
+        slow = 0.5 * np.sin(2 * np.pi * 700 * t) * np.exp(-t / 0.12)        # each rings into the next, and the end of a run dies away
         wav.write(folder / 'Runs' / 'stair_run.wav', np.concatenate([p for _ in range(2) for p in (np.tile(slow, 5), np.zeros(int(0.5 * RATE)))])[:, None], rate=RATE, bits=16)
         knocks = np.zeros(int(6.5 * RATE))                                   # three double knocks and a rest, twice: two close together are one take, and it is the single ones that are told
         for a in (0.0, 0.22, 0.95, 1.17, 1.9, 2.12, 3.3, 3.52, 4.25, 4.47, 5.2, 5.42):
             t = np.arange(int(0.8 * RATE)) / RATE
-            knocks[int(a * RATE):][:len(t)] += 0.4 * np.sin(2 * np.pi * 300 * t) * np.exp(-t / 0.12)
+            knocks[int(a * RATE):][:len(t)] += 0.4 * np.sin(2 * np.pi * 700 * t) * np.exp(-t / 0.12)
         wav.write(folder / 'Runs' / 'door_run.wav', knocks[:, None], rate=RATE, bits=16)
         pairs = np.random.default_rng(2).standard_normal(3 * RATE) * 10 ** (-52 / 20)                       # double knocks in the noise of a room: four takes, eight strikes
         for a in (0.1, 0.32, 0.7, 0.92, 1.3, 1.52, 1.9, 2.12):
@@ -1277,15 +1318,15 @@ class CommandLine(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(sfx.main(['samples', '--library', str(folder / 'runs_library'), '--find', 'run']), 0)
-        self.assertNotIn('is told of the first', out.getvalue())
+        self.assertNotIn('What it holds is told of', out.getvalue())
         with contextlib.redirect_stdout(io.StringIO()) as some, mock.patch.object(library_cli, 'FIND_SHOWN', 3):
             self.assertEqual(sfx.main(['samples', '--library', str(folder / 'runs_library'), '--find', 'run', '--limit', '0']), 0)
-        self.assertEqual([sum('strikes' in line for line in some.getvalue().splitlines() if '_run' in line), some.getvalue().count('How many sounds each holds is told of the first 3')], [3, 1])
+        self.assertEqual([sum('strikes' in line for line in some.getvalue().splitlines() if line.startswith('  runs/')), some.getvalue().count('What it holds is told of the first 3 whose files have to be read for that, not of 1 more')], [3, 1])
         lines = {name: next(line for line in out.getvalue().splitlines() if name in line) for name in ('hall_run', 'stair_run', 'door_run', 'room_run')}
-        self.assertRegex(lines['room_run'], r'; 8 strikes and no silence between them \(strikes=N for single ones; take=N counts 4, those close together as one\), at 0\.(?:09|10)-0\.[23]\d 0\.3[12]-0\.\d\d (?:\d\.\d\d-\d\.\d\d ){6}s$')
-        self.assertRegex(lines['hall_run'], r'; holds 24 strikes in 3 runs with silence between them \(strikes=N for single ones; take=N counts 16, those close together as one\)$')
-        self.assertRegex(lines['stair_run'], r'; holds 10 strikes in 2 runs with silence between them \(strikes=N for single ones\), at 0\.00-0\.4\d (?:\d\.\d\d-\d\.\d\d ){9}s$')
-        self.assertRegex(lines['door_run'], r'; holds 12 strikes in 2 runs with silence between them \(strikes=N for single ones; take=N counts 6, those close together as one\), at 0\.00-0\.2\d 0\.2[12]-0\.\d\d 0\.9[45]-1\.1\d 1\.1[67]-\d\.\d\d (?:\d\.\d\d-\d\.\d\d ){8}s$')
+        self.assertRegex(lines['room_run'], r'; 8 strikes in one sound of 2\.\d\d s, the best 0\.\d\d(?: to 0\.\d\d)? s long, at (?:\d\.\d\d-\d\.\d\d ){6}s$')
+        self.assertRegex(lines['hall_run'], r'; 24 strikes in 3 sounds, the best 0\.\d\d(?: to 0\.\d\d)? s long, at (?:\d\.\d\d-\d\.\d\d ){6}s$')
+        self.assertRegex(lines['stair_run'], r'; 10 strikes in 2 sounds, the best 0\.\d\d(?: to 0\.\d\d)? s long, at (?:\d\.\d\d-\d\.\d\d ){6}s$')
+        self.assertRegex(lines['door_run'], r'; 12 strikes in 2 sounds, the best 0\.\d\d(?: to 0\.\d\d)? s long, at (?:\d\.\d\d-\d\.\d\d ){6}s$')
         ff = helpers.ffmpeg_or_none()
         if ff:                                                             # a phone records in none of the formats that this skill reads by itself
             import subprocess
@@ -1296,14 +1337,14 @@ class CommandLine(unittest.TestCase):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 self.assertEqual(sfx.main(['samples', '--library', str(folder / 'library'), '--find', 'door knock', '--ffmpeg', str(ff)]), 0)
-            self.assertEqual([line.count('; holds 5 sounds, at 0.0') for line in out.getvalue().splitlines() if 'phone/door' in line], [1, 1], out.getvalue())
+            self.assertEqual([len(re.findall(r'; 5 sounds, 0\.\d\d(?: to 0\.\d\d)? s long, at 0\.0', line)) for line in out.getvalue().splitlines() if 'phone/door' in line], [1, 1], out.getvalue())
             (folder / 'Packed').mkdir()                                    # and an old game's WAV may be packed, which FFmpeg reads too
             subprocess.run([str(ff), '-v', 'error', '-i', str(folder / 'Knocks/wood_knock_five.wav'), '-c:a', 'adpcm_ms', str(folder / 'Packed/gate_knock.wav')], check=True)
             samples.add(folder / 'Packed', folder / 'packed_library', licence='own', ffmpeg=ff)
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 self.assertEqual(sfx.main(['samples', '--library', str(folder / 'packed_library'), '--find', 'gate knock', '--ffmpeg', str(ff)]), 0)
-            self.assertIn('; holds 5 sounds, at 0.0', next(line for line in out.getvalue().splitlines() if 'packed/gate' in line))
+            self.assertRegex(next(line for line in out.getvalue().splitlines() if 'packed/gate' in line), r'; 5 sounds, 0\.\d\d(?: to 0\.\d\d)? s long, at 0\.0')
         (folder / 'library' / next(f['path'] for f in samples.load_index(folder / 'library')['files'] if 'five' in f['file'])).write_bytes(b'not a sound')
         out = io.StringIO()
         with contextlib.redirect_stdout(out):                              # one that cannot be read is listed all the same
@@ -1328,11 +1369,13 @@ class CommandLine(unittest.TestCase):
         places = [out.index(words) for words in ("'gate':", 'yard/gate_creak', "'snow':", 'yard/snow_step')]
         self.assertEqual(places, sorted(places))
         self.assertNotIn('latch', out)
-        self.assertEqual((out.count('fit NAME='), out.count('samples --map PACK/FILE')), (1, 1))
+        self.assertEqual((out.count('fit NAME='), out.count('samples --events PACK/FILE'), out.count('--map PACK/FILE')), (1, 1, 1))
         self.assertNotIn("'gate':", told('--find', 'gate'))
-        self.assertNotIn('gate_creak', told('--find', 'gate', '--find', '揮劍', code=1))
-        both = json.loads(told('--find', 'gate', '--find', 'snow', '--json'))            # one answer to be read by a program: the last, as before there were several
-        self.assertEqual([f['file'] for f in both['files']], ['snow_step'])
+        out = told('--find', 'gate', '--find', '揮劍', code=1)                              # what it cannot read keeps the other list back no more
+        self.assertLess(out.index("'揮劍' holds no letters"), out.index('gate_creak'))
+        self.assertNotIn('gate_creak', told('--find', 'gate', '--not', '揮劍', code=1))        # but not what was not to be in it
+        both = json.loads(told('--find', 'gate', '--find', 'snow', '--json'))
+        self.assertEqual([(one['find'], [f['file'] for f in one['files']]) for one in both], [('gate', ['gate_creak']), ('snow', ['snow_step'])])
         self.assertEqual(len(json.loads(told('--find', 'gate', '--json'))['files']), 1)
         with mock.patch.object(library_cli, 'FIND_EACH', 1):
             self.assertEqual(told('--find', 'yard', '--find', 'snow').count('yard/'), 2)

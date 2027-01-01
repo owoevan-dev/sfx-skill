@@ -29,6 +29,12 @@ class ThisComputer(unittest.TestCase):
         run = subprocess.run([sys.executable, '-c', code], cwd=helpers.SCRIPTS, env=helpers.child_env(), capture_output=True, text=True, encoding='utf-8', errors='replace')
         self.assertEqual(run.stdout.strip(), 'ConnectionRefusedError', run.stderr)
 
+    def test_a_command_that_fetches_nothing_brings_in_nothing_that_speaks_to_a_network(self):
+        """They were a seventh of the second in which every command starts."""
+        code = "import sys, sfx\nsfx.build_parser()\nprint(*sorted({'http.client', 'ssl', 'urllib.request'} & set(sys.modules)))"
+        run = subprocess.run([sys.executable, '-c', code], cwd=helpers.SCRIPTS, env=helpers.child_env(), capture_output=True, text=True, encoding='utf-8', errors='replace')
+        self.assertEqual((run.returncode, run.stdout.strip()), (0, ''), run.stderr)
+
 
 class TheProjectCIRenders(unittest.TestCase):
     def test_it_raises_no_flag(self):

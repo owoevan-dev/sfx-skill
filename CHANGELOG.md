@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.6.1
+
+- **Star the sounds you like.** Tell the agent to star a sound, and it goes into your library with a star (`samples --star`). One that is already
+  there can be starred too, or a whole pack. Among the sounds that fit your words, a search lists your starred ones first, then the rest of
+  yours, then everything else. The guide tells the agent to use a starred sound where it fits and to say so, and when another one goes in,
+  `make`, `fit` and `render` say that you have starred one of the same kind. Only `samples --star` sets a star.
+- **Kept sounds can be found, corrected and taken out.** Sounds from `make` and `render` bring tags of their own into the library, and `--tags`
+  and `--tag` add more. `--change` corrects a title, author, licence or page. `--drop` moves a sound into the library's `.sfx-trash` without
+  deleting it. A single file can be kept too; before, it had to be in a folder or a zip. `listen --starred` makes a page of what you starred.
+- **A kept sound can be made again, a little differently.** The library keeps its recipe and values, so `make coin=first-game/coin,base_hz=x1.1`
+  gives your next game that coin a little higher.
+- **One search takes several names.** `samples --find "door latch, door bolt"` looks for one sound under both. When nothing matches a name in
+  full, the words of all the names are weighed together and the closest recordings come first. Words that no recording has are named. Each line
+  of the list says how many sounds or strikes a recording holds, how long they last and, if there are several, where the best ones are. It also
+  counts those that are too faint beside the rest, and warns when a phone's speaker would hardly play the recording. This project's own
+  recordings are described the same way, before anything is downloaded.
+- **Clips start where the sound starts.** A clip that begins with a strike is cut right at the strike, without the room noise or the faint
+  rustling before it. `takes=` and `strikes=` leave out bounces and anything else much fainter than the rest. If that leaves fewer than you asked
+  for, you get those, and the command says so. `each=0.2-0.5` sets how short and how long each may be. The files are numbered on from the name
+  you give: `step1=walk.wav,strikes=3` writes `step1`, `step2` and `step3`, and `step_a=` goes on with `step_b`; `step=` writes `step_1` to
+  `step_3`, as before.
+- **A loop as long as you ask.** `rain=rain.wav,loop,seconds=12` cuts a 12-second loop from the most even part of the recording. Something that
+  beats evenly, like a clock, loops after the next whole number of beats, and after an even number when its tick differs from its tock. If the
+  recording is too short, the command says how long a loop it can give.
+- **One room for a set.** With `--room 0.8`, `make` and `fit` put all sounds of the command in one room, which dies away in 0.8 seconds. Nothing
+  gets a room unless you ask for one. The record keeps it, so a sound you change later stays in its room.
+- **Every command now gives the same answer about whom to credit.** This fixes the known issues of 0.6.0. A finished file that you renamed or
+  swapped by hand is still credited to its maker, or named as not on record, even when your library lies inside the game's folder. When two
+  makers are on record for the same file, both are credited. `samples --add` counts what went in under each licence.
+- **Searches by several names and long loops take less time.** On our computer, a search by eight names takes 1.3 seconds instead of 3.8, and
+  levelling a 16-second loop with high peaks 3.7 instead of 10.
+- `--even` makes all one-shots of a command equally loud in one go, and so all of its loops. Before, one with high peaks could stay a few
+  decibels softer in an empty folder, or below a `--level` that the others reached; now the others come down to what it can reach, and the
+  command says so. Name the sounds that are there already as well, and they come down too.
+- `--map`, `--events` and `--spectrogram` take several recordings, along with a search, in one command. With `--json`, several searches come back
+  as a list (before, only the last one did), and each recording's entry says in `holds` what is in it.
+- Instrument banks in the public domain are allowed (music-skill's Salamander piano was refused), and a bank whose licence text says that a part
+  of it needs credit is refused. `banks --find` goes by a bank's own name as well, and a damaged bank is named when it is first played.
+- Fixed: a very quiet loop came out far too loud, a search for "knock" passed over `knock01.wav`, a record (`sounds.origin.json`) that Windows
+  PowerShell had saved could not be read, `make` and `fit` refused sounds named after the options (`fit a=a.wav --into game/sounds b=b.wav`), and
+  a joined sound could not take one strike of a clip (`can=snap.wav,strikes=1+hiss.wav`).
+- Security: the list of a library made by somebody else could name sound files outside that library, and they were read as its own. Such a list
+  is refused now.
+- Projects and files made with 0.6.0 stay as they are. A clip you cut again may start later than before, right at its sound. If 0.6.0 still
+  writes to the same library, adding to a starred pack there takes the star off that pack.
+
 ## 0.6.0
 
 - **Small sounds take one command.** `make coin=retro.coin,base_hz=1175 jump=retro.jump --into game/sounds` writes any number of recipe sounds

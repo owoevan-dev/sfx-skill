@@ -1,8 +1,10 @@
 """Recorded layers: the MIDI file, which banks may be used, detuning and placement, the layer in a sound, the schema,
 variants, and a real render on music-production's FluidSynth and banks (skipped without its configuration)."""
+import hashlib
 import json
 import os
 import struct
+import sys
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -82,10 +84,34 @@ class Midi(unittest.TestCase):
 class Banks(unittest.TestCase):
     def test_only_banks_whose_sound_needs_no_credit(self):
         for licence in ('CC0-1.0 source samples: VCSL', 'University of Iowa Electronic Music Studios, Musical',
-                        'Unlicense (public-domain dedication)', 'MIT; retain named sample-author notices'):
+                        'Unlicense (public-domain dedication)', 'MIT; retain named sample-author notices',
+                        "Public domain since 4 March 2022 by its author's statement: Salamander Grand Piano V3"):
             self.assertTrue(instruments.allowed(licence), licence)
-        for licence in ('CC-BY-4.0', 'GPL-3.0', '', None, 'All rights reserved; CC0 later'):
+        for licence in ('CC-BY-4.0', 'GPL-3.0', '', None, 'All rights reserved; CC0 later', 'Not in the public domain', 'CC-BY-4.0, of public domain recordings'):
             self.assertFalse(instruments.allowed(licence), licence)
+
+    def test_one_that_asks_for_something_further_on_is_refused(self):
+        """'Public domain piano samples; bells CC-BY-4.0, credit Maya in every game' began with the right words: a sound with those bells was said to need no credit."""
+        for licence in ('Public domain piano samples; bells CC-BY-4.0, credit Maya in every game', 'CC0 drums; bells CC-BY-4.0', 'MIT engine, samples CC-BY-SA-3.0', 'CC0-1.0: strings; choir CC BY-NC 4.0',
+                        'CC0 drums, brass under https://creativecommons.org/licenses/by/3.0/', 'MIT; samples under the GPL', 'CC0 for private use; all rights reserved for games', 'Public domain; credit Maya',
+                        'CC0-1.0 strings; attribution required for the choir', 'Unlicense; the choir is non-commercial', 'CC0 drums; choir CC BY', 'CC0-1.0, no derivatives', 'MIT; the samples may not be resold',
+                        'Public domain since 2022, before that CC BY 3.0, but the bells CC-BY-4.0', 'CC0; formerly CC BY 3.0. Drums CC-BY-4.0', 'CC0, previously CC BY 3.0. Credit Maya',
+                        'CC0; attribution is not optional', 'CC0; do not use the drums without credit', 'CC0; never leave out the credit', 'CC0; credit is no longer optional', "CC0; don't forget to credit Maya",
+                        'CC0; no use without attribution', 'CC0; credit optional for the strings and required for the drums', 'CC0; credit is appreciated and required', 'CC0; not free of attribution',
+                        'CC0; no credit means no use', 'CC0; free to use, not without credit', 'CC0; please acknowledge Maya', 'CC0; you cannot use it without crediting Maya',
+                        'Public domain piano (formerly CC BY 3.0) + choir CC-BY-NC-4.0', 'Public domain piano (formerly CC BY 3.0) + choir requires credit', 'Public domain piano, formerly CC BY 3.0 + choir CC-BY-NC-4.0',
+                        'CC0 drums\nformerly CC BY 3.0\nchoir CC-BY-NC-4.0', 'Public domain piano. Choir: commercial use prohibited.', 'CC0 drums; commercial use of the choir is not allowed',
+                        'CC0 drums. Choir: commercial use is\nprohibited.', 'CC0 drums. Choir: commercial  use is prohibited.', 'CC0 drums, not sampled\nCC BY 4.0 choir'):          # its lines end anywhere
+            self.assertFalse(instruments.allowed(licence), licence)
+        for licence in ('CC0; attribution is not required', 'CC0. Credit is optional.', 'CC0; no attribution necessary', 'CC0 1.0 Universal; attribution appreciated, not required', 'CC0: free to use without credit',
+                        'CC0; credit is welcome', 'CC0, no credit required but appreciated', 'Public domain; credit is not necessary', 'CC0 (credit is not needed)', 'CC0; may be used in games without attribution',
+                        'MIT; retain named sample-author notices', 'Unlicense (public-domain dedication) source samples (sfzinstruments/jlearman.SteelDrum); built by music-production soundbank.py',
+                        'Public domain', 'CC0', 'MIT License', 'MIT licence; samples CC0', 'CC0-1.0: no credit needed', 'CC0-1.0, credit is appreciated but not required', 'Unlicense; public-domain samples',
+                        'CC0-1.0 source samples: VSCO 2 Community Edition by Versilian Studios (the library also asks that the samples are not sold as such and encourages credit and a link to its homepage); built',
+                        "Public domain since 4 March 2022 by its author's statement: Salamander Grand Piano V3 by Alexander Holm, before that CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/); its FLAC edition",
+                        'Public domain piano (formerly under CC-BY-3.0)', 'CC0; commercial use is allowed, reselling the samples is not',
+                        'University of Iowa Electronic Music Studios, Musical Instrument Samples: "may be downloaded and used for any projects, without restrictions." (https://theremin.music.uiowa.edu/credits.html)'):
+            self.assertTrue(instruments.allowed(licence), licence)
 
     def test_unknown_refused_and_missing_banks_are_named(self):
         folder = helpers.scratch('instrument_banks')
@@ -101,6 +127,49 @@ class Banks(unittest.TestCase):
             with self.assertRaises(instruments.InstrumentError) as caught:
                 provider.bank(name)
             self.assertIn(words, str(caught.exception))
+
+
+class Whole(unittest.TestCase):
+    """A bank that was cut short on its way, or another file under its name, played as if it were the one, or as silence."""
+
+    def setUp(self):
+        self.folder = helpers.scratch(self._testMethodName)
+        self.bank = self.folder / 'bank.sf2'
+        self.bank.write_bytes(b'RIFF' + bytes(5000))
+        self.sound = {'soundfont': 'free', 'notes': [[0, 60, 0.5, 100]]}
+
+    def played(self, sha256, notes=60, folder='out'):
+        """What a render says of a note on the bank: this FluidSynth never plays one."""
+        config = {'fluidsynth': {'path': sys.executable}, 'soundfonts': {'free': {'path': str(self.bank), 'license': 'CC0-1.0', 'sha256': sha256}}}
+        with self.assertRaises(instruments.InstrumentError) as caught:
+            instruments.Provider(config, self.folder / folder).render(dict(self.sound, notes=[[0, notes, 0.5, 100]]))
+        return str(caught.exception)
+
+    def test_a_bank_that_is_not_the_one_named_is_not_played(self):
+        whole = hashlib.sha256(self.bank.read_bytes()).hexdigest()
+        self.assertIn('FluidSynth failed', self.played(whole))
+        self.bank.write_bytes(self.bank.read_bytes()[:4000])
+        for _ in range(2):                                                          # as often as it is tried
+            told = self.played(whole)
+            self.assertRegex(told, "^bank 'free' is not the file that the music-production configuration names, .*bank\\.sf2: it was cut short, damaged or replaced")
+            self.assertNotIn('FluidSynth failed', told)
+        self.assertIn('FluidSynth failed', self.played(''))                         # a configuration that knows no sum
+
+    def test_its_sum_is_taken_once(self):
+        whole = hashlib.sha256(self.bank.read_bytes()).hexdigest()
+        with mock.patch.object(instruments, 'sha256_of', wraps=instruments.sha256_of) as taken:
+            for notes in (60, 62, 64):
+                self.played(whole, notes)
+            self.assertEqual(taken.call_count, 1)
+            self.played(whole, 60, 'another')                                       # each render keeps what it knows
+            self.assertEqual(taken.call_count, 2)
+            os.utime(self.bank, (1, 1))
+            self.played(whole, 65)
+            self.assertEqual(taken.call_count, 3)
+            (self.folder / 'out' / instruments.KNOWN).write_text('[not', encoding='utf-8')
+            self.played(whole, 66)
+            self.assertEqual(taken.call_count, 4)
+        self.assertNotIn(str(self.folder.name), (self.folder / 'out' / instruments.KNOWN).read_text(encoding='utf-8'))          # no path of this computer
 
 
 def riff_chunk(tag, data):

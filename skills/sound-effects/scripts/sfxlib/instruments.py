@@ -3,8 +3,8 @@
 A layer with source {"type": "instrument", "soundfont": "vcsl", "program": 12, "notes": [[0, 72, 0.5, 100]]} is
 rendered as a MIDI file (midi.py) through the configured FluidSynth with its own reverb and chorus off, at 48 kHz in
 floating point, so the recording comes back dry and on time, ready to be layered with synthesis. Only banks whose
-configured licence puts no condition on the sound they make may be used (CC0, the University of Iowa recordings
-"without restrictions", the Unlicense, MIT; music-production's soundbanks.md and SKILL.md state that music rendered
+configured licence puts no condition on the sound they make may be used (CC0, the public domain, the University of Iowa
+recordings "without restrictions", the Unlicense, MIT; music-production's soundbanks.md and SKILL.md state that music rendered
 with the banks its setup installs needs no credit): a sound made with this skill needs no attribution. A bank added
 under other terms is refused.
 
@@ -12,17 +12,28 @@ The rendering is a pure function of the notes, the preset and the bank file (its
 each distinct layer is rendered once per render folder and reused (instruments/<key>.wav beside the MIDI file)."""
 import hashlib
 import json
+import re
 import subprocess
 from pathlib import Path
 
 import numpy as np
 
-from . import midi, wav
+from . import licences, midi, wav
+from .fsd50k import sha256_of
 
 RATE = 48000
 PEAK = 0.5                 # a rendered layer comes at this peak before the layer's gain
 TAIL_S = 3.0               # the MIDI file holds this long after the last note so releases ring out
-ALLOWED_LICENCES = ('CC0', 'University of Iowa', 'Unlicense', 'MIT')
+ALLOWED_LICENCES = ('CC0', 'Public domain', 'University of Iowa', 'Unlicense', 'MIT')
+EARLIER = re.compile(r'\b(?:before that|formerly|previously)(?: (?:licensed|released))?(?: under)? CC[- ]BY(?:[- ](?:NC|SA|ND))*[- ]\d\.\d(?: \(https?://[^\s()]+\))?', re.I)      # what a bank was under until it was freed: that licence, and its address
+NO_CONDITION = {'an unclear mention of a licence', 'AI or machine-learning terms'}      # of what `licences.doubts` finds: 'Public domain' alone is such a mention
+# A part of its text that speaks of a credit asks for one, unless all of it says in one of these ways that none is asked for: what "not" or "without" in it is about no rule can tell.
+CREDIT, KIND, NEEDED = re.compile(r'\b(?:credit|attribut|acknowledg|mention)', re.I), '(?:optional|welcome|appreciated|encouraged)', '(?:needed|required|necessary|mandatory)'
+WAIVED = re.compile(rf'(?:and |but |so |with )?(?:no (?:\w+ )?(?:credit|attribution)(?: (?:or|nor) \w+)?(?: is| are)?(?: {NEEDED})?(?: but (?:is )?{KIND})?'
+                    rf'|(?:credit|attribution)(?: to [\w ]+?)?(?: is| would be)?(?: very| much| always)? (?:{KIND}(?: but (?:is )?not {NEEDED})?|not {NEEDED}(?: but (?:is )?{KIND})?)'
+                    r'|(?:free|(?:may|can) be used)(?: (?!no\b|not\b|never\b|only\b)\w+)* without (?:any )?(?:credit|attribution)'
+                    r'|(?:(?!credit|attribut|acknowledg|mention).)*\b(?:encourages|welcomes|appreciates) credit(?: and a link to [\w ]+)?)', re.I)
+KNOWN = 'banks.json'       # {a bank played in this folder: [its size, its time, its SHA-256]}
 
 
 class InstrumentError(Exception):
@@ -30,7 +41,15 @@ class InstrumentError(Exception):
 
 
 def allowed(licence):
-    return isinstance(licence, str) and licence.strip().startswith(ALLOWED_LICENCES)
+    """Whether a bank puts no condition on the sound it makes, by what its configuration says of it: that begins with one of these licences, and nothing in it is under one that asks for something or
+    wants a credit. A line of it may end anywhere: it is read line by line, and as one."""
+    return isinstance(licence, str) and licence.strip().startswith(ALLOWED_LICENCES) and all(map(_asks_nothing, (licence, ' '.join(licence.split()))))
+
+
+def _asks_nothing(text):
+    now = re.sub(r'\bMIT licen[cs]e\b', 'MIT', EARLIER.sub('', text), flags=re.I)
+    asks = [name for name, _ in licences.detect(now) if licences.conditions(name)] or {kind for kind, _ in licences.doubts(now)} - NO_CONDITION
+    return not asks and not any(CREDIT.search(part) and not WAIVED.fullmatch(' '.join(part.split())) for part in re.split(r'[;:,.()]', re.sub(r'https?://\S+', ' ', now)))
 
 
 class Provider:
@@ -50,12 +69,26 @@ class Provider:
             raise InstrumentError(f"no bank '{name}' in the music-production configuration (it has: default, {names})")
         if not allowed(entry.get('license')):
             raise InstrumentError(f"bank '{name}' is licensed '{entry.get('license')}', which may put conditions on the "
-                                  'sound; this skill uses only banks whose sound needs no credit (CC0, Iowa, Unlicense, '
-                                  'MIT)')
+                                  'sound; this skill uses only banks whose sound needs no credit (CC0, public domain, '
+                                  'Iowa, Unlicense, MIT)')
         path = Path(entry['path'])
         if not path.is_file():
             raise InstrumentError(f"bank '{name}' is configured at {path}, which is not a file")
         return path, entry.get('license'), entry.get('sha256', '')
+
+    def _is_the_one(self, name, path, sha256):
+        """Refuses a bank that is another file than the configuration names: one cut short plays wrong notes, or none. Its sum is taken when it is first played here."""
+        known, now = self.folder / KNOWN, path.stat()
+        try:
+            held = dict(json.loads(known.read_text(encoding='utf-8')))
+        except (OSError, ValueError, TypeError):
+            held = {}
+        if (held.get(name) or [])[:2] != [now.st_size, now.st_mtime_ns]:
+            held[name] = [now.st_size, now.st_mtime_ns, sha256_of(path)]
+            known.write_text(json.dumps(held, indent=1) + '\n', encoding='utf-8', newline='\n')
+        if held[name][2] != sha256.lower():
+            raise InstrumentError(f"bank '{name}' is not the file that the music-production configuration names, {path}: it was cut short, damaged or replaced (its SHA-256 begins "
+                                  f'{held[name][2][:12]}, not {sha256[:12]}). Have music-production set it up again')
 
     def fluidsynth(self):
         fs = self.config.get('fluidsynth')
@@ -75,7 +108,7 @@ class Provider:
     def render(self, source):
         """The layer's recording as stereo frames (n x 2) at a peak of PEAK."""
         name = source.get('soundfont', 'default')
-        bank_path, _, _ = self.bank(name)
+        bank_path, _, bank_sha256 = self.bank(name)
         fs_path, _ = self.fluidsynth()
         key_data = self.identity(source)
         notes = [tuple(n) for n in key_data['notes']]
@@ -85,6 +118,8 @@ class Provider:
         self.folder.mkdir(parents=True, exist_ok=True)
         mid, out = self.folder / f'{key}.mid', self.folder / f'{key}.wav'
         if not out.is_file():
+            if bank_sha256:
+                self._is_the_one(name, bank_path, bank_sha256)
             mid.write_bytes(midi.smf(notes, key_data['program'], key_data['bank_number'], key_data['drums'], TAIL_S))
             command = [str(fs_path), '-n', '-i', '-q', '-R', '0', '-C', '0', '-g', '0.5', '-r', str(RATE),
                        '-o', 'synth.midi-bank-select=mma', '-O', 'float', '-T', 'wav', '-F', str(out),

@@ -120,11 +120,11 @@ def limit(x, ceiling_dbtp=-1.0, lookahead_ms=1.5, release_ms=60.0, tries=4, hold
     hold_ms keeps the gain down that long after each peak before the release begins: held for more than a period of a
     low, lopsided wave, the gain no longer dips at every tall peak and recovers in the troughs, which would take more
     off one polarity than the other and leave an offset.
-    `read` is what `peaks` gives for x, from a caller that has it."""
+    `read` is what `peaks` gives for x, from a caller that has it and knows that x passes the ceiling."""
     frames = np.asarray(x, dtype=np.float64)
     mono = frames.ndim == 1
     frames = frames[:, None] if mono else frames
-    if loudness.true_peak_db(frames) <= ceiling_dbtp:
+    if read is None and loudness.true_peak_db(frames) <= ceiling_dbtp:
         return (frames[:, 0] if mono else frames).copy(), 0.0
     width = max(1, int(round(lookahead_ms / 1000 * RATE)))
     release = _coefficient(release_ms / 1000)
