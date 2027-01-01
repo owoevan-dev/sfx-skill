@@ -10,15 +10,13 @@ that fetches them ask the same function, so that both speak of the same recordin
 import contextlib
 import functools
 import hashlib
-import http.client
 import os
 import re
 import time
-import urllib.error
 import zlib
 from pathlib import Path
 
-from . import catalogue, fsd50k, samples, variants
+from . import catalogue, fsd50k, samples, shapes, variants
 from .record import is_link
 
 TRIES = 3                        # a recording, each going on from the bytes the last one brought
@@ -167,12 +165,15 @@ def _fetched(rows, library, opener, sleep, log, near):
         except samples.SampleError as error:
             kept = f'{n} of {len(todo)} arrived and stay in {library}: the same command goes on with the rest' if n else 'nothing was fetched'
             raise type(error)(f'{error}. {kept[0].upper()}{kept[1:]}') from None
-        log(f"  {name_of(row)}  {row['seconds']:.2f} s  '{row['title'][:60]}'  {catalogue.size_text(row['at'][2])}")
+        holds = shapes.said(catalogue.shape(row))
+        log(f"  {name_of(row)}  {row['seconds']:.2f} s  '{row['title'][:60]}'  {catalogue.size_text(row['at'][2])}" + (f'; {holds}' if holds else ''))
     return {'fetched': [name_of(r) for r in todo], 'copied': [name_of(r) for r in copied], 'here': [name_of(r) for r in here], 'bytes': total(todo), 'library': str(library)}
 
 
 def _bring(row, listing, opener, sleep):
     """The recording's bytes, out of its part of the release."""
+    import http.client
+    import urllib.error
     part, start, size, _ = row['at']
     url, name = f"{listing['url']}/{listing['parts'][part]['name']}", name_of(row)
     packed, answered, why = bytearray(), False, ''

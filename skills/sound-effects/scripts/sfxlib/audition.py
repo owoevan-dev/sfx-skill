@@ -922,8 +922,9 @@ def _named(folder):
     return Path(os.path.abspath(folder)).name
 
 
-def _add_previous(data, folder, resolved, previous, notes, ffmpeg):
+def _add_previous(data, folder, resolved, previous, notes, ffmpeg, since):
     """The earlier render `previous` in the page's data: each sound's state and, where it changed, that render's clips."""
+    from . import folder as places                       # it imports this module
     earlier = rounds.load(previous, folder, [s['id'] for s in resolved['sounds']], bool(resolved.get('partial')))
     states, gone = rounds.states(folder, resolved, earlier)
     then = {s['id']: s for s in earlier['resolved']['sounds']}
@@ -944,24 +945,26 @@ def _add_previous(data, folder, resolved, previous, notes, ffmpeg):
         for key, name in (('said', 'said'), ('changed', 'changed')):
             if (notes or {}).get(s['id'], {}).get(key):
                 s[name] = notes[s['id']][key]
-    heard = [then[s['id']] for s in data['sounds'] if s['state'] == 'changed']
-    played = {f"{layer['source']['library']}/{layer['source']['file']}" for s in heard for v in s['variants'] for layer in v['spec']['layers']
-              if layer.get('source', {}).get('type') == 'sample'}                 # the recordings in the clips that are on the page
-    credited = [r for r in earlier['resolved'].get('recordings', []) if f"{r.get('library')}/{r.get('file')}" in played]
-    there = {v['file'] for s in heard for v in s['variants']}
-    changed = [name for name in record.changed(earlier['folder'], earlier['resolved']) if name in there]
-    data['before'] = {'render': _named(earlier['folder']), 'id': earlier['id'], 'gone': gone, 'recordings_note': licences.note(credited, heard, changed)}
+    shown = {v['file'] for s in data['sounds'] if s['state'] == 'changed' for v in then[s['id']]['variants']}                 # whose clips are on the page
+    lies, changed, moved = record.as_it_lies(earlier['folder'], places.render_by_now(earlier['resolved'], since), shown)
+    heard = [s for s in lies['sounds'] if any(v['file'] in shown for v in s['variants'])]
+    played = {name for s in heard for v in s['variants'] for name in (
+        v.get('recordings', []) if v['file'] in moved else (f"{layer['source']['library']}/{layer['source']['file']}" for layer in v['spec']['layers'] if layer.get('source', {}).get('type') == 'sample'))}
+    credited = [r for r in lies.get('recordings', []) if f"{r.get('library')}/{r.get('file')}" in played]
+    data['before'] = {'render': _named(earlier['folder']), 'id': earlier['id'], 'gone': gone, 'recordings_note': licences.note(credited, heard, changed, moved)}
     order = {'changed': 0, 'new': 1, 'level': 2, 'same': 3}
     data['sounds'].sort(key=lambda s: order[s['state']])
 
 
-def build(render_dir, ffmpeg=None, previous=None, notes=None):
+def build(render_dir, ffmpeg=None, previous=None, notes=None, since=()):
     """Write audition.html into the render folder (replacing an earlier page there) and return its path. With `ffmpeg`,
     the variants are embedded as FLAC where it can make them. With `previous`, an earlier render (a folder), the page shows
-    each changed sound's clips from there; `notes` is {sound id: {'said': ..., 'changed': ...}}."""
+    each changed sound's clips from there; `notes` is {sound id: {'said': ..., 'changed': ...}}. `since`: what the person has put
+    right in the library since (`samples.put_right_in`): whose a recording is by now."""
+    from . import folder as places                       # it imports this module
     folder = Path(render_dir)
     resolved = record.load(folder)
-    check = json.loads((folder / 'check.json').read_text(encoding='utf-8'))
+    check = json.loads((folder / 'check.json').read_text(encoding='utf-8-sig'))
     measured = {f['file']: f for f in check['files']}
     flags = {}
     for f in check['flags']:
@@ -988,13 +991,14 @@ def build(render_dir, ffmpeg=None, previous=None, notes=None):
         if s.get('bank'):
             sound['bank'] = {'rate': s['bank']['rate'], 'pauses_s': s['bank']['pauses_s']}
         sounds.append(sound)
+    lies, by_hand, moved = record.as_it_lies(folder, places.render_by_now(resolved, since))
     data = {'title': resolved['title'], 'render': _named(folder), 'id': rounds.identity(folder), 'made_by': resolved['made_by'],
             'level': resolved['level'], 'flows': resolved['flows'], 'sounds': sounds,
-            'recordings': resolved.get('recordings', []),
-            'recordings_note': licences.note(resolved.get('recordings', []), resolved['sounds'], record.changed(folder, resolved)),
+            'recordings': lies.get('recordings', []),
+            'recordings_note': licences.note(lies.get('recordings', []), lies['sounds'], by_hand, moved),
             'languages': list(page_text.LANGUAGES), 'text': page_text.TEXT}
     if previous is not None:
-        _add_previous(data, folder, resolved, previous, notes, ffmpeg)
+        _add_previous(data, folder, resolved, previous, notes, ffmpeg, since)
     # "<" is written as its JSON escape so that no text inside the data can close the script element
     text = json.dumps(data, ensure_ascii=False).replace('<', chr(92) + 'u003c')
     page = TEMPLATE.replace('__TITLE__', html.escape(f"{resolved['title']}: audition")).replace('__DATA__', text)

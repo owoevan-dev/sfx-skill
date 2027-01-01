@@ -80,7 +80,7 @@ ul { list-style: none; margin: 0; padding: 0; }
   <button id="copy" type="button"></button> <span id="copied" role="status"></span>
   <label><span id="t-language"></span> <select id="language"></select></label>
 </div></div>
-<main><ul id="list"></ul><p id="credits"></p><details id="unsaid"><summary id="t-unsaid"></summary><p id="whose"></p></details></main>
+<main><ul id="list"></ul><p id="credits"></p><p id="said"></p><details id="unsaid"><summary id="t-unsaid"></summary><p id="whose"></p></details></main>
 <footer><p id="t-marked"></p><textarea id="text" rows="5" readonly aria-labelledby="t-marked"></textarea></footer>
 <script type="application/json" id="data">__DATA__</script>
 __SOUNDS__
@@ -124,6 +124,7 @@ function tell() {                                       // in English in every l
   if (named('yes')) lines.push('Wanted: ' + named('yes'));
   if (named('no')) lines.push('Not wanted: ' + named('no'));
   DATA.sounds.forEach((s, i) => { const note = markOf(i).note.trim(); if (note) lines.push(written(s.name) + ': ' + note); });
+  if (named('yes') && DATA.ask) lines.push(DATA.ask);
   at('text').value = lines.concat(lines.length === 1 ? ['Nothing marked'] : []).join('\n');
 }
 
@@ -296,6 +297,7 @@ document.addEventListener('keydown', e => {
   else return;
   e.preventDefault();
 });
+at('said').textContent = DATA.said.length ? 'Written down of them: ' + DATA.said.join('; ') : '';
 at('credits').textContent = DATA.credits.length ? 'To be credited: ' + DATA.credits.join('; ') : '';       // in English, as the licences are
 at('whose').textContent = UNSAID.join(', ');             // all of them: a long list waits for a press
 at('unsaid').hidden = !UNSAID.length;
@@ -309,6 +311,10 @@ tell();
 """
 
 
+# Below what the person marked, which they paste to the agent: it need not have read of the library to remember it.
+ASK = 'For the agent: once these are in the game, ask once, for all of them together, whether to star them for the next games (samples --star FILE ...); after a no, not again in this game'
+
+
 class ListenError(ValueError):
     """No page can be made; the text says why."""
 
@@ -319,11 +325,14 @@ def _in_order(name):
 
 
 def _files(paths):
-    """[(file, its name on the page)] of folders and files, each once. Two that would have one name, as the sounds before and after a change have, are told
-    apart by as much more of where they lie as that takes: the page may be passed on."""
+    """[(file, its name on the page)] of folders and files, each once; one that has a name of its own already is (file, name) in `paths` too. Two that would have one name, as the sounds before and
+    after a change have, are told apart by as much more of where they lie as that takes: the page may be passed on."""
     out = {}
-    for path in map(Path, paths):
-        if path.is_dir():
+    for path in paths:
+        path, name = path if isinstance(path, tuple) else (Path(path), None)
+        if name:
+            out.setdefault(path.resolve(), (path, name))
+        elif path.is_dir():
             top = '' if len(paths) == 1 else f'{Path(os.path.abspath(path)).name}/'
             for p in places.sounds_in(path):
                 out.setdefault(p.resolve(), (p, top + p.relative_to(path).as_posix()))
@@ -458,22 +467,20 @@ def _played(path):
 
 
 def _row(path, name, ffmpeg, read):
-    """(what the page says of a file, its bytes, [(a credit that it asks for, its name there)]); ValueError when it holds no sound."""
+    """(what the page says of a file, its bytes, [(a credit that it asks for, its name there)], [(what the person had said of it, its name)]); ValueError when it holds no sound."""
     data = path.read_bytes()
     sound = _sound_of(data) if _played(path) else None
     played = sound is not None
-    whose, made, same = places.known(path, lambda: data, read)
-    whose = kept = whose or {}
-    if kept and not same:                                  # changed since: how it was made is not known, but whether it goes round, and whom to credit
-        kept = {'loop': kept.get('loop')}
     try:
-        lies = {} if whose or made else samples.lies_in(path, read.setdefault('libraries', {}), hashlib.sha256(data).hexdigest()) or {}
+        said = places.answer(path, lambda: data, read, read.setdefault('libraries', {})) or {}
     except samples.SampleError as error:
-        lies = read.setdefault('unread', {}).setdefault(path, str(error)) and {}
-    owed = made.get('owed') or list(places.owed(whose)) or [dict(lies, unchanged=True)] * bool(lies.get('conditions'))
-    out = {'name': name, 'seconds': None, 'rate': None, 'loop': bool(kept.get('loop') or made.get('loop')), 'round': None, 'made': kept.get('asked', ''),
-           'unsaid': bool(places.unsaid(whose)) if whose and (same or owed) else not (lies or made and same)}        # what the person said was said of the sound before
-    owed = [(licences.credit(rec), name + ' [changed since that was written down]' * (not same)) for rec in owed]
+        said = read.setdefault('unread', {}).setdefault(path, str(error)) and {}
+    lies, kept, made, same = said.get('lies'), said.get('row') or {}, said.get('list') or {}, not said.get('changed')
+    owed = [dict(lies, unchanged=not (kept or made))] if lies and lies['conditions'] else said.get('owed', [])              # one that was cut before it was kept is not as they made it
+    out = {'name': name, 'seconds': None, 'rate': None, 'loop': bool(kept.get('loop') or made.get('loop')), 'round': None, 'made': kept.get('asked', '') + (f", in a room of {kept['room'][0]:g} s" if kept.get('room') and kept['room'][0] else '') if same else '',
+           'unsaid': bool(said['unsaid']) if kept and (same or owed) else not (lies or made and same)}        # what the person said was said of the sound before
+    theirs = name + ' [changed since that was written down]' * (not same)
+    owed, words = [(licences.credit(rec), theirs) for rec in owed], [(f'"{clip}: {text}"' if clip else f'"{text}"', theirs) for clip, text in said.get('words', ())]
     try:
         found = places.heard(path, ffmpeg)
         if not played:
@@ -482,9 +489,9 @@ def _row(path, name, ffmpeg, read):
     except (samples.SampleError, ValueError) as error:
         if ffmpeg is not None or not played or path.suffix.lower() == '.wav':
             raise ValueError(str(error)) from None
-        return out, sound, owed                            # without FFmpeg the browser finds out
+        return out, sound, owed, words                            # without FFmpeg the browser finds out
     if found is None and not (played and path.suffix.lower() == '.wav'):                  # music: it is there to be heard, and nothing here has to know its level
-        return out, sound, owed
+        return out, sound, owed, words
     if found is None:                                      # but a WAV says without being measured whether it goes round
         head = wav.info(path)
         found = {'seconds': head['frames'] / head['rate'], 'rate': head['rate'], 'loops': head['loops'], 'round': any(b - a > head['frames'] / 2 for a, b in head['loops'])}
@@ -495,11 +502,12 @@ def _row(path, name, ffmpeg, read):
         width = head['channels'] * head['bits'] // 8
         first, last = (data[head['offset'] + i * width:][:width] for i in (a, b - 1))
         out['round'] = [a / found['rate'], (b - (first == last)) / found['rate']]              # one for Godot plays its first frame again after its end
-    return out, sound, owed
+    return out, sound, owed, words
 
 
-def build(paths, output=None, ffmpeg=None):
-    """(the page's path, how many sounds it holds, [(file, why it was left out)]). Without `output` it lies in the computer's temporary folder."""
+def build(paths, output=None, ffmpeg=None, ask=ASK, since=()):
+    """(the page's path, how many sounds it holds, [(file, why it was left out)]). Without `output` it lies in the computer's temporary folder. `ask`: what the text that the person copies ends with
+    when they want some of them. `since`: what the person put right in the library at hand (`samples.put_right_in`), which the record of a game may not have yet."""
     files = _files(paths)
     if not files:
         raise ListenError(f"{', '.join(map(str, paths))}: no sounds there")
@@ -508,7 +516,7 @@ def build(paths, output=None, ffmpeg=None):
         if size > LARGEST:
             raise ListenError(f'{len(files)} sounds of {size / 1e6:.0f} MB, and one page holds {LARGEST / 1e6:.0f} MB: name a folder inside it, or fewer files')
     not_too_much(sum(path.stat().st_size for path, _ in files if _played(path)))
-    read, left = {}, []
+    read, left = {'since': since}, []
 
     def one(file):
         try:
@@ -520,20 +528,22 @@ def build(paths, output=None, ffmpeg=None):
         held = [row for row in pool.map(one, files) if row]
     if not held:
         raise ListenError('none of them can be read: ' + '; '.join(f'{name}: {why}' for name, why in sorted(left)))
-    not_too_much(sum(len(data) for _, data, _ in held))
-    title = Path(os.path.abspath(paths[0])).name if len(paths) == 1 else f'{len(held)} sounds'
-    rows, credits = [row for row, _, _ in held], {}
-    for _, _, owed in held:
-        for text, name in dict.fromkeys(owed):
-            credits.setdefault(text, []).append(name)
+    not_too_much(sum(len(data) for _, data, *_ in held))
+    title = f'{len(held)} sounds' if len(paths) > 1 else paths[0][1] if isinstance(paths[0], tuple) else Path(os.path.abspath(paths[0])).name
+    rows, credits, said = [row for row, *_ in held], {}, {}
+    for _, _, owed, words in held:
+        for found, among in ((owed, credits), (words, said)):
+            for text, name in dict.fromkeys(found):
+                among.setdefault(text, []).append(name)
     rates = [row['rate'] for row in rows if row['loop'] and row['rate']] or [row['rate'] for row in rows if row['rate']] or [48000]
-    key = hashlib.sha256(b''.join(hashlib.sha256(row['name'].encode('utf-8') + b'\0' + data).digest() for row, data, _ in held)).hexdigest()[:16]
+    key = hashlib.sha256(b''.join(hashlib.sha256(row['name'].encode('utf-8') + b'\0' + data).digest() for row, data, *_ in held)).hexdigest()[:16]
     text = {code: {**{k: page_text.TEXT[code][k] for k in ('name', 'language', 'volume', 'loop', 'join', 'stop', 'copied', 'copy_by_hand')}, **page_text.LISTEN[code]}
             for code in page_text.LANGUAGES}
-    about = {'title': title, 'id': key, 'rate': max(sorted(set(rates)), key=rates.count), 'long_s': LONG_S, 'join_s': JOIN_S, 'sounds': rows, 'credits': [f"{text} ({', '.join(names)})" for text, names in credits.items()], 'text': text}
+    about = {'title': title, 'id': key, 'ask': ask, 'rate': max(sorted(set(rates)), key=rates.count), 'long_s': LONG_S, 'join_s': JOIN_S, 'sounds': rows, 'text': text,
+             **{key: [f"{text} ({', '.join(names)})" for text, names in among.items()] for key, among in (('credits', credits), ('said', said))}}
     # "<" is written as its JSON escape so that no text inside the data can close the script element
     parts = {'MARK': MARK, 'TITLE': html.escape(title), 'DATA': json.dumps(about, ensure_ascii=False).replace('<', chr(92) + 'u003c'),
-             'SOUNDS': '\n'.join(f'<script type="text/plain" id="a{i}">{base64.b64encode(data).decode("ascii")}</script>' for i, (_, data, _) in enumerate(held))}
+             'SOUNDS': '\n'.join(f'<script type="text/plain" id="a{i}">{base64.b64encode(data).decode("ascii")}</script>' for i, (_, data, *_) in enumerate(held))}
     page = re.sub('__(MARK|TITLE|DATA|SOUNDS)__', lambda m: parts[m[1]], TEMPLATE)               # at once: a file may be called __SOUNDS__
     path = Path(output) if output else places.own_folder() / f'listen_{key}.html'
     if path.is_dir() or path.exists() and MARK.encode('ascii') not in path.read_bytes()[:1000]:

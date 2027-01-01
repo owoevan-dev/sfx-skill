@@ -35,7 +35,9 @@ Read the brief for:
 Write the palette into the project before the sounds:
 
 - `style.space`: one room for every sound that has none of its own. One size and decay put the sounds in one world;
-  set `"style": false` on sounds that must stay dry (interface sounds usually do).
+  set `"style": false` on sounds that must stay dry (interface sounds usually do). Its `mix` says how much of it is heard: at 0.4 the
+  room lies some 13 dB under the sound, at 0.2 some 19 and at 0.1 some 26. Listeners tell little of a room that lies 20 dB under
+  (Larsen et al. 2008), so a place that is to be noticed takes 0.3 or more. (For sounds that are only cut and put in, `fit --room 0.8`.)
 - `style.tilt_db`: a brighter (positive) or darker (negative) balance for the whole game.
 - A shared key or base pitch for musical sounds, and a shared vocabulary of materials, so the set sounds like one
   game. Hero sounds stay consistent with each other (Material Design 2).
@@ -174,7 +176,8 @@ Never fetch sounds from a site yourself unless its terms and robots.txt allow it
 with `--samples LIB` (or let the default library serve); for packs kept in separate libraries, name each one:
 `--samples A --samples B`.
 
-You cannot hear a recording, so read it before you use it. `samples --events PACK/FILE` lists its strikes (onset, peak,
+You cannot hear a recording, so read it before you use it. `samples --find` says of each how many sounds it holds, how long and at
+which second. `samples --events PACK/FILE` lists its strikes (onset, peak,
 end and level) and prints a take for each, ready to paste into a layer's `file`; a recording arrives at the level of its
 loudest moment, so give each take its own `gain_db`. `samples --map PACK/FILE` prints its level, peak, spectral centroid,
 share of energy under 150 Hz and a pitch estimate frame by frame, its quietest stretch and that stretch's octave bands
@@ -237,8 +240,9 @@ another licence passes its conditions to the sound, and the record gives the cre
 
 **Instruments (`instrument` layers).** Notes played dry on a sample bank of music-production's configuration; render
 with `--config`. `python scripts/sfx.py banks --config CONFIG --find marimba` lists the banks and their presets
-(`bank:program name`); only banks whose licence puts no condition on the sound are usable (CC0, the University of Iowa
-recordings, the Unlicense, MIT). Uses:
+(`bank:program name`); only banks whose licence puts no condition on the sound are usable (CC0, the public domain, the
+University of Iowa recordings, the Unlicense, MIT). A bank whose licence text says anything more that the
+scripts do not know is listed as not usable, with that text: read it to the user, who decides. Uses:
 
 - Musical interface sounds and jingles: mallet instruments (vibraphone, marimba, xylophone, glockenspiel or orchestra
   bells, tubular bells), harp, steel drum, chimes. A note or two under a synthesized sparkle gives it a body.
@@ -414,6 +418,8 @@ The contact stays dry and only the body goes through the ring modulator. `render
 - Kolarik, A. J., Moore, B. C. J., Zahorik, P., Cirstea, S. and Pardhan, S. (2016). Auditory distance perception in
   humans: a review of cues, development, neuronal bases, and effects of sensory loss. *Attention, Perception, &
   Psychophysics* 78(2), 373-395.
+- Larsen, E., Iyer, N., Lansing, C. R. and Feng, A. S. (2008). On the minimum audible difference in direct-to-reverberant energy
+  ratio. *Journal of the Acoustical Society of America* 124(1), 450-461 (the share of a room in what reaches the ear).
 - Driedger, J. and Müller, M. (2016). A review of time-scale modification of music signals. *Applied Sciences* 6(2),
   57 (which reviews Laroche and Dolson's phase locking of 1999).
 - Csound Reference Manual: `paulstretch` (Nasca's Paulstretch method).

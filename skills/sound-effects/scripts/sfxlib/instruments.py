@@ -3,8 +3,8 @@
 A layer with source {"type": "instrument", "soundfont": "vcsl", "program": 12, "notes": [[0, 72, 0.5, 100]]} is
 rendered as a MIDI file (midi.py) through the configured FluidSynth with its own reverb and chorus off, at 48 kHz in
 floating point, so the recording comes back dry and on time, ready to be layered with synthesis. Only banks whose
-configured licence puts no condition on the sound they make may be used (CC0, the University of Iowa recordings
-"without restrictions", the Unlicense, MIT; music-production's soundbanks.md and SKILL.md state that music rendered
+configured licence puts no condition on the sound they make may be used (CC0, the public domain, the University of Iowa
+recordings "without restrictions", the Unlicense, MIT; music-production's soundbanks.md and SKILL.md state that music rendered
 with the banks its setup installs needs no credit): a sound made with this skill needs no attribution. A bank added
 under other terms is refused.
 
@@ -12,17 +12,40 @@ The rendering is a pure function of the notes, the preset and the bank file (its
 each distinct layer is rendered once per render folder and reused (instruments/<key>.wav beside the MIDI file)."""
 import hashlib
 import json
+import re
 import subprocess
 from pathlib import Path
 
 import numpy as np
 
-from . import midi, wav
+from . import licences, midi, wav
+from .fsd50k import sha256_of
 
 RATE = 48000
 PEAK = 0.5                 # a rendered layer comes at this peak before the layer's gain
 TAIL_S = 3.0               # the MIDI file holds this long after the last note so releases ring out
-ALLOWED_LICENCES = ('CC0', 'University of Iowa', 'Unlicense', 'MIT')
+ALLOWED_LICENCES = ('CC0', 'Public domain', 'University of Iowa', 'Unlicense', 'MIT')
+# What the licence text of a bank may say besides the name of such a licence. Every other word in it may put a limit on the sound, and is for a person to read.
+CREDIT, NEEDED, KIND = '(?:credit|attribution)', '(?:needed|required|necessary|mandatory)', '(?:optional|welcome|appreciated|encouraged)'
+ANY_USE = '(?:any|all) (?:uses?|purposes?|projects?|games?)'
+SAID = re.compile(r'\b(?:' + '|'.join((                                # sentences that ask for nothing; no other word may follow one
+    rf'no {CREDIT}(?: is)?(?: {NEEDED})?(?: but (?:is )?{KIND})?', rf'{CREDIT}(?: is)? {KIND}(?: but (?:is )?not {NEEDED})?', rf'(?:{CREDIT} (?:is )?)?not {NEEDED}(?: but (?:is )?{KIND})?',
+    r'(?:no|without)(?: any| known)? (?:rights reserved|restrictions?|conditions?|copyright)', rf'free (?:to use|for {ANY_USE}|for (?:personal|private) and commercial use)(?: without {CREDIT})?',
+    rf'(?:these recordings have been freely available on this website and )?may be (?:downloaded and )?used (?:for {ANY_USE}|in games without {CREDIT})', 'commercial use is (?:allowed|permitted)',
+    r"since (?:(?:\d\d? )?(?:January|February|March|April|May|June|July|August|September|October|November|December) )?\d{4}(?: by its author's statement)?",
+    r'(?:before that|formerly|previously)(?: under)? CC[- ]BY(?:[- ](?:NC|SA|ND))*[- ]\d\.\d(?: \(https?://creativecommons\.org/licenses/[\w-]+/\d\.\d/\))?',
+    'the library also asks that the samples are not sold as such and encourages credit and a link to its homepage', 'retain named sample-author notices',
+    'each take trimmed', 'levelled and (?:repaired where steps and knocks were found|freed of steps and knocks)')) + r')(?=\s*(?:[;:,.()"]|- |$))', re.I)
+NAMES = re.compile(r'\b(?:(?:released|licen[cs]ed|dedicated|placed|published) )?(?:(?:under|in|into|to) )?(?:the )?(?:CC0(?:[- ]1\.0)?(?: Universal)?|public[- ]domain|Unlicense|MIT)(?: licen[cs]e| dedication)?\b', re.I)
+PAGES = re.compile(r'https?://(?:creativecommons\.org/publicdomain/(?:zero|mark)/1\.0/?|theremin\.music\.uiowa\.edu/MIS\.html|rytmenpinne\.wordpress\.com/sounds-and-such/salamander-grandpiano/'
+                   r'|github\.com/sfzinstruments/SalamanderGrandPiano)(?=[\s(),;]|$)')
+WORDS = frozenset("""and its of the x
+    acoustic bass basses bassoon bell bells brass cello cellos choir clarinet cymbals drum drums electric ensemble flute grand guitar harp harpsichord horn instrument instruments keys mallets marimba music musical oboe orchestra organ
+    percussion piano pipe saxophone solo steel strings synth timpani trombone trumpet tuba upright vibraphone viola violin vocal voice winds world xylophone
+    built clean direct dist1 dist2 edited edition electronic flac mono recorded recordings retrieved sample sampled samples sfz source stereo studios
+    aliexpress erhu bear sax shinyguitar sneakybass war legato tutorial big rusty black blue finger picked yr fsbs osiris salamander community vcsl vsco steeldrum
+    karoryfer lecolds bigcat versilian simon dalzell ivy audio andrea biasior freepats alexander holm kinwie jlearman sfzinstruments university iowa production soundbank py""".split())      # the last three lines: the banks that music-production sets up
+KNOWN = 'banks.json'       # {a bank played in this folder: [its size, its time, its SHA-256]}
 
 
 class InstrumentError(Exception):
@@ -30,7 +53,14 @@ class InstrumentError(Exception):
 
 
 def allowed(licence):
-    return isinstance(licence, str) and licence.strip().startswith(ALLOWED_LICENCES)
+    """Whether a bank puts no condition on the sound it makes, by what its configuration says of it: that begins with one of these licences, and the rest is known to ask for nothing. Its lines end
+    anywhere, and it is read as one."""
+    if not isinstance(licence, str) or not licence.strip().startswith(ALLOWED_LICENCES):
+        return False
+    said = ' '.join(licences.plain(licence).split())
+    for known in (SAID, PAGES, NAMES, re.compile(r'\bby (?=[^\W\d_])')):                          # 'by' before a name; 'choir BY 4.0' is a licence
+        said = known.sub(' ', said)
+    return all(word in WORDS or re.fullmatch('v?[0-9]+(?:bit|khz)?|khz', word) for word in re.split(r'[\s;:,.()/"_+&-]+', said.lower()) if word)
 
 
 class Provider:
@@ -50,12 +80,27 @@ class Provider:
             raise InstrumentError(f"no bank '{name}' in the music-production configuration (it has: default, {names})")
         if not allowed(entry.get('license')):
             raise InstrumentError(f"bank '{name}' is licensed '{entry.get('license')}', which may put conditions on the "
-                                  'sound; this skill uses only banks whose sound needs no credit (CC0, Iowa, Unlicense, '
-                                  'MIT)')
+                                  'sound; this skill uses only banks whose sound needs no credit (CC0, public domain, '
+                                  'Iowa, Unlicense, MIT). If the user has read that and says that nothing in it limits the sound, write the '
+                                  "licence alone there ('CC0-1.0')")
         path = Path(entry['path'])
         if not path.is_file():
             raise InstrumentError(f"bank '{name}' is configured at {path}, which is not a file")
         return path, entry.get('license'), entry.get('sha256', '')
+
+    def _is_the_one(self, name, path, sha256):
+        """Refuses a bank that is another file than the configuration names: one cut short plays wrong notes, or none. Its sum is taken when it is first played here."""
+        known, now = self.folder / KNOWN, path.stat()
+        try:
+            held = dict(json.loads(known.read_text(encoding='utf-8')))
+        except (OSError, ValueError, TypeError):
+            held = {}
+        if (held.get(name) or [])[:2] != [now.st_size, now.st_mtime_ns]:
+            held[name] = [now.st_size, now.st_mtime_ns, sha256_of(path)]
+            known.write_text(json.dumps(held, indent=1) + '\n', encoding='utf-8', newline='\n')
+        if held[name][2] != sha256.lower():
+            raise InstrumentError(f"bank '{name}' is not the file that the music-production configuration names, {path}: it was cut short, damaged or replaced (its SHA-256 begins "
+                                  f'{held[name][2][:12]}, not {sha256[:12]}). Have music-production set it up again')
 
     def fluidsynth(self):
         fs = self.config.get('fluidsynth')
@@ -75,7 +120,7 @@ class Provider:
     def render(self, source):
         """The layer's recording as stereo frames (n x 2) at a peak of PEAK."""
         name = source.get('soundfont', 'default')
-        bank_path, _, _ = self.bank(name)
+        bank_path, _, bank_sha256 = self.bank(name)
         fs_path, _ = self.fluidsynth()
         key_data = self.identity(source)
         notes = [tuple(n) for n in key_data['notes']]
@@ -85,6 +130,8 @@ class Provider:
         self.folder.mkdir(parents=True, exist_ok=True)
         mid, out = self.folder / f'{key}.mid', self.folder / f'{key}.wav'
         if not out.is_file():
+            if bank_sha256:
+                self._is_the_one(name, bank_path, bank_sha256)
             mid.write_bytes(midi.smf(notes, key_data['program'], key_data['bank_number'], key_data['drums'], TAIL_S))
             command = [str(fs_path), '-n', '-i', '-q', '-R', '0', '-C', '0', '-g', '0.5', '-r', str(RATE),
                        '-o', 'synth.midi-bank-select=mma', '-O', 'float', '-T', 'wav', '-F', str(out),

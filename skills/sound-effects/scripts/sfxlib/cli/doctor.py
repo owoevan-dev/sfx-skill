@@ -1,6 +1,6 @@
 """The doctor command and the lines it prints."""
 import os
-import platform
+import sys
 from pathlib import Path
 import numpy
 
@@ -50,7 +50,7 @@ def _ffmpeg_line(ff, missing):
 
 def cmd_doctor(args):
     ok = True                           # this script stops before here without Python 3.10 and NumPy
-    print(f'Python {platform.python_version()}: OK')
+    print(f'Python {sys.version.split()[0]}: OK')
     print(f'NumPy {numpy.__version__}: OK')
     print('synthesis: OK')
 

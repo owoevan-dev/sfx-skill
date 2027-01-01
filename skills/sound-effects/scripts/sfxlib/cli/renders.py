@@ -3,9 +3,9 @@ readout."""
 import json
 from pathlib import Path
 
-from .. import (audition, check, dsp, export, fetch, ffmpeg, licences, mpbridge, readout, recipes, record, render, rounds, samples, spectrogram,
+from .. import (audition, check, dsp, export, fetch, ffmpeg, licences, mpbridge, readout, recipes, record, render, rounds, samples, shelf, spectrogram,
                 surge, surgefx, variants, wav)
-from .common import _at_the_default, _configuration, _load_project, _only, _print_flags, _print_level, _ffmpeg, _print_traits
+from .common import ASK, _at_the_default, _configuration, _load_project, _only, _print_flags, _print_level, _ffmpeg, _print_traits, _tell_of_stars
 
 
 def _own_takes(proj, sound, j, takes):
@@ -149,6 +149,11 @@ def _missing(args, proj, error):
         print(f'  {command}')
 
 
+def _since(args):
+    """What the person has put right since a render was made, in the libraries named or in the usual one."""
+    return [row for lib in args.samples or [samples.default_library()] for row in samples.put_right_in(lib)]
+
+
 def cmd_render(args):
     proj = _load_project(args.project)
     if proj is None:
@@ -173,7 +178,7 @@ def cmd_render(args):
     try:
         report = render.render(proj, args.output, config=config, samples=lib, ffmpeg=ff, page=not args.no_page,
                                takes=Path(args.project).absolute().parent / surge.FOLDER, record_takes=args.record_takes,
-                               music_skill=args.music_skill, partial=bool(args.sound), previous=args.previous, notes=notes)
+                               music_skill=args.music_skill, partial=bool(args.sound), previous=args.previous, notes=notes, since=_since(args) if args.previous else ())
     except (render.RenderError, rounds.RoundError) as error:
         if isinstance(error, render.RecordingsMissing):
             _missing(args, proj, error)
@@ -199,6 +204,12 @@ def cmd_render(args):
         print('The level is held by level.target_lufs, though a full render can still lower it if a sound left out cannot reach it.')
     if not args.no_page:
         print(f"audition page: {Path(args.output) / 'audition.html'}")
+    sounds = json.loads((Path(args.output) / 'resolved.json').read_text(encoding='utf-8'))['sounds']
+    played, made = [(s['id'], name) for s in sounds for name in s.get('recordings', ())], [(s['id'], s['recipe']) for s in sounds if s.get('recipe')]
+    if (played or made) and (index := shelf.with_stars(lib)):
+        liked = {f"{f['library']}/{f['file']}" for f in index['files'] if samples.is_starred(index, f)}
+        same, alike = shelf.starred_beside([one for one in played if one[1] not in liked], index)
+        _tell_of_stars([one for one in played if one[1] in liked], same, alike + shelf.starred_like(made, index, {name for _, name in (*played, *alike)}), 'as a layer')
     return 0
 
 
@@ -216,7 +227,7 @@ def cmd_audition(args):
     if not ok:
         return 1
     try:
-        path = audition.build(folder, ffmpeg=ff, previous=args.previous, notes=notes)
+        path = audition.build(folder, ffmpeg=ff, previous=args.previous, notes=notes, since=_since(args))
     except rounds.RoundError as error:
         print(f'audition: {error}')
         return 1
@@ -286,7 +297,7 @@ def cmd_export(args):
         return 1
     try:
         manifest = export.export(args.render, args.output, args.target, formats=formats, ffmpeg=ff,
-                                 res_path=args.res_path)
+                                 res_path=args.res_path, since=_since(args))
     except export.ExportError as error:
         print(f'export: {error}')
         return 1
@@ -298,6 +309,7 @@ def cmd_export(args):
         where = Path(f['file']).name if f.get('file') else (f.get('sound') or 'export')
         print(f"  [{f['kind']}] {where}: {f['message']}")
     print(f"manifest: {Path(args.output) / 'manifest.json'}")
+    print(ASK)
     return 0
 
 

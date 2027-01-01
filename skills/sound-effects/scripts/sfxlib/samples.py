@@ -29,6 +29,7 @@ import contextlib
 import difflib
 import functools
 import hashlib
+import itertools
 import json
 import lzma
 import math
@@ -54,11 +55,18 @@ PEAK = 0.5                       # a recording comes at this peak before the lay
 SILENT = 10 ** (-150 / 20)       # a file's frame is plain silence this far under its peak
 INDEX = 'index.json'
 SCHEMA = 'sound-effects-samples/1'
+MADE_HERE = 'made with this skill'      # the status of a licence that nobody had to be asked for,
+EACH_ITS_OWN = 'as its sounds have it'  # and of a pack's that is not the one that was named for it
+TRASH = '.sfx-trash'                    # in a library, itself one: what was taken out of it (shelf.drop)
 AUDIO = ('.wav', '.flac', '.ogg', '.mp3', '.aif', '.aiff', '.m4a', '.aac', '.opus', '.caf')
 FILMED = ('.mp4', '.mov', '.webm')     # may hold a sound alone, or a film: read when named, passed over in a folder
 LICENCE_NAME_RE = re.compile(r'(?:^|[^a-z])(?:licen[cs]e|copying|copyright|read[ _-]?me|attribution|credits?|terms|eula|'
                              r'legal)', re.IGNORECASE)
 README = re.compile(r'read[ _-]?me', re.IGNORECASE)
+_GAP = r'[\W\d_]'                       # round the words of a name: a letter of no script
+ITS_OWN = re.compile(rf'[^a-z]*read[ _-]?me(?:[^a-z].*)?|{_GAP}*(?:licen[cs]es?(?:{_GAP}+(?:of|and|for|the|this|these|use|terms|conditions|agreement|info|information|text|file|notice|sounds?|samples?|audio|pack|'
+                     rf'credits?|attribution|cc|by|nc|sa|nd|zero|non|(?:non)?commercial|creative|commons|public|domain|mit|unlicense))*|terms(?:{_GAP}+of{_GAP}+(?:use|service)|{_GAP}+(?:and{_GAP}+)?conditions)?|'
+                     rf'copying|copyright|attributions?|credits?|eula|legal){_GAP}*', re.IGNORECASE)      # ... and what of these is read beside a sound that is given by itself: a credit card, a licence plate and the keys of a licence are none of them
 PAPERS = re.compile(r'docs?|documents?|documentation|licen[cs](?:es?|ing)|legal|credits?|info|about|read[ _-]?me', re.IGNORECASE)       # a pack's folder for its texts
 OVER = 4                               # a pack's licence is looked for this many folders over its sounds
 TEXT_SUFFIXES = ('.txt', '.md', '.markdown', '.html', '.htm', '.rtf', '.nfo')
@@ -76,6 +84,7 @@ UNSTATED = 0x7FFF0000            # a WAV's length from here on (2 GB) is what pr
 CHUNK = 1 << 20                  # archive members are read this much at a time
 LIBRARY_RE = re.compile(r'^[a-z0-9][a-z0-9-]{0,63}$')
 FILE_RE = re.compile(r'^[A-Za-z0-9_.-]{1,128}$')
+PLACE_RE = re.compile(r'([a-z0-9][a-z0-9-]{0,63})/[A-Za-z0-9_.-]{1,128}\.[A-Za-z0-9]{2,4}')      # where a recording lies in its library: PACK/FILE.wav
 CREDIT_LINES = 4                 # how many lines that may name a creator an import shows when it stops for one
 CREDIT_LINE_CHARS = 120
 QUOTED_FILES = 6                 # how many text files that speak of a licence an import quotes when it asks which holds
@@ -92,6 +101,9 @@ CLEAN_BAND_DB = 6.0              # within a rank of a search, recordings this cl
                                  # recordings, two projects then differ in the first result of 29, and the worst of the first
                                  # five is at most 5.9 dB less clean than in one fixed order
 FULL_MATCHES = 5                 # with fewer recordings holding every word, a search goes on with those holding some
+FEW_OF_A_NAME = 3                # of several names in one search, one that nothing holds in full is given this many of those that hold some of it
+NEXT_COUNTS = 0.9                # where a search is met in part: of the recordings that hold the same words each counts this much of the one before it (0.7 to 0.95 do about as well on 2,000 names out of recordings' own titles),
+BY_TAG = 0.5                     # and a word that only the tags hold this much of one in the title or the labels (0.4 and 0.6 do as well)
 # The library's classes that name music or an instrument, and the words of a search that ask for them: this skill's own lists. A
 # recording carrying only these classes comes after the others, unless a word asks for music, so that "bow" finds a bow before a
 # violin. A class that is also a sound of the world (Bell, Chime, Cowbell, Wind_chime) is not one of them.
@@ -158,10 +170,11 @@ def load_index(library):
     if not path.is_file():
         raise SampleError(f'no sample library at {library} (it has no {INDEX}); fill it with sfx.py samples '
                           '--download-fsd50k or --add')
+
     def damaged(why):
         return SampleError(f'{path} is damaged ({why}): put back a copy of it, or move it away and import again, which keeps the recordings that are there')
     try:
-        data = json.loads(path.read_text(encoding='utf-8'))
+        data = json.loads(path.read_text(encoding='utf-8-sig'))
     except OSError as error:
         raise SampleError(f'{path} cannot be read ({error.strerror})') from None
     except (ValueError, RecursionError) as error:
@@ -176,12 +189,27 @@ def load_index(library):
     lost = {f['library'] for f in files} - packs.keys()
     if lost:
         raise damaged(f'it names recordings of {min(lost)} and no such pack')
+    for f in files:                                      # somebody else's list could name any sound file of this computer as one of its own
+        if not ((at := PLACE_RE.fullmatch(f['path'])) and at[1] == f['library'] and FILE_RE.fullmatch(f['file'])):
+            raise damaged(f"it has {f['library']}/{f['file']} at {f['path']}, which is no place in that pack")
     return data
 
 
 def index_or_none(library):
     """The library's index; one that holds nothing where the folder has none, as before the first recording comes into it."""
     return load_index(library) if (Path(library) / INDEX).is_file() else new_index()
+
+
+def put_right_in(library):
+    """What the person has put right in a library, of what they took out of it since too, as `folder.put_right` takes it: whose each recording is, by the sum of its bytes, and what was said of it
+    before. Nothing where the folder has none, or one that cannot be read: what wants a sound of it says so."""
+    from . import folder as places                       # it imports this module
+    rows = []
+    for top in (Path(library), Path(library) / TRASH) if library else ():
+        with contextlib.suppress(OSError, SampleError):
+            if b'"was"' in (top / INDEX).read_bytes():   # most have none, and the list of FSD50K alone is 16 MB
+                rows += [{'clip': f"{f['library']}/{f['file']}", 'clip_sha256': f['sha256'], **{k: f[k] for k in (*places.WHOSE, 'was') if f.get(k)}} for f in load_index(top)['files'] if licences.taken_back(f)]
+    return rows
 
 
 def offered(index):
@@ -196,6 +224,26 @@ def offered(index):
         mine = [f for f in kept if f['library'] == name]
         packs[name] = dict(pack, files=len(mine), passing=sum(1 for f in mine if not f.get('screen')))
     return dict(index, packs=packs, files=kept)
+
+
+def is_own(entry):
+    """Whether the person put a recording into the library, and not this skill out of its release or the dataset."""
+    return not entry['library'].startswith('fsd50k-')
+
+
+def is_starred(index, entry):
+    """Whether the person has starred a recording of a library's `index`, or the whole pack that it is in."""
+    return bool(entry.get('starred') or index['packs'].get(entry['library'], {}).get('starred'))
+
+
+def screened(index, entry):
+    """Whether the screens speak against a recording. They are made for strangers' recordings: what the person put in or starred they know."""
+    return bool(entry.get('screen')) and not is_own(entry) and not is_starred(index, entry)
+
+
+def with_marks(entry, was):
+    """The entry of a recording or a pack that is written anew, with what the person had put on the one that `was` there: their star and the words they gave it."""
+    return dict(entry, **{k: was[k] for k in ('starred', 'own_tags') if was and was.get(k)})
 
 
 def _free(folder, stem, suffix):
@@ -365,10 +413,27 @@ def _files_under(top):
     return sorted(found)
 
 
+def is_sound(source):
+    """Whether what a person names is a sound file by itself."""
+    return source.suffix.lower() in AUDIO and source.is_file()
+
+
+def _beside(sound):
+    """[(name, a function giving its bytes, its size)] of a sound by itself and of the texts beside it that are called a licence or a readme: what else lies there was not given."""
+    return [(p.relative_to(sound.parent).as_posix(), p.read_bytes, p.stat().st_size) for p in (sound, *papers(sound.parent)) if p == sound or ITS_OWN.fullmatch(p.stem) and not is_link(p)]
+
+
 def _members(source):
-    """[(path inside the source, a function giving its bytes, its size)] of a folder or a zip, after the safety
+    """[(path inside the source, a function giving its bytes, its size)] of a folder, a zip or a sound file by itself, after the safety
     checks."""
     source = Path(source)
+    if not os.path.lexists(source):
+        raise SampleError(f'{source.name}: no such file or folder')
+    if is_sound(source):
+        out = _beside(source)
+        if out[0][2] > MAX_MEMBER_BYTES:
+            raise SampleError(f'{source.name} is too large ({out[0][2]} bytes)')
+        return out
     if source.is_dir():
         out = []
         total = 0
@@ -387,13 +452,13 @@ def _members(source):
     try:
         declared = _zip_entries(source)
     except OSError:
-        raise SampleError(f'{source.name} is neither a folder nor a zip archive') from None
+        raise SampleError(f'{source.name} is neither a folder, nor a zip archive, nor a sound ({", ".join(AUDIO)})') from None
     if declared is not None and declared > MAX_MEMBERS:
         raise SampleError(f'the archive holds {declared} entries, more than {MAX_MEMBERS}')
     try:
         z = zipfile.ZipFile(source)
     except (zipfile.BadZipFile, OSError):
-        raise SampleError(f'{source.name} is neither a folder nor a zip archive') from None
+        raise SampleError(f'{source.name} is neither a folder, nor a zip archive, nor a sound ({", ".join(AUDIO)})') from None
     if len(z.infolist()) > MAX_MEMBERS:
         raise SampleError(f'the archive holds {len(z.infolist())} entries, more than {MAX_MEMBERS}')
     total = 0
@@ -532,17 +597,19 @@ def _is_list(name, read):
         return False
 
 
-def _recorded(source, members, audio):
-    """({a sound: what this skill's own records say of whose it is, as folder.terms has it}, whether there is one that has these sounds by their names): those of a finished game are
-    written down beside their folder, those of a render, an export or another library in its list. A zip is looked at as the folder it would be."""
+def _recorded(source, members, audio, library):
+    """({a sound: what this skill's own records say of whose it is, as folder.answer has it}, {a sound: the sum of the bytes that were looked at}, whether there is one that has these sounds by their names): those of a finished game are
+    written down beside their folder, those of a render, an export or another library in its list. A zip is looked at as the folder it would be, a sound by itself where it lies. What the person has
+    put right since in the `library` that these go into holds."""
     from . import folder as places                       # it imports this module
-    packed, found, held = source.is_file(), {}, {}
+    source = source.parent if (alone := is_sound(source)) else source
+    packed, found, sums, held = not alone and source.is_file(), {}, {}, {}
     lists = [(rel, read) for rel, read, _ in members if not _skipped(rel) and _is_list(rel.split('/')[-1], read)]
     records = lists + [(rel, read) for rel, read, _ in members if not _skipped(rel) and places.is_record(rel.split('/')[-1], read)]
     in_library = lists or not packed and any(_is_list(INDEX, (at.parent / INDEX).read_bytes) for at in places._ways(source))
     named = bool(records or in_library) or not packed and places.recorded(source)
     if packed and not named:
-        return {}, False
+        return {}, {}, False
     with tempfile.TemporaryDirectory(prefix='sfx_', ignore_cleanup_errors=True) if packed else contextlib.nullcontext(source) as top:
         if packed:
             Path(top, '.git').mkdir()                    # what lies round the temporary folder is not asked: records are looked for up to a repository's top
@@ -555,27 +622,32 @@ def _recorded(source, members, audio):
                     (top / rel).write_bytes(read())
                 except OSError as error:
                     raise SampleError(f'{_plain(rel)} says where the sounds of this archive came from, and cannot be looked at ({error}): unpack it and import the folder') from None
-        known = {}
+        known = {'there': {Path(top, rel).as_posix() for rel, _ in audio}} if packed else {}
+        known['since'] = put_right_in(library)
         for rel, read in audio:
             if packed and any(part[-1] in '. ' for part in rel.split('/')):
                 raise SampleError(f'{_plain(rel)} cannot be looked up in what is written down of these sounds (a part of its name ends with a dot or a space): unpack the archive and import the folder')
+            once = functools.cache(read)                 # the same bytes for everything that is asked of them
             try:
-                said = places.terms(Path(top) / rel, read, known, named)
-                if said is None and in_library and (row := lies_in(Path(top) / rel, held, _sha256(read()))):
-                    said = {'owed': [row] if row['conditions'] else [], 'free': None if row['conditions'] else row, 'made': False, 'unsaid': [], 'from': row.get('from', ''), 'changed': False}
+                said = places.answer(Path(top) / rel, once, known, held, strict=True, named=named)
             except (places.FolderError, SampleError) as error:
                 raise SampleError(str(error).replace(f'{Path(top)}{os.sep}', '') if packed else str(error)) from None
             if said:
                 found[rel] = said
-    return found, named
+            if once.cache_info().currsize:
+                sums[rel] = _sha256(once())
+    return found, sums, named
 
 
 def _of_one_sound(said):
-    """What the records say of one sound (as folder.terms has it), out of what they say of each file that is that sound: where one of them knows it to the bit, what only the name of another
+    """What the records say of one sound (as folder.answer has it), out of what they say of each file that is that sound: where one of them knows it to the bit, what only the name of another
     says does not count; and nobody who is to be credited is left out."""
+    from . import folder as places
     said = [one for one in said if not one['changed']] or said
-    return {'owed': [rec for one in said for rec in one['owed']], 'free': next((one['free'] for one in said if one['free']), None), 'made': any(one['made'] for one in said),
-            'unsaid': [clip for one in said for clip in one['unsaid']], 'from': next((one['from'] for one in said if one['from']), ''), 'changed': said[0]['changed']}
+    since = [rec for one in said for rec in (*one['owed'], *filter(None, [one['free']])) if licences.taken_back(rec)]
+    owed, words = [rec for one in said for asks in one['owed'] if licences.conditions((rec := places.put_right(asks, since))['licence'])], [word for one in said for word in one['words']]
+    return {**said[0], 'owed': owed, 'free': next((one['free'] for one in said if one['free']), None), 'made': any(one['made'] for one in said),
+            'unsaid': [clip for one in said if one['owed'] for clip in one['unsaid']], 'words': words, 'from': places.as_said(words), 'clash': places.clashing(owed)}
 
 
 def _listed(words):
@@ -583,13 +655,22 @@ def _listed(words):
     return ' and '.join(filter(None, [', '.join(words[:-1]), *words[-1:]]))
 
 
+def _under(rows, now, pack):
+    """{'licence', 'conditions', 'licence_status'} of a pack with these rows: the licence that it had, its entry being `pack`, or else the one that is given for it `now`, (licence, how it was
+    established), where one of them has it; where none does, theirs, and of several the one that asks for most."""
+    theirs = {f.get('licence', pack.get('licence')) for f in rows} or {pack.get('licence', now[0])}
+    of_all = max(theirs, key=lambda one: (len(licences.conditions(one)), one)), EACH_ITS_OWN
+    licence, how = next(one for one in ((pack.get('licence'), pack.get('licence_status', '')), now, of_all) if one[0] in theirs)
+    return {'licence': licence, 'conditions': licences.conditions(licence), 'licence_status': how}
+
+
 def _terms(said, name):
-    """{'licence', 'author', 'page', 'title'}: what a sound called `name` goes into the library with where this skill's own record says whose it is (`said`: folder.terms), {} where
+    """{'licence', 'author', 'page', 'title'}: what a sound called `name` goes into the library with where this skill's own record says whose it is (`said`: folder.answer), {} where
     the person's word holds. A row of the library has one of each, and by its licence it is told what clashes: one joined of recordings under several stays out ('out': why)."""
     if not said['owed'] and not said['free']:
         return {}
     recs = [{k: licences.one_line(rec.get(k) or '').strip() for k in ('licence', 'author', 'page', 'recording', 'file')} for rec in said['owed'] or [said['free']]]
-    recs = list({tuple(rec[k] for k in ('licence', 'author', 'page', 'recording')): rec for rec in recs}.values())
+    recs, was = list({tuple(rec[k] for k in ('licence', 'author', 'page', 'recording')): rec for rec in recs}.values()), licences.taken_back((said['owed'] or [said['free']])[0])
     under, by = list(dict.fromkeys(rec['licence'] for rec in recs)), {}
     who, page = recs[0]['author'], recs[0]['page']
     if len(recs) > 1 or said['unsaid']:                  # each with the page and, where they differ, the licence of their own
@@ -597,8 +678,8 @@ def _terms(said, name):
             by.setdefault(rec['author'] or 'somebody it does not name', {}).update(dict.fromkeys(filter(None, [rec['page'], rec['licence'] if len(under) > 1 else ''])))
         nobodys = [f"whoever made {_listed(list(dict.fromkeys(said['unsaid'])))}, which nobody has said"] * bool(said['unsaid'])
         who, page = _listed([name + (f" ({', '.join(more)})" if more else '') for name, more in by.items()] + nobodys), ''
-    out = {'out': 'it is of recordings under each of them, and what lies in the library has a single licence. fit takes it from the folder it lies in, with all of them on record'}
-    return {'licence': _listed(under), 'author': who, 'page': page, 'title': ' + '.join(dict.fromkeys(rec['recording'] or rec['file'] or name for rec in recs)), **(out if len(under) > 1 else {})}
+    out = {'out': said['clash'] or 'it is of recordings under each of them, and what lies in the library has a single licence. fit takes it from the folder it lies in, with all of them on record'}
+    return {'licence': _listed(under), 'author': who, 'page': page, 'title': ' + '.join(dict.fromkeys(rec['recording'] or rec['file'] or name for rec in recs)), **(out if len(under) > 1 else {}), **({'was': was} if was and len(recs) == 1 else {})}
 
 
 def who_made(unsaid, count):
@@ -689,12 +770,8 @@ def _place(folder, stem, ext, names, digest):
 
 
 def _put_back(library, row, blob):
-    """Write a recording of the index, whose very bytes are `blob`, back to its place where its file is gone; whether it was. SampleError where something else is
-    there, or where the index has no such place."""
-    parts = _parts(row['path'])
-    if parts is None or len(parts) != 2 or parts[0] != row['library'] or not LIBRARY_RE.match(parts[0]):
-        raise SampleError(f"the library's index has it at {row['path']}, which is no place in the pack {row['library']}")
-    path = inside(library, library / parts[0]) / parts[1]
+    """Write a recording of the index, whose very bytes are `blob`, back to its place where its file is gone; whether it was. SampleError where something else is there."""
+    path = inside(library, library / row['library']) / row['path'].partition('/')[2]
     if path.is_file() and _sha256(path.read_bytes()) == row['sha256']:
         return False
     if os.path.lexists(path):
@@ -705,46 +782,66 @@ def _put_back(library, row, blob):
 
 
 def add(source, library, licence=None, pack=None, title=None, author=None, page=None, ffmpeg=None,
-        confirm_licence=False):
-    """Import the audio of a folder or zip a person has into the library as one pack (a new one, or more files for
-    the same pack); returns a report {'pack', 'licence', 'conditions', 'licence_status', 'added', 'went' (which these are), 'duplicates', 'restored' (recordings the
-    library knew whose files were gone), 'stay' (whom duplicates are credited to where that is somebody else), 'skipped' [(path, why)], 'kept' (a line for each that asks for
-    something by this skill's own record, or that was changed since the person said whose it is), 'unsaid' (sounds in a folder with such a record, of which it does not say who made them, and that went in; of 'sounds' in all), 'near' (licence texts that lie
+        confirm_licence=False, tags=(), star=False):
+    """Import the audio of a folder or zip a person has, or a sound by itself, into the library as one pack (a new one, or more files for
+    the same pack), each with how it was made where that is known (shelf.py), with the `tags` given and starred if `star` says so; returns a report {'pack', 'licence', 'conditions', 'licence_status', 'added', 'went' (which these are),
+    'names' (PACK/FILE of these and of those that were there), 'nameless' (which of these no search finds by what they are), 'duplicates', 'restored' (recordings the
+    library knew whose files were gone), 'stay' (whom duplicates are credited to where that is somebody else), 'since' ({PACK/FILE of a duplicate: what the person has said of it since it came in,
+    which its row has now}), 'along' and 'others' (one that came back as somebody else's and what went with it, and what has it in it and stays as it is: `shelf.along`), 'skipped' [(path, why)], 'kept' (a line for each that is somebody else's, or under another licence, by this skill's own record), 'under' ({a licence: how many went in under it}), 'named' (how many went in as the person says), 'asks' (what those that went in ask for), 'words' ({what the person had said of a
+    sound before: the sounds}), 'against' ({(such words, the licence they speak against): [what they say, the sounds, which stay out]}), 'unsaid' (sounds in a folder with such a record, of which it does not say who made them, and that went in; of 'sounds' in all), 'near' (licence texts that lie
     beside or over the sounds and were not read), 'files' (now in the pack),
-    'passing', 'reasons', 'folder'}. Nothing is written when the source or its licence is refused, or no licence is named. `confirm_licence` says the person has seen what
+    'passing', 'reasons', 'folder'}. Nothing is written when the source or its licence is refused, or no licence is named and somebody has to be asked: of what this skill made of nothing
+    else, or of recordings that are on its record, nobody has. `confirm_licence` says the person has seen what
     the files say and holds to the licence named. A sound of which this skill's own record says whose it is keeps that: `licence`, `author` and `page` are for the others."""
     source = Path(source)
     members = _members(source)
     audio = [(rel, read) for rel, read, _ in members if not _skipped(rel) and Path(rel).suffix.lower() in AUDIO]
     if not audio:
         raise SampleError(f'no audio files ({", ".join(AUDIO)}) in {source.name}')
-    evidence, doubts, unread = licence_evidence(members)
-    recorded, named_there = _recorded(source, members, audio)
+    recorded, sums, named_there = _recorded(source, members, audio, library)
+    against, before = {}, {}
     if recorded:                                         # files that are the same sound are one row of the library, those that no record has with them
-        sums, alike = {rel: _sha256(read()) for rel, read in audio}, {}
+        sums, alike = {rel: sums.get(rel) or _sha256(read()) for rel, read in audio}, {}
         for rel, said in recorded.items():
             alike.setdefault(sums[rel], []).append(said)
         recorded = {rel: _of_one_sound(alike[digest]) for rel, digest in sums.items() if digest in alike}
     own = {rel: terms for rel, said in recorded.items() if (terms := _terms(said, Path(rel).stem))}
     changed = {rel for rel, said in recorded.items() if said['changed']}
     others = [rel for rel, _ in audio if rel not in own]
+    theirs = [rel for rel in others if not (rel in recorded and recorded[rel]['made'])]           # not made with this skill
+    evidence, doubts, unread = licence_evidence(members) if theirs else ([], [], [])                # what lies beside sounds that are known is about others
     names = dict.fromkeys(_plain(rec['author']) for said in recorded.values() for rec in [*said['owed'], *filter(None, [said['free']])] if rec.get('author') and rec['licence'] != 'own')
     named = [who for who in names if author and re.search(rf'(?<!\w){re.escape(who)}(?!\w)', author, re.I)]
     made_here = [rel for rel in others if rel in recorded and recorded[rel]['made']]
     if named and made_here:
         doubts.append((f'credited there for sounds of their own, so leave them out of --author, which is for the others: {_some(made_here)}, made with this skill', OWN_RECORD, _some(named)))
-    quoted = [(f": each of these keeps what it says, and --licence is for {f'the other {len(others)}' if others else 'none of them, so own will do'}",
+    quoted = [(f': each of these keeps what it says, and --licence is for the other {len(others)}',
                [_said_of(rel, terms, changed) for rel, terms in own.items() if licences.conditions(terms['licence'])]),
               (", in the person's own words", [_said_of(rel, {'from': said['from']}, changed) for rel, said in recorded.items() if said['from']])]
-    theirs = [rel for rel in others if not (rel in recorded and recorded[rel]['made'])]           # not made with this skill
     unsaid = [rel for rel in theirs if (named_there or recorded) and not (rel in recorded and recorded[rel]['from'])]
     quoted.append((' does not say who made these, so ask about them:', [who_made(unsaid, len(audio))] if unsaid else []))
-    near = _near(source) if theirs and not evidence and not any(names_a_licence(rel.split('/')[-1]) and not _skipped(rel) for rel, _, _ in members) else []
-    licence, status = _settle_licence(licence, evidence, doubts, unread, confirm_licence,
-                                      '' if licence else _quoted(members, unread, quoted, near))
+    near = [p.as_posix() for p in papers(source.parent) if re.search('licen[cs]e|copyright', p.stem, re.I) and not ITS_OWN.fullmatch(p.stem)] if theirs and is_sound(source) else []
+    if theirs and not evidence and not any(names_a_licence(rel.split('/')[-1]) and not _skipped(rel) for rel, _, _ in members):
+        near += _near(source.parent if is_sound(source) else source)
+    if licence is None and not theirs:
+        licence, status = 'own', MADE_HERE                   # whose the others are its record says
+    else:
+        licence, status = _settle_licence(licence, evidence, doubts, unread, confirm_licence,
+                                          '' if licence else _quoted(members, unread, quoted, near))
     ok, why = licences.usable(licence)
     if not ok:
         raise SampleError(f'{source.name}: {why}')
+    for rel, said in recorded.items():                   # what they had said of a sound, or of a clip in it, is held against the licence it is to have
+        goes = own.get(rel, {}).get('licence', licence)
+        why = [what for _, text in said['words'] for what in licences.against(text, goes)]
+        if why and not confirm_licence:
+            against.setdefault((said['from'], goes), [why, []])[1].append(rel)
+        elif said['from'] and rel not in own:
+            before.setdefault(_plain(said['from']) + ' (changed since that was written down)' * (rel in changed), []).append(rel)
+    out = {rel for _, rels in against.values() for rel in rels}
+    if out and len(out) == len(audio):
+        raise SampleError('; '.join(against_said(against)))
+    audio, others = [(rel, read) for rel, read in audio if rel not in out], [rel for rel in others if rel not in out]
     library, missing = Path(library), ''
     if 'attribution' in licences.conditions(licence) and others and not author:
         lines = _credit_lines(members)
@@ -753,9 +850,21 @@ def add(source, library, licence=None, pack=None, title=None, author=None, page=
     for rel, said in recorded.items():
         if said['from']:
             own[rel] = dict(own.get(rel, {}), **{'from': said['from']})
+    marks = {**({'own_tags': list(tags)} if tags else {}), **({'starred': True} if star else {})}
     with locked(made(library)):
-        report = _add_locked(source, library, members, audio, licence, status, pack, title, author, page, ffmpeg, own, changed, missing)
-    return dict(report, near=near, unsaid=[rel for rel in unsaid if rel in report['went']], sounds=len(audio))
+        report = _add_locked(source, library, members, audio, licence, status, pack, title, author, page, ffmpeg, own, changed, missing, recorded, sums, marks)
+    before = {words: went for words, rels in before.items() if (went := [rel for rel in rels if rel in report['went']])}
+    return dict(report, near=near, unsaid=[rel for rel in unsaid if rel in report['went']], sounds=len(audio), words=before, against=against)
+
+
+def against_said(against):
+    """Lines that say why sounds stay out of which the person had said something that speaks against the licence they would have, and what to do. `against` as `add` reports it."""
+    lines = []
+    for (words, goes), (why, rels) in against.items():
+        theirs = next((name for name in why if name in licences.CONDITIONS), 'other')
+        lines.append(licences.one_line(f'{_some(rels)}: the person had said "{_plain(words)}", which is --licence {theirs}{f" ({_listed(list(dict.fromkeys(why)))})" if theirs == "other" else ""} and not {goes}'))
+    under = _listed(list(dict.fromkeys(goes for _, goes in against)))
+    return [*lines, f'ask the person which holds: give those files by themselves with the licence they are under (--author too where it asks for credit), or --confirm-licence where {under} is right for all']
 
 
 def _source_name(source):
@@ -765,16 +874,23 @@ def _source_name(source):
     return name[:-4] if source.is_file() and name.lower().endswith('.zip') else name
 
 
-def _add_locked(source, library, members, audio, licence, status, pack, title, author, page, ffmpeg, own, changed=(), missing=''):
+def _add_locked(source, library, members, audio, licence, status, pack, title, author, page, ffmpeg, own, changed, missing, told, sums, marks):
     """`own`: {a sound: what it has of its own, whatever `licence`, `author` and `page` say}. `changed`: those that are not as they were when that was written down. `missing`: why
-    nothing goes in while nobody is named."""
-    from . import fsd50k                     # its measures and screens; it imports this module's names lazily too
+    nothing goes in while nobody is named. `told`: {a sound: all that is written down of it (folder.answer)}, and `sums`: {a sound: the sum of the bytes of which that holds}. `marks`: what the person puts on all of them."""
+    from . import folder as places
+    from . import fsd50k, shelf              # its measures and screens; all three import this module's names too
     index = load_index(library) if (library / INDEX).is_file() else new_index()
-    pack_id = _slug(pack or title or _source_name(source), LIBRARY_RE, lower=True)
+    lay = {(lies['library'], lies['title']) if (lies := (told.get(rel) or {}).get('lies')) else () for rel, _ in audio}
+    its_id, its_title = next(iter(lay)) if len(lay) == 1 and () not in lay and not title else ('', '')            # all of it comes out of one pack of a library: it stays that pack
+    called = title or pack or its_title or shelf.named_after(source)
+    pack_id = _slug(pack or its_id or called, LIBRARY_RE, lower=True)
+    if not _words(pack or its_id or called):                       # a name in Chinese, say, gives none for the folder: two games' sounds would be one pack
+        pack_id = next(one for one in itertools.chain([pack_id], (f'{pack_id}-{n}' for n in itertools.count(2))) if index['packs'].get(one, {}).get('title', called) == called)
     if pack_id.startswith('fsd50k-'):
         raise SampleError("pack ids starting with 'fsd50k-' belong to FSD50K's imports; name the pack otherwise")
     there = index['packs'].get(pack_id)
-    if there and there.get('licence') != licence:
+    named = status != MADE_HERE and any('licence' not in own.get(rel, {}) for rel, _ in audio)           # for some of these, and one was for that pack: where nobody did, each has its own
+    if there and there.get('licence') != licence and named and there.get('licence_status') not in (MADE_HERE, EACH_ITS_OWN):
         raise SampleError(f"pack '{pack_id}' is already in the library under {there.get('licence')}; import these "
                           'sounds as another pack (--pack)')
     if there and there.get('author') and missing:         # who made these is not known from the pack
@@ -787,7 +903,11 @@ def _add_locked(source, library, members, audio, licence, status, pack, title, a
     staging = inside(library, library / '.staging' / pack_id)
     seen = {f['sha256']: f for f in index['files']}
     names = {f['file'] for f in index['files'] if f['library'] == pack_id}
-    rows, moves, skipped, kept, stay, duplicates, restored = [], [], [], [], {}, 0, 0
+    trash = index_or_none(library / TRASH)               # what the person took out, as they said last: that comes in again only where it is meant, not with the rest of its folder,
+    gone, by_itself = {f['sha256']: f for f in sorted(trash['files'], key=lambda f: len(licences.taken_back(f)))}, is_sound(source) or Path(os.path.realpath(library / TRASH)) in Path(os.path.realpath(source)).parents
+    kept_for = {f['file']: f['sha256'] for f in trash['files'] if f['library'] == pack_id}    # and no other sound gets its name, by which a project may play it
+    rows, moves, skipped, kept, stay, duplicates, restored, more, held, since, turned = [], [], [], [], {}, 0, 0, False, [], {}, []
+    entry = shelf.finder(index)
     fresh = set()                                        # the sums of what this import adds
     for rel, read in audio:
         recorded = own.get(rel, {})
@@ -800,6 +920,10 @@ def _add_locked(source, library, members, audio, licence, status, pack, title, a
             continue
         blob = read()
         digest = _sha256(blob)
+        if sums.get(rel, digest) != digest:
+            skipped.append((rel, 'it was changed while it was read: run this again'))
+            continue
+        brings = {**shelf.about(told.get(rel), entry), **marks}
         other = seen.get(digest)
         if other is not None:
             same_terms = other.get('licence') == terms['licence'] and (not asks or other.get('author', '') == terms['author'])
@@ -808,7 +932,11 @@ def _add_locked(source, library, members, audio, licence, status, pack, title, a
             elif same_terms or other['library'] == pack_id and not by_record:
                 try:
                     back = _put_back(library, other, blob)
-                    duplicates, restored = duplicates + (not back), restored + back
+                    duplicates, restored, more = duplicates + (not back), restored + back, shelf.completed(other, brings) or more
+                    held.append(f"{other['library']}/{other['file']}")
+                    if new := [words for one in (told.get(rel) or {}).get('words', ()) if (words := places.as_said([one])) not in (other.get('from') or '')]:
+                        other['from'], more = '; '.join(filter(None, [other.get('from'), *new])), True
+                        since[held[-1]] = _plain('; '.join(new))
                     if terms['author'] and other.get('author', '') != terms['author']:
                         stay[_plain(other.get('author') or 'nobody')] = None
                 except SampleError as error:
@@ -818,8 +946,20 @@ def _add_locked(source, library, members, audio, licence, status, pack, title, a
                 skipped.append((rel, f"the same audio is already in pack {other['library']} under "
                                      f"{other.get('licence')}{said}: ask the person which is right"))
             continue
+        if digest in gone and not by_itself:
+            skipped.append((rel, 'the person took it out of the library before; --add with this file by itself puts it back'))
+            continue
         stem, ext = Path(rel).stem, Path(rel).suffix.lower()
-        name, placed = _place(folder, stem, ext, names, digest)
+        was = gone.get(digest, {})
+        brings = {**{k: was[k] for k in ('starred', 'own_tags', 'record', 'tags', 'labels') if k in was}, **brings}
+        same = was and licences.claim(was) == licences.claim(terms)
+        turns = was and not same and not by_record and not (told.get(rel) or {}).get('made')           # somebody else's now by the person's own word, and not since a record says so
+        before = licences.taken_back(was) if same else [licences.claim(was), *licences.taken_back(was)] if turns else []
+        if len(before) > len(licences.taken_back(terms)):
+            terms['was'] = before
+        if was.get('own_tags') and marks.get('own_tags'):
+            brings['own_tags'] = list(dict.fromkeys([*was['own_tags'], *marks['own_tags']]))
+        name, placed = _place(folder, was.get('file', stem), ext, names | {file for file, its in kept_for.items() if its != digest}, digest)
         path = folder / f'{name}{ext}'
         if placed:
             at = path
@@ -844,9 +984,11 @@ def _add_locked(source, library, members, audio, licence, status, pack, title, a
         row = {'library': pack_id, 'file': name, 'path': f'{pack_id}/{name}{ext}', 'sha256': digest,
                'seconds': round(len(x) / rate, 6), 'channels': int(x.shape[1]), 'rate': int(rate),
                **terms, 'conditions': asks, 'measures': ms,
-               'screen': fsd50k.screen(ms, None)}
+               'screen': fsd50k.screen(ms, None), **brings}
         rows.append(row)
-        if by_record and asks or rel in changed and recorded.get('from'):
+        if turns:
+            turned.append((row, was))
+        if by_record and (terms['licence'], terms['author']) != (licence, who):
             kept.append(_said_of(rel, recorded, changed))
         seen[digest] = row
         fresh.add(digest)
@@ -861,19 +1003,33 @@ def _add_locked(source, library, members, audio, licence, status, pack, title, a
                 _write_new(dst, read())
     files = [f for f in index['files'] if f['library'] == pack_id] + rows
     if rows or there:
-        first = (there or {}).get('author') or who          # a pack keeps its first creator; a file by another names its own
-        index['packs'][pack_id] = {
-            'title': (there or {}).get('title') or title or _source_name(source), 'author': first,
-            'licence': licence, 'conditions': licences.conditions(licence), 'licence_status': status,
-            'page': (there or {}).get('page') or (page or '' if who == first else ''), 'source': source.name,
+        was = there or any(row['sha256'] in gone for row in rows) and trash['packs'].get(pack_id) or {}
+        makers = {f.get('author', was.get('author')) or '' for f in files}
+        first = makers.pop() if len(makers) == 1 else ''    # a pack is somebody's where all of it is
+        for f in files if was.get('author') and was['author'] != first else ():             # what only the pack said of those that were there
+            if f.setdefault('author', was['author']) == was['author'] and not f.get('page'):
+                f['page'] = was.get('page') or ''
+        index['packs'][pack_id] = with_marks({
+            'title': was.get('title') or called, 'author': first,
+            **_under(files, (licence, status), was),
+            'page': (was.get('page') if was.get('author') == first else '') or (page or '' if who == first else ''), 'source': source.name,
             'status': 'imported',
             'files': len(files), 'passing': sum(1 for f in files if not f.get('screen')),
-            'updated': time.strftime('%Y-%m-%d')}
+            'updated': time.strftime('%Y-%m-%d')}, was)
         index['files'] = sorted(index['files'] + rows, key=lambda r: (r['library'], r['file']))
+    along, others = [], {}
+    for row, was in turned:                          # what was cut from it goes with it, as where it is put right
+        goes = {k: row[k] for k in places.WHOSE if row[k] != (was.get(k) or '')}
+        went, left = shelf.along(index, [row], licences.claim(was), goes)
+        along += [(f"{row['library']}/{row['file']}", {k: (was.get(k) or '', now) for k, now in goes.items()}), *went]
+        others.update(left)
+    if rows or there or more:
         _write_index(library, index)
     reasons = Counter(r for f in rows for r in f['screen'])
     return {'pack': pack_id, 'licence': licence, 'conditions': licences.conditions(licence), 'licence_status': status,
-            'added': len(rows), 'went': {row['source_path'] for row in rows}, 'duplicates': duplicates, 'restored': restored, 'stay': list(stay), 'skipped': skipped, 'kept': kept, 'files': len(files),
+            'named': len(rows) - len(kept), 'asks': sorted({what for row in rows for what in row['conditions']}), 'added': len(rows), 'went': {row['source_path'] for row in rows}, 'names': [*(f"{row['library']}/{row['file']}" for row in rows), *held],
+            'nameless': [f"{row['library']}/{row['title']}" if sum(row['title'] == other['title'] for other in files) == 1 else f"{row['library']}/{row['file']}" for row in rows if shelf.says_nothing(row)],
+            'duplicates': duplicates, 'restored': restored, 'stay': list(stay), 'since': since, 'along': along, 'others': list(others.values()), 'skipped': skipped, 'kept': kept, 'under': Counter(row['licence'] for row in rows), 'files': len(files),
             'passing': sum(1 for f in files if not f.get('screen')), 'reasons': dict(reasons), 'folder': str(folder)}
 
 
@@ -881,10 +1037,29 @@ PLURALS = (('man', 'men'), ('woman', 'women'), ('child', 'children'), ('foot', '
            ('leaf', 'leaves'), ('knife', 'knives'), ('hoof', 'hooves'), ('calf', 'calves'), ('shelf', 'shelves'))       # no rule gives them ('caves' is no 'cafe')
 
 
+@functools.lru_cache(maxsize=None)
+def _parted(text):
+    """`_words`, kept: a search by eight names goes eight times through the same twenty thousand titles."""
+    return tuple(re.findall(r'[a-z0-9]+', re.sub(r'(?<=[a-z0-9])(?=[A-Z])', ' ', text).lower()))
+
+
+def unnumbered(word):
+    """A word without the number that a file's name has at its end, 'knock' of 'knock01'; 'mp3' and 'tr808' are words as they are."""
+    left = word.rstrip('0123456789')
+    return left if len(left) > 2 else word
+
+
+@functools.lru_cache(maxsize=None)
+def _told(text):
+    """`_parted` for what is said of a recording, where such a word is there without its number too. What somebody searches for they typed."""
+    words = _parted(text)
+    return words + tuple(unnumbered(word) for word in words if word[-1] in '0123456789')
+
+
 def _words(text):
     """The words of a text in lower case, with spaces, underscores, hyphens and the joins of camel-case names ('doorOpen')
     all separating them."""
-    return re.findall(r'[a-z0-9]+', re.sub(r'(?<=[a-z0-9])(?=[A-Z])', ' ', str(text)).lower())
+    return list(_parted(str(text)))
 
 
 # words of a search that say nothing of a sound: 'boots in snow' is a search for snow, not for coins in a glass
@@ -900,6 +1075,11 @@ def _sought(text):
     """The words a search goes by: all of them where none says anything of a sound."""
     words = _words(text)
     return [word for word in words if word not in IDLE] or words
+
+
+def names_in(text):
+    """The names that `text` searches for, which commas part, 'boot step, footstep wood', without any that holds nothing to search by."""
+    return [name for name in map(str.strip, text.split(',')) if searchable(name)]
 
 
 def searchable(text):
@@ -936,9 +1116,28 @@ def _holder(text):
     return lambda said: holds(said) | {i for word, i in joined.items() if word in said}
 
 
+def _says(entry, its_pack):
+    """What the words of a search are looked for in."""
+    return map(str, (entry['file'], *its_pack, entry.get('title', ''), *entry.get('tags', []), *entry.get('own_tags', []), *entry.get('labels', [])))
+
+
+def held_by_none(index, files, names):
+    """The words of these names that none of `files` holds in any form: no search for them finds more."""
+    games = _games(index)
+    packs = {name: _called_after(index, name, games) for name in {f['library'] for f in files}}
+    said, there, out = set(), set(), {}
+    for f in files:
+        said.update(*map(_told, _says(f, packs[f['library']])))
+    for name in names:
+        words = _sought(name)
+        there |= {words[i] for i in _holder(name)(said)}
+        out.update(dict.fromkeys(words))
+    return [word for word in out if word not in there]
+
+
 def titled(entry, text):
-    """How many words of `text` a recording's title holds."""
-    return len(_holder(text)(set(_words(entry.get('title', '')))))
+    """How many words of `text`, of several names those of the one that the recording was found by, its title holds."""
+    return len(_holder(entry.get('sought', text))(set(_told(entry.get('title', '')))))
 
 
 def is_cry(entry):
@@ -967,79 +1166,170 @@ def _banded(rows, project):
     return [row[2] for row in sorted(rows, key=key)]
 
 
-def find(index, text, passing=False, exclude=(), min_seconds=None, max_seconds=None, project=''):
-    """The files that hold every word of `text` (or a form of it, as a whole word; `_holder`) in their name, pack id or
-    pack title or, for libraries that record them (FSD50K), their title, tags or labels. Best first: those that pass
-    their library's screens; then, unless a word asks for music, all but those labelled only as music or instruments; then
+def find(index, text, passing=False, min_seconds=None, max_seconds=None, **how):
+    """The files that hold every word of `text` (or a form of it, as a whole word; `_holder`) in their name, their pack's (`_called_after`) or,
+    for libraries that record them (FSD50K), their title, tags or labels, best first (`_found`, which `how` is for). When fewer than FULL_MATCHES
+    files hold every word, the list goes on with those holding some of them, each carrying `matched_words`; otherwise it ends with those of them that are starred.
+    After those that hold every word by themselves come the sounds of a game that `text` calls by its name.
+
+    Commas part several names that one sound may go by. What holds one of them in full makes one list: what the person starred, what else they put in, then the others,
+    each time in turn the best of each name, the second of each and so on, none twice, each carrying the name that it goes by as `sought`. Names that nothing holds
+    in full share a turn for the best FEW_OF_A_NAME each that hold some of them (`_in_part`): with 40 clangs for 'iron gate, metal clang', the gate that was wanted is one of those.
+
+    `passing` keeps only files that no screen speaks against (`screened`), and `min_seconds` and `max_seconds` bound the length."""
+    names = names_in(text)
+    among = [f for f in index['files'] if not (passing and screened(index, f)) and (min_seconds is None or f.get('seconds', 0.0) >= min_seconds)
+             and (max_seconds is None or f.get('seconds', 0.0) <= max_seconds)]
+    how['games'] = _games(index)
+    in_part = functools.partial(_in_part, index, how.get('project', ''))
+    if len(names) < 2:
+        full, of_game, some = _found(index, among, names[0] if names else text, **how)
+        return full + of_game + [f for _, f in in_part([(text, some)], len(full) < FULL_MATCHES)]
+    found = [(name, *_found(index, among, name, **how)) for name in names]
+    key = lambda f: (f['library'], f['file'])
+    whole, seen, out = {key(f) for _, *both, _ in found for files in both for f in files}, set(), []          # what holds one of the names in full is told of by that one
+
+    def in_turn(columns):
+        columns = [iter(column) for column in columns]
+        while columns:
+            for column in columns[:]:
+                name, f = next(((name, f) for name, f in column if key(f) not in seen), (None, None))
+                if f is None:
+                    columns.remove(column)
+                else:
+                    seen.add(key(f))
+                    out.append(dict(f, sought=name))
+
+    for whose in (0, 1):
+        in_turn([[(name, f) for f in full if _whose(index, f) == whose] for name, full, _, _ in found])
+    columns, lacking = [[(name, f) for f in full] for name, full, _, _ in found], [i for i, (_, full, _, _) in enumerate(found) if not full]
+    if lacking:
+        columns[lacking[0]] = in_part([(found[i][0], found[i][3]) for i in lacking], True, whole)[:FEW_OF_A_NAME * len(lacking)]
+    in_turn(columns)
+    in_turn([[(name, f) for f in of_game] for name, _, of_game, _ in found])
+    in_turn([in_part([(name, some) for name, _, _, some in found], len(whole) < FULL_MATCHES, whole)])
+    return out
+
+
+def _in_part(index, project, names, every, whole=()):
+    """[(name, recording)] of those that hold some of the words of one name, or of several that one sound may go by, best first: (name, what `_found` gives of those) each. All, or if not `every` those that
+    are starred; none of `whole`. A recording counts for all that it holds of all the names, each word for how rare it is, and half where only the tags hold it: in 'tennis ball, ball bounce, rubber ball' a ball counts three times. And of those that hold
+    the same words each counts a little less than the one before it (NEXT_COUNTS), so that the other words have their turns: 'rubber ball' had given everything of rubber, the rarer word, before any ball.
+    A star lifts none of these, since what is searched for comes before what is liked. `name` is the one that it holds the most of."""
+    held, alike, goes_by, key = {}, {}, {}, lambda f: (f['library'], f['file'])
+    for i, (_, some) in enumerate(names):
+        for matched, counts, rank, clean, f in some:
+            if (every or is_starred(index, f)) and key(f) not in whole:
+                held.setdefault(key(f), []).append((counts, -i, matched, rank, clean, f))
+    for one, its in held.items():
+        _, i, _, rank, clean, f = max(its, key=lambda of_name: of_name[:2])
+        goes_by[one] = names[-i][0], rank
+        alike.setdefault((sum(counts for counts, *_ in its), frozenset((i, word) for _, i, matched, *_ in its for word in matched)), []).append((rank, clean, f))
+    turns = [(-round(counts * NEXT_COUNTS ** turn, 9), goes_by[key(f)][1], f) for (counts, _), rows in alike.items() for turn, f in enumerate(_banded(rows, project))]
+    return [(goes_by[key(f)][0], f) for f in _cuts_first([f for *_, f in sorted(turns, key=lambda row: row[:2])])]
+
+
+def _whose(index, entry):
+    """0 for what the person starred, 1 for what else they put into their library, 2 for a stranger's."""
+    return 0 if is_starred(index, entry) else 1 if is_own(entry) else 2
+
+
+def _games(index):
+    """The packs of a library that came out of a game which this skill made sounds for."""
+    return {f['library'] for f in index['files'] if isinstance(f.get('record'), dict)}
+
+
+def _called_after(index, name, games):
+    """What the name and the title of a pack say of the sounds in it. A set that somebody sells is called after what is in it. One of the `games`, which what this skill made in it came out of, is called
+    after the game: with all of 'paper-kites' in it, a search for paper gave its door, its bell and its steps. And a dataset's title is no word of any of its recordings."""
+    return () if name in games else (name, index['packs'].get(name, {}).get('title', '')) if is_own({'library': name}) else (name,)
+
+
+def _found(index, among, text, exclude=(), project='', games=()):
+    """(The files `among` those of `index` that hold every word of `text`, those of its `games` that do with the name of their game when `text` has the whole of it, and of those that hold some of them
+    (which words, how much these count, its rank, how clean, the file) for `_in_part`.) Best first: those that the person has starred;
+    then what else they put into the library themselves;
+    then, of the others, those that pass the screens, which are made for strangers' recordings; then, unless a word asks for music, all but those labelled only as music or instruments; then
     those whose name, title and labels hold the small words of the search too, which say something after all in 'breathing in' and 'fly by'; then
     those whose labels and title name every word, a match in both before one in the title or the labels; then those with the
     fewest words that only their tags hold, since people tag a recording with whatever goes with it; then
     the cleanest (the range between body and noise floor) in bands of CLEAN_BAND_DB, in an order of this `project`'s own
-    within each band, so that two games do not start from the same recordings. `passing` keeps only files that passed the
-    screens (files without screens always pass), `exclude` rules out files holding any of its words, and `min_seconds` and
-    `max_seconds` bound the length. When fewer than FULL_MATCHES files hold every word, the list goes on with those holding
-    some of them, each carrying `matched_words`: first those whose missing words are common ones, since a gate that is not
-    said to be of metal is nearer to a metal gate than a metal pipe is."""
+    within each band, so that two games do not start from the same recordings. `exclude` rules out files holding any of its words.
+    Of those holding some words a rare word counts more, since a gate that is not said to be of metal is nearer to a metal gate than a metal pipe is."""
     words, typed, holds = _sought(text), _words(text), _holder(text)
     holds_typed = _holding(typed) if len(typed) > len(words) else None
     if not words:                                        # no word it can read: nothing matches, rather than everything
-        return []
+        return [], [], []
     ruled_out = set().union(*[_forms(w) for e in exclude for w in _sought(e)]) if exclude else set()
     asks_for_music = any(_forms(word) & MUSIC_WORDS for word in words)
-    full, some, searched, holding = [], [], 0, Counter()
-    for f in index['files']:
-        if passing and f.get('screen'):
-            continue
-        seconds = f.get('seconds', 0.0)
-        if (min_seconds is not None and seconds < min_seconds) or (max_seconds is not None and seconds > max_seconds):
-            continue
-        pack = index['packs'].get(f['library'], {})
-        held = set()
-        for field in (f['file'], f['library'], pack.get('title', ''), f.get('title', ''), *f.get('tags', []),
-                      *f.get('labels', [])):
-            held.update(_words(field))
-        matched = holds(held)
-        searched += 1
+    full, of_game, some, holding, asked = [], [], [], Counter(), {}
+    after = {name: _called_after(index, name, games) for name in {f['library'] for f in among}}
+    for game in games:
+        for its in (_words(game), _words(index['packs'].get(game, {}).get('title', ''))):
+            if its and len(_holding(its)(set(typed))) == len(its):
+                asked[game] = asked.get(game, set()) | holds(set(its))
+    for f in among:
+        its_pack = after[f['library']]
+        matched = holds(set().union(*map(_told, _says(f, its_pack))))
         holding.update(matched)
-        if not matched:
+        by_name = f['library'] in asked and len(matched) < len(words) == len(matched | asked[f['library']])
+        if not (matched or by_name):
             continue
         # a class such as Chicken_and_rooster names two things: leaving out one must not leave out the other, and leaving out both does
         plain = [label for label in f.get('labels', []) if '_and_' not in label or all(ruled_out & set(_words(part)) for part in label.split('_and_'))]
-        its_pack = () if f['library'].startswith('fsd50k-') else (f['library'], pack.get('title', ''))  # a dataset's title
-        whole = {w for field in (f['file'], *its_pack, f.get('title', ''), *f.get('tags', []), *plain)     # is not about the sound
-                 for w in _words(field)}
+        whole = {w for field in (f['file'], *(its_pack if is_own(f) else ()), f.get('title', ''), *f.get('tags', []), *f.get('own_tags', []), *plain) for w in _told(field)}
         if ruled_out & whole:
             continue
-        labels = {w for label in f.get('labels', []) for w in _words(label)}
-        named = set(_words(f.get('title', ''))) | set(_words(f['file']))
+        theirs_of_it = {w for tag in f.get('own_tags', []) for w in _told(tag)}
+        labels = theirs_of_it | {w for label in f.get('labels', []) for w in _told(label)}
+        named = {*_told(f.get('title', '')), *_told(f['file'])}
         in_title, in_labels = holds(named), holds(labels)
         place = -1 if holds_typed and len(holds_typed(named | labels)) == len(typed) else 0 if in_title == in_labels == matched else 1 if in_title == matched else 2 if in_labels == matched else 3 + len(matched - in_title - in_labels)
-        rank = (bool(f.get('screen')), not asks_for_music and _only_music(f), place)
+        rank, theirs = (screened(index, f), not asks_for_music and _only_music(f), place), _whose(index, f)
         clean = min(float((f.get('measures') or {}).get('range_db') or 0.0), CLEAN_RANGE_DB)
-        said = {word.rstrip('0123456789') for word in named}                                              # 'Fan Off01'
-        if len(matched) == len(words) and not any(OPPOSITES.get(word) in said and word not in said for word in typed):
-            full.append((rank, clean, f))
+        said = {word.rstrip('0123456789') for word in named | theirs_of_it}                               # 'Fan Off01'
+        if by_name:
+            of_game.append(((theirs, *rank), clean, f))
+        elif len(matched) == len(words) and not any(OPPOSITES.get(word) in said and word not in said for word in typed):
+            full.append(((theirs, *rank), clean, f))
         else:
-            some.append((matched, rank, clean, dict(f, matched_words=[words[i] for i in sorted(matched)])))
-    found = _banded(full, project)
-    if len(found) >= FULL_MATCHES or not some:
-        return found
-    rare = [math.log2(searched / max(holding[i], searched / RARE, 1)) for i in range(len(words))]
-    return found + _banded([((sum(rare[i] for i in range(len(words)) if i not in matched), *rank), clean, f) for matched, rank, clean, f in some], project)
+            some.append((matched, in_title | in_labels, rank, clean, dict(f, matched_words=[words[i] for i in sorted(matched)])))
+
+    rare = [math.log2(len(among) / max(holding[i], len(among) / RARE, 1)) for i in range(len(words))] if some else []
+    return _banded(full, project), _banded(of_game, project), [(matched, sum(rare[i] * (1 if i in outright else BY_TAG) for i in matched), *row) for matched, outright, *row in some]
+
+
+def made_of(row):
+    """A row of a game's record and those of what its sound was made of, however far in."""
+    parts = row['parts'] if isinstance(row.get('parts'), list) else [row.get('origin')]
+    return [row] + [one for part in parts if isinstance(part, dict) for one in made_of(part)]
+
+
+def clips_in(rows):
+    """The recordings, PACK/FILE for those of a library, that the sounds of these rows of a game's record are made from, however far back."""
+    return {one['clip'] for row in rows for one in made_of(row) if isinstance(one.get('clip'), str)}
+
+
+def _cuts_first(files):
+    """Puts what was cut from a recording for a game before that recording, where it came behind it: it is the same sound, as the person had it."""
+    at = {f"{f['library']}/{f['file']}": i for i, f in enumerate(files)}
+    place = lambda i, f: min([i, *(at[clip] - 0.5 for clip in (clips_in([f['record']]) if isinstance(f.get('record'), dict) else ()) if clip in at)])
+    return [f for _, f in sorted(enumerate(files), key=lambda one: place(*one))]
 
 
 def labels(index, passing=False):
-    """{class: how many recordings carry it} over the library (FSD50K's labels), of those that pass the screens if `passing`."""
-    return dict(sorted(Counter(label for f in index['files'] if not (passing and f.get('screen'))
+    """{class: how many recordings carry it} over the library (FSD50K's labels), of those that no screen speaks against if `passing`."""
+    return dict(sorted(Counter(label for f in index['files'] if not (passing and screened(index, f))
                                for label in f.get('labels', [])).items()))
 
 
 def matched_tags(entry, text):
     """The tags that brought a recording into a search when its name, title and labels do not hold the word."""
-    shown = {w for field in (entry['file'], entry.get('title', ''), *entry.get('labels', [])) for w in _words(field)}
+    text = entry.get('sought', text)
+    shown = {w for field in (entry['file'], entry.get('title', ''), *entry.get('own_tags', []), *entry.get('labels', [])) for w in _told(field)}
     held = _holder(text)(shown)
     wanted = [_forms(word) for i, word in enumerate(_sought(text)) if i not in held]
-    return [t for t in entry.get('tags', []) if any(forms & set(_words(t)) for forms in wanted)]
+    return [t for t in entry.get('tags', []) if any(forms & set(_told(t)) for forms in wanted)]
 
 
 def decode(path, ffmpeg=None, about=None):
@@ -1214,6 +1504,7 @@ class Library:
             return self.done[key]
         path, entry = self.checked(library, file)
         x, rate = decode(path, self.ffmpeg)
+        self.same(library, file, _sha256(path.read_bytes()))         # once more: another program may have laid something else there since
         level = np.max(np.abs(x), axis=1, initial=0.0)
         self.sounding[library, file] = level > SILENT * np.max(level, initial=0.0), rate
         if rate != RATE:
@@ -1255,6 +1546,8 @@ class Library:
             out['recording'] = entry['title']
         if entry.get('from'):                                        # what the person had written down of it
             out['from'] = entry['from']
+        if was := licences.taken_back(entry):                        # by which a game that has it is put right, and none that has another library's of that name
+            out['was'] = was
         return {k: licences.one_line(v) if isinstance(v, str) else v for k, v in out.items()}
 
 
@@ -1266,14 +1559,14 @@ def opened(folder, held, ffmpeg=None):
     return held[top]
 
 
-def lies_in(path, held, sha256):
-    """What its library says of a recording that is named by where it lies, as `Library.provenance` has it, or None for a file of no library: as it is named and where
-    it truly lies, for a library may be behind a link, and a pack of it too. SampleError when it is not the one that came into it. `held` as for `opened`."""
+def lies_in(path, held, data):
+    """(the library, its name in it as (pack, file)) of a recording that is named by where it lies, or None for a file of no library: as it is named and where
+    it truly lies, for a library may be behind a link, and a pack of it too. SampleError when it is not the one that came into it. `data()` gives its bytes, `held` as for `opened`."""
     for path in dict.fromkeys((Path(os.path.realpath(path)), Path(os.path.abspath(path)))):
         top = path.parent.parent
         if top not in held:
             held[top] = opened(top, held) if _is_list(INDEX, (top / INDEX).read_bytes) else Library([])         # as good as every folder has none
         if key := held[top].lying.get(f'{path.parent.name}/{path.name}'.casefold()):
-            held[top].same(*key, sha256)
-            return held[top].provenance(*key)
+            held[top].same(*key, _sha256(data()))
+            return held[top], key
     return None

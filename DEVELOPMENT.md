@@ -77,6 +77,9 @@ A release may publish packs of FSD50K's CC0 recordings, so that users need not f
    `skills/sound-effects/scripts/sfxlib/fsd50k.py` to that release and that sum, so that the skill fetches the packs and
    accepts no other index.
 4. `python tools/make_fsd50k_packs.py --list OUT` then writes `skills/sound-effects/assets/recordings`: tables with each
-   recording's entry and where its bytes lie in the parts, all read back and compared first. `sfx.py samples` searches them and
-   fetches by them what is not on the computer; `tests/test_catalogue.py` checks that they belong to the release named in step 3.
+   recording's entry, where its bytes lie in the parts and what it holds, all read back and compared first. `sfx.py samples`
+   searches them and fetches by them what is not on the computer; `tests/test_catalogue.py` checks that they belong to the
+   release named in step 3. What a recording holds is told in the terms of `fit`, so after a change of how that cuts
+   (`sfxlib/clips.py`, `sfxlib/shapes.py`) write it anew: `python tools/make_fsd50k_packs.py --shapes LIB`, from a library that
+   holds the release's recordings.
    A recording that has to go is added to `WITHDRAWN` in `fsd50k.py`, which takes it out of the list at once.

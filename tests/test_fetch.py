@@ -179,6 +179,49 @@ class Bringing(Case):
         self.assertEqual(self.index(), samples.load_index(other))
         self.whole(*self.rows)
 
+    def test_the_persons_star_and_words_outlive_every_way_a_recording_comes_again(self):
+        self.bring('fsd50k-eval/103', 'fsd50k-dev/201')
+        index = self.index()
+        marks = {'starred': True, 'own_tags': ['cellar']}
+        for row in index['files']:
+            row.update(marks)
+        samples._write_index(self.library, index)
+        kept = lambda: {f"{f['library']}/{f['file']}": {k: f.get(k) for k in marks} for f in self.index()['files'] if f.get('starred')}
+        want = {'fsd50k-eval/103': marks, 'fsd50k-dev/201': marks}
+        (self.library / 'fsd50k-eval' / '103.wav').rename(self.library.parent / 'away.wav')
+        self.bring('fsd50k-eval/103')
+        self.assertEqual(kept(), want)
+        fsd50k.add_packs(self.release, self.library, log=lambda m: None)
+        self.assertEqual(kept(), want)
+
+    def test_the_persons_star_outlives_the_whole_set_from_the_dataset(self):
+        raw = helpers.scratch('fetch_marks_dataset')
+        data.dataset(raw, data.three_clips())
+        library = raw / 'library'
+        fsd50k.add(raw, library, 'eval', check_md5=False, log=lambda m: None)
+        index = samples.load_index(library)
+        index['packs']['fsd50k-eval']['status'] = fsd50k.PACK_STATUS              # as if a few of them had been fetched
+        index['files'][0].update(starred=True, own_tags=['cellar'])
+        samples._write_index(library, index)
+        fsd50k.add(raw, library, 'eval', check_md5=False, log=lambda m: None)
+        rows = samples.load_index(library)['files']
+        self.assertEqual([(f.get('starred'), f.get('own_tags')) for f in rows], [(True, ['cellar'])] + [(None, None)] * (len(rows) - 1))
+
+    def test_what_is_fetched_can_be_starred_at_once(self):
+        starred = lambda: [f['file'] for f in self.index()['files'] if f.get('starred')]
+        code, said = told('--library', self.library, '--fetch', 'fsd50k-eval/103', 'fsd50k-eval/104', '--star', 'fsd50k-eval/104')
+        self.assertEqual((code, starred()), (0, ['104']), said)
+        told('--library', self.library, '--fetch', 'fsd50k-dev/201', '--star')
+        self.assertEqual(starred(), ['201', '104'])
+
+    def test_one_that_is_taken_out_is_fetched_again(self):
+        self.bring('fsd50k-eval/103', 'fsd50k-eval/104', 'fsd50k-dev/201')
+        code, said = told('--library', self.library, '--drop', 'fsd50k-dev/201', 'fsd50k-eval/104')
+        self.assertEqual((code, {name: pack['files'] for name, pack in self.index()['packs'].items()}), (0, {'fsd50k-eval': 1}), said)
+        self.assertRegex(said, '--fetch fsd50k-dev/201$')
+        self.bring('fsd50k-dev/201', 'fsd50k-eval/104')
+        self.whole('fsd50k-dev/201', 'fsd50k-eval/103', 'fsd50k-eval/104', left=[f'.sfx-trash/{name}' for name in ('.gdignore', 'index.json', 'fsd50k-dev/201.wav', 'fsd50k-eval/104.wav')])
+
     def test_the_whole_set_from_the_dataset_can_still_follow(self):
         self.bring('fsd50k-eval/103')
         raw = self.library.parent / 'raw'
@@ -971,6 +1014,7 @@ class Command(Case):
         self.whole('fsd50k-eval/103', 'fsd50k-dev/201', 'fsd50k-dev/202')
         for words in ('3 recordings', str(self.library), self.server.url, 'clip 103', '--events'):
             self.assertIn(words, out)
+        self.assertEqual(len(re.findall(r"(?m)^  fsd50k-\w+/\d+  0\.40 s  'clip \d+'  0\.0\d MB; one sound of 0\.40 s$", out)), 3, out)
 
     def test_its_json_is_for_programs(self):
         err = io.StringIO()

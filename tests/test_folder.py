@@ -751,8 +751,8 @@ class Writing(InAFolder):
                 {'library': 'oak', 'file': who, 'licence': 'CC-BY-4.0', 'author': who} for who in listed.values()]}), encoding='utf-8')
             with self.subTest(name):
                 for path, who in listed.items():
-                    self.assertEqual([one['author'] for one in folder.terms(out / path, None, {})['owed']], [who], path)
-                self.assertEqual([one['author'] for one in folder.terms(out / 'sfx/knock.wav', None, {})['owed']], ['Cas'])       # that name is no other file's: this one, called otherwise since
+                    self.assertEqual([one['author'] for one in folder.answer(out / path, lambda: b'', {}, {})['owed']], [who], path)
+                self.assertEqual([one['author'] for one in folder.answer(out / 'sfx/knock.wav', lambda: b'', {}, {})['owed']], ['Cas'])       # that name is no other file's: this one, called otherwise since
             (out / name).unlink()
 
     def test_a_sound_is_known_by_what_it_is_where_its_name_says_nothing(self):

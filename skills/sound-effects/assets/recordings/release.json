@@ -41,6 +41,7 @@
  "tables": [
   "fsd50k-eval-1.csv",
   "fsd50k-eval-2.csv",
+  "fsd50k-eval-3.csv",
   "fsd50k-dev-1.csv",
   "fsd50k-dev-2.csv",
   "fsd50k-dev-3.csv",

@@ -86,7 +86,7 @@ class NarrowConsole(unittest.TestCase):
 
 
 def _row(name, title, tags, labels, seconds, range_db, screen=()):
-    return {'library': 'pack', 'file': name, 'title': title, 'tags': list(tags), 'labels': list(labels), 'seconds': seconds,
+    return {'library': 'fsd50k-dev', 'file': name, 'title': title, 'tags': list(tags), 'labels': list(labels), 'seconds': seconds,
             'channels': 1, 'measures': {'range_db': range_db, 'peak_db': -3.0}, 'screen': list(screen)}
 
 
@@ -114,7 +114,7 @@ class Searching(unittest.TestCase):
     ruled out."""
 
     def index(self):
-        return {'packs': {'pack': {'title': 'Pack', 'licence': 'CC0-1.0', 'files': 5}}, 'files': [
+        return {'packs': {'fsd50k-dev': {'title': 'Pack', 'licence': 'CC0-1.0', 'files': 5}}, 'files': [
             _row('1', 'old door', ['creak'], ['Door'], 4.0, 20.0),
             _row('2', 'door slam', ['heavy'], ['Door'], 2.0, 35.0),
             _row('3', 'creaky gate', ['door', 'wood'], ['Squeak'], 9.0, 40.0),

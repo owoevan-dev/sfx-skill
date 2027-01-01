@@ -53,7 +53,7 @@ def _print_flags(report):
 
 def _print_level(folder):
     """The render's loudness target, the file that set it and the files the limiter took the most from."""
-    resolved = json.loads((Path(folder) / 'resolved.json').read_text(encoding='utf-8'))
+    resolved = json.loads((Path(folder) / 'resolved.json').read_text(encoding='utf-8-sig'))
     level = resolved['level']
     if level.get('target_lufs') is not None:
         has_loops = any(s.get('use') == 'loop' for s in resolved['sounds'])
@@ -155,3 +155,40 @@ def _print_traits(report):
     print('  LUFS: what the level step matched (loudest 200 ms; integrated for a loop). moment: the loudest 400 ms, to compare a '
           "loop's loud moments with the one-shots. plr dB, centroid Hz, active s, attack and decay ms; small: dB left at 400 Hz "
           'and above, roughly what a phone plays; bands: % of the energy in sub, low, low-mid, mid, high-mid and high.')
+
+
+NAMED = 8                           # how many names a line of names holds
+# The guide has it too, and by the end of a job a small model has forgotten it.
+ASK = 'Ask in your answer, if the person said that they like a sound: "Shall I star it for your later games?" (after a yes: samples --star FILE)'
+
+
+def _names(names):
+    return ', '.join(names[:NAMED]) + (f' and {len(names) - NAMED} more' if len(names) > NAMED else '')
+
+
+def _tell_of_stars(used, same, instead, how):
+    """Two sentences for the agent's answer, from [(a sound, PACK/FILE)]: on those that went in and have the person's star or are of the `same` recording as one that has it, and on those of the same kind that have
+    it and could have gone in; `how`: by which way. As the person would read them: told in other words what to say, seven of seventeen agents left it out, and two of sixteen since."""
+    pairs = lambda rows: _names([f'{name} ({its})' for name, its in dict.fromkeys(rows)])
+    if used or same:
+        print(f'Say in your answer: "I used what you had starred: {pairs([*used, *((name, f"cut from the same recording as {its}") for name, its in same)])}"')
+    if instead:
+        print(f'Say in your answer: "You have starred one of this kind, and it can go in instead: {pairs(instead)}" ({how})')
+
+
+class Fault(ValueError):
+    """What is wrong with one of the things asked for."""
+
+
+def _tokens(args, asked):
+    """What is asked for: the command's own words, then the lines of each --list, in the coding that a shell gave it (Windows PowerShell's `>` writes UTF-16)."""
+    out = list(asked)
+    for path in args.list or ():
+        try:
+            text = samples.text_of(Path(path).read_bytes(), 'strict')
+        except OSError as error:
+            raise Fault(f'{path}: {error.strerror}') from None
+        except UnicodeDecodeError:
+            raise Fault(f'{path}: neither UTF-8 nor UTF-16: save it as UTF-8') from None
+        out += [line.strip('"') for line in map(str.strip, text.splitlines()) if line and not line.startswith('#')]
+    return out

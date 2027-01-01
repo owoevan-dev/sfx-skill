@@ -24,7 +24,9 @@ Reading a pack's files. Which licence holds is the person's to say; this only ho
 contradict a free licence: restrictions, terms of a licence this module does not know, a Creative Commons name without a
 version, a free licence mentioned without being granted ('not public domain'). These patterns are this skill's own and
 cannot understand a licence, so they never grant one: they only stop an import until the person has seen the lines."""
+import hashlib
 import re
+import unicodedata
 
 FREE = ('CC0-1.0', 'public domain', 'own', 'Unlicense')
 _VERSIONS = ('1.0', '2.0', '2.5', '3.0', '4.0')
@@ -83,10 +85,12 @@ _REFUSING = r"(?:do not|don.t|may not|must not|cannot|can.t|not allowed to|prohi
 _DOUBTS = [
     ('all rights reserved', re.compile(r'all rights reserved', re.I)),
     ('non-commercial', re.compile(r'\bnon[- ]?commercial\b|\bnot? (?:for |to be used for |for any )?commercial\b|'
-                                  r'personal[- ]use[- ]only|(?:only|solely) for personal', re.I)),
+                                  r'personal[- ]use[- ]only|(?:only|solely) for personal|'
+                                  r'\bcommercial (?:use|usage|purposes?|projects?|products?|games?)(?: of [\w ]{1,30}?)?[ :-]+(?:(?:is|are) )?(?:\w+ly )?'
+                                  r'(?:prohibited|forbidden|not (?:\w+ly )?(?:allowed|permitted))\b', re.I)),
     ('no derivatives', re.compile(r'\bno[- ]?deriv\w*|' + _REFUSING + r'(?:modify|alter|adapt|edit|remix|change)\b',
                                   re.I)),
-    ('no redistribution', re.compile(_REFUSING + r'(?:re-?distribut\w*|re-?sell\w*|sell|resale|re-?upload\w*|'
+    ('no redistribution', re.compile(_REFUSING + r'(?:re-?distribut\w*|re-?sell\w*|sell|(?:re-?)?sold|resale|re-?upload\w*|'
                                      r're-?packag\w*|sub-?licen[cs]\w*)\b|\bnot for (?:re-?)?sale\b|'
                                      r'\bno (?:re-?distribution|resale)\b', re.I)),
     ('AI or machine-learning terms', re.compile(r'machine[- ]learning|artificial intelligence|generative|neural net',
@@ -102,6 +106,11 @@ _COVERED = {'non-commercial': 'non-commercial', 'no derivatives': 'no-derivative
 _LEGAL_CODE_SAYS = ('no redistribution', 'no derivatives')
 _LEGAL_SECTIONS = re.compile(r'\b(?:definitions|term and termination|disclaimer|limitation|license grant|'
                              r'statement of purpose|public license fallback)\b', re.I)
+
+
+def plain(text):
+    """A text with the hyphens, the spaces and the wide letters of a web page or a PDF as the ones that the patterns here have."""
+    return re.sub('[\u2010-\u2015\u2212]', '-', re.sub('[\u00ad\u200b-\u200d\u2060\ufeff]', '', unicodedata.normalize('NFKC', str(text))))
 
 
 def conditions(licence):
@@ -125,7 +134,7 @@ def usable(licence):
 
 def normalize(text):
     """A licence the person named, as this module's name, or None when it is not recognised."""
-    t = re.sub(r'[\s_]+', ' ', str(text or '').strip()).lower()
+    t = re.sub(r'[\s_]+', ' ', plain(text or '').strip()).lower()
     simple = {'cc0': 'CC0-1.0', 'cc0-1.0': 'CC0-1.0', 'cc0 1.0': 'CC0-1.0', 'creative commons zero': 'CC0-1.0',
               'public domain': 'public domain', 'public-domain': 'public domain', 'pd': 'public domain',
               'own': 'own', 'mine': 'own', 'my own': 'own', 'unlicense': 'Unlicense', 'other': 'other',
@@ -172,7 +181,7 @@ def detect(text):
     dedication, so its legal text's words on the public domain are not a second licence."""
     found, seen = [], set()
     for line in _lines(text):
-        for licence, granted in _read_line(line)[0]:
+        for licence, granted in _read_line(plain(line))[0]:
             if granted and licence not in seen:
                 seen.add(licence)
                 found.append((licence, line[:200]))
@@ -198,7 +207,7 @@ def doubts(text):
     asks = {c for licence, _ in detect(text) for c in conditions(licence)}
     out, seen = [], set()
     for line in _lines(text):
-        hits, rest = _read_line(line)
+        hits, rest = _read_line(plain(line))
         kinds = ['an unclear mention of a licence' for _, granted in hits if not granted]
         kinds += [kind for kind, rx in _DOUBTS if rx.search(rest) and _COVERED.get(kind) not in asks
                   and not (legal and kind in _LEGAL_CODE_SAYS)]
@@ -207,6 +216,15 @@ def doubts(text):
                 seen.add(kind)
                 out.append((kind, line[:200]))
     return out
+
+
+def against(text, licence):
+    """What a person's own words of a sound say that this licence does not: the licences they name, where it is none of them, or what they forbid; [] where nothing speaks against it. What else
+    was said, who recorded it or what made it, is for a person to read."""
+    named = [name for name, _ in detect(text)]
+    if named:
+        return [] if licence in named or licence in FREE and all(name in FREE for name in named) else named
+    return [kind for kind, _ in doubts(text) if licence != 'other' and kind != 'AI or machine-learning terms' and _COVERED.get(kind) not in conditions(licence)]
 
 
 def clash(names):
@@ -237,6 +255,17 @@ def one_line(text):
     return re.sub('[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]+', ' ', str(text))
 
 
+def claim(row):
+    """Under what and by whom a recording is said to be, as a short sum: so a record knows again what the person has taken back, and repeats no name."""
+    return hashlib.sha256('\n'.join(one_line(row.get(k) or '') for k in ('licence', 'author')).encode('utf-8', 'replace')).hexdigest()[:16]
+
+
+def taken_back(row):
+    """What was said of a recording in a library before the person put it right there, each as `claim` has it, the last first; [] where a row has none of these."""
+    was = row.get('was')
+    return [one for one in was if isinstance(one, str)] if isinstance(was, list) else []
+
+
 def credit(rec):
     """A credit line for one recording (provenance as render.py records it): its title, creator and source, its licence
     with the licence's address, and that it was changed, as CC BY asks, but for one that is marked as `unchanged`."""
@@ -261,12 +290,15 @@ def _what_each_file_asks(recordings, sounds):
     return out
 
 
-def note(recordings, sounds=(), changed=()):
+def note(recordings, sounds=(), changed=(), moved=None):
     """What the sounds made with these recordings carry, for the audition page and export manifests; with the render's
-    `sounds`, which of them use a recording that asks for something, and with the files that somebody `changed` since, that it may not hold for them."""
+    `sounds`, which of them use a recording that asks for something, with the files that somebody `changed` since, that it may not hold for them, and with those that hold the sound of another by now
+    (`moved`: {file: that one}), whose credit they have."""
     names = ', '.join(name.split('/')[-1] for name in changed)
     since = f'Changed since they were rendered, so what is written down of them (how they were made, whom to credit) may not hold: {names}.' if names else ''
-    return ' '.join(filter(None, [_note(recordings, sounds), since]))
+    said = '; '.join(one_line(f"{r.get('library')}/{r.get('file')}: {r['from']}") for r in recordings if r.get('from'))
+    others = '; '.join(f"{name.split('/')[-1]} holds what was rendered as {of.split('/')[-1]}" for name, of in (moved or {}).items())
+    return ' '.join(filter(None, [_note(recordings, sounds), f'What the person had said of them: {said}.' if said else '', since, f'Changed about since they were rendered, and credited as what they are now: {others}.' if others else '']))
 
 
 def _note(recordings, sounds):

@@ -31,15 +31,12 @@ of under 2 GiB, with an index naming each part's SHA-256 and each recording's en
 version), and `add_packs` imports them. The full set from Zenodo can still follow them."""
 import csv
 import hashlib
-import http.client
 import io
 import json
 import os
 import re
 import struct
 import time
-import urllib.error
-import urllib.request
 import zipfile
 import zlib
 from pathlib import Path
@@ -252,17 +249,18 @@ def download(folder, which='eval', opener=None, sleep=time.sleep, log=print):
         return wanted
 
 
-class _StaysOnHttps(urllib.request.HTTPRedirectHandler):
-    """Redirects followed as urllib follows them, but not from an https address to one without it."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if req.type == 'https' and not newurl.lower().startswith('https:'):
-            raise FSD50KError('the server sends the request on to an address without https, and it was not followed: try another network')
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
 def _urlopen(url, headers, timeout=60):
-    return urllib.request.build_opener(_StaysOnHttps).open(urllib.request.Request(url, headers=headers), timeout=timeout)
+    import urllib.request                          # here, as wherever something is fetched: no other command has to wait for what speaks to a network
+
+    class StaysOnHttps(urllib.request.HTTPRedirectHandler):
+        """Redirects followed as urllib follows them, but not from an https address to one without it."""
+
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            if req.type == 'https' and not newurl.lower().startswith('https:'):
+                raise FSD50KError('the server sends the request on to an address without https, and it was not followed: try another network')
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    return urllib.request.build_opener(StaysOnHttps).open(urllib.request.Request(url, headers=headers), timeout=timeout)
 
 
 def _read_all(resp):
@@ -274,6 +272,7 @@ def _read_all(resp):
 
 def _answer(opener, url, what):
     """All that `url` answers; FSD50KError when it ends early."""
+    import http.client
     try:
         return _read_all(opener(url, {}))
     except http.client.HTTPException as error:
@@ -301,6 +300,7 @@ def _fetch(opener, url, folder, name, size, log, sleep=time.sleep, good=None):
     from the bytes already there, waiting longer each time nothing arrived; after ATTEMPTS tries in a row that came no
     further than one before them (each may start over, behind a proxy that ignores ranges) it stops, keeping the part for
     the next run, and after as many whole files that were damaged, whatever came between them."""
+    import http.client
     part = folder / f'{name}.part'
     if is_link(part):
         raise FSD50KError(f'{part} is a link, and a download does not write through one: move it away and run this again')
@@ -696,7 +696,8 @@ def _add_locked(folder, library, which, check_md5, log):
         'licence': 'CC0-1.0', 'page': PAGE, 'archive_sha256': None,
         'status': 'verified' if check_md5 else 'unchecked', 'files': len(rows), 'passing': passing}
     others = [r for r in index['files'] if r['library'] != pack_id]         # a release pack's entries are among the new
-    index['files'] = sorted(others + rows, key=lambda r: (r['library'], r['file']))
+    was = {r['file']: r for r in index['files'] if r['library'] == pack_id}
+    index['files'] = sorted(others + [samples.with_marks(r, was.get(r['file'])) for r in rows], key=lambda r: (r['library'], r['file']))
     samples._write_index(library, index)
     return {'pack': pack_id, 'status': index['packs'][pack_id]['status'], 'files': len(rows), 'passing': passing,
             'folder': str(out)}
@@ -733,6 +734,8 @@ def read_pack_index(folder, expected=None):
 def _from_release(opener):
     """The opener for a release's own files: a file the release no longer holds (RELEASE_GONE) stops the download and
     says what to do; every other failure is handled as before (a part is retried and resumed)."""
+    import urllib.error
+
     def opened(url, headers):
         try:
             return opener(url, headers)

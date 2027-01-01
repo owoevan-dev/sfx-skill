@@ -42,13 +42,18 @@ def _by(sound, k):
     return dict(sound, params=dict(given, **{p.name: min(max(given[p.name] * inside, p.lo), p.hi) for p in times})), k / inside, (min(ends), max(ends))
 
 
+def has_room(recipe, values):
+    """Whether a recipe lays what it makes in a room of its own."""
+    return 'room' in recipes.get(recipe).build(dict(values, seconds=1.0)).get('chain', {})
+
+
 def _written(sound, seed, variant=0, slower=1.0, dry=False):
-    """(one variant of the sound as it is to be played, the recipe's values in it)."""
+    """(one variant of the sound as it is to be played, the recipe's values in it): without its own room where it is `alone`, to be laid in another."""
     spec, _, values = variants.spec_for(sound, seed, variant)
     if slower != 1.0:
         spec = variants.slower(spec, slower)
-    if dry:
-        spec = dict(spec, chain={k: v for k, v in spec['chain'].items() if k not in AFTER})
+    if dry or sound.get('alone'):
+        spec = dict(spec, chain={k: v for k, v in spec['chain'].items() if k not in (AFTER if dry else {'room'})})
     return spec, values
 
 
@@ -143,7 +148,7 @@ def lasting(sound, seed, seconds, variant=0, how=None):
                 k *= (seconds / long) ** 1.1
             k = min(max(k, least), most)
         _, long, x, moved, slower = min(seen, key=lambda s: (s[1] < seconds - near, abs(s[1] - seconds)))            # what is over can be faded
-        if long <= seconds * (1 + FADE) or not AFTER & set(variants.spec_for(moved, seed, variant)[0]['chain']):
+        if long <= seconds * (1 + FADE) or not AFTER & set(_written(moved, seed, variant)[0]['chain']):
             break
     x, how = _holding(moved, seed, seconds, variant, slower, dry, x)
     return x, moved, how

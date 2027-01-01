@@ -25,6 +25,10 @@ HISS_SPREAD_DB, HISS_SHARE = 2.0, 0.12     # ... where at least this share of th
 HISS_LASTS = 500                   # ... for this many ms at least, or where it is there before the sound too: else it is the sound's own soft end
 SILENT_DB = -80.0                  # what lies under this (dBFS) is no sound at all, but digital silence and its dither
 HISS_FROM_DB = (SILENT_DB, -110.0) # hiss is looked for above that, and in a very quiet recording above digital silence alone
+RISE = 20                          # a strike comes up within so many ms, and it is where a sound starts, however much (ms) of these lies before it:
+NOISE_MS, NOISE_DB, EVEN_DB = 1000, 12.0, 6.0     # the recording's own noise, so far under the strike and, if it lasts longer than WAITED, FAINT_DB under the loudest: nothing in it stands out by more, and it is over the recording's quiet by OVER_HISS_DB at most
+FAINT_MS, FAINT_DB = 150, 30.0     # and whatever is as soft as that beside the strike
+LATE, WAITED = 5, 30               # less than the first (ms) is left as it is, and a strike that comes later than the second all the same is told of
 LEAD = 96                          # a clip starts 2 ms before its sound, and only those are faded
 AFTER = 240                        # and ends 5 ms after it
 FADE_OUT = 960                     # the last 20 ms fade: next to silence as a rule, and no click where a sound was cut
@@ -51,16 +55,24 @@ NO_WORSE, SAME = 0.2, 0.01         # of the places as alike as the best but for 
                                    # alike nowhere, and where a siren is the same again it is a double one beside that place
 BESIDE = RATE // 50                # and of those within this much of that one the most alike: a tick on a tick to the sample
 LEAST_LOOP_S = 0.3
+LEAST_FADE_S = 0.25                   # where a loop of a length asked for leaves less, its end fades into its start over this long, or an eighth of a short one
 HEEL_S = 0.17                      # single strikes are further apart than this: a heel and its toe are not, two steps of a run or two knocks are
 RUN_OF, RUN_S = 4, 2.0              # a part that holds four strikes or more in more than 2 s is a run of them
 ONE_TICK = 50                      # a clock's tick may be two clicks that lie no further apart than this (ms)
 STRIKES, BEAT, UNEVEN = 4, 4000, 0.08     # strikes come evenly when one to four of them make a beat of at most 4 s, and none is further off it than 8 % of it
 STEP, OFF_BEAT, REST = 10, 0.025, 1.5     # out of step: by more than 10 ms, 2.5 % of the beat and twice what is uneven inside; one of a beat and a half may be a rest: _rests
-ASIDE_DB = 12.0                    # strikes this far under the usual one may be no part of the beat, and a take this far under those cut with it a bounce or an echo
+ASIDE_DB = 12.0                    # strikes this far under the usual one may be no part of the beat, and what lies this far under what is near it is no sound of its own
+TOLD = 8                           # how many parts of a clip a line names
+NAMED = 6                          # ... and how many of the best of a recording a search names
+GROUPS = 16                        # up to this many takes a search tells that they are groups
+CLICK_MS = 20                      # what is left out and shorter than this is not named: there is nothing in it to go back for
+NEAR_MS = 1500                     # what lies ASIDE_DB under a sound that comes no longer than this before it or after it goes with that one
+TICK_MS, UNLIKE_DB, NEXT_BUT_ONE = 60, 3.0, 0.7      # a clock's tick is not its tock where what sounds this long from a beat on and from the next lies so far apart, and what sounds from every other one less than this part of it
 ALONE_DB = 20.0                    # strikes with nothing much between them: most of the clip lies this far under them
 SWELLS, SWELL, AS_BEFORE = 2.2, 40, 0.85     # it swells evenly where its loudness (every 5 ms) comes again more than twice, 0.2 s or more apart, and this alike
 LEAD_IN, FEW = 4, 4                # a loop of strikes starts this many ms before one of them: the first with ONE_TICK before it that leaves this many beats
 STEADY_DB = 4.0                    # a bed is taken from where it stands within this much of its usual level
+TOP = 0.05                         # at another rate the top twentieth of what there is fades out: cut off at one stroke, a sound rings before it begins
 GAP_NEAR_S, GAP_DB = 0.25, 12.0    # a clip goes round with a gap when it falls, this near its join, this far under the quietest moment of its middle
 
 
@@ -68,9 +80,17 @@ class ClipError(ValueError):
     """A clip that cannot be made ready; the text says why, for the person who has it."""
 
 
+class TooShort(ClipError):
+    """A clip that holds no loop as long as the one asked for: `most`, how many frames one of it can last."""
+
+    def __init__(self, most):
+        super().__init__(f'goes round for {math.floor(100 * most / RATE) / 100:g} s at most')
+        self.most = most
+
+
 def rated(x, from_rate, to_rate):
-    """x (n x channels) at another rate, every frequency where it was. `instruments.resample`, which a render's files rest on, takes a clip's length as it is: here
-    silence is added until both transforms are of a length that is quick, ten times as a rule, and the rates' ratio is exact."""
+    """x (n x channels) at another rate, every frequency where it was, those at the very top fading out (TOP). `instruments.resample`, which a render's files rest on, takes
+    a clip's length as it is: here silence is added until both transforms are of a length that is quick, ten times as a rule, and the rates' ratio is exact."""
     if from_rate == to_rate:
         return x
     common = math.gcd(from_rate, to_rate)
@@ -80,6 +100,8 @@ def rated(x, from_rate, to_rate):
     out = np.zeros((q * k // 2 + 1, x.shape[1]), dtype=complex)
     keep = min(len(spectrum), len(out))
     out[:keep] = spectrum[:keep]
+    top = max(1, round(TOP * keep))
+    out[keep - top:keep] *= 0.5 + 0.5 * np.cos(np.linspace(0, math.pi, top))[:, None]
     return np.fft.irfft(out, q * k, axis=0)[:max(1, round(len(x) * q / p))] * (q / p)
 
 
@@ -112,9 +134,15 @@ def _hiss(levels):
     return None
 
 
-def hiss(x):
-    """What `trimmed` takes for the hiss of a part of x: that of the whole. A part has too little silence to tell its own soft end from hiss."""
-    return _hiss(_levels(x)) if len(x) else None
+def ground(x):
+    """What `trimmed` takes for (the hiss, the quiet) under a part of x: that of the whole. A part has too little silence to tell its own soft end from hiss."""
+    return _ground(_levels(x)) if len(x) else (None, SILENT_DB)
+
+
+def _ground(levels):
+    every = np.array([np.mean(part) for part in np.array_split(levels, max(1, len(levels) // HISS_WINDOW))])
+    heard = every[every > SILENT_DB]
+    return _hiss(levels), float(np.percentile(heard, 10)) if len(heard) else SILENT_DB
 
 
 def _over(levels, under_db, hiss):
@@ -134,7 +162,11 @@ def centred(x):
     offset = np.median(np.mean(x[:len(x) // n * n].reshape(-1, n, x.shape[1]), axis=1), axis=0) if n else np.zeros(1)
     if np.max(np.abs(offset)) < check.DC_FLAG:
         return x, 0.0
-    return x - offset, float(offset[np.argmax(np.abs(offset))])
+    y = x - offset
+    edges = np.flatnonzero(np.diff(np.max(np.abs(x), axis=1) <= 10 ** (SILENT_DB / 20), prepend=False, append=False)).reshape(-1, 2)
+    for a, b in edges[edges[:, 1] - edges[:, 0] >= WINDOW]:              # digital silence lies at nothing: it would be heard for as long as it lasts
+        y[a:b] = x[a:b]
+    return y, float(offset[np.argmax(np.abs(offset))])
 
 
 def levelled(x, around=False):
@@ -179,7 +211,8 @@ def lasting(x, frames):
     and comes as much sooner or later: stretched over a silence, a strike smears into it."""
     k = frames / len(x)
     if not SHORTEST <= k <= LONGEST:
-        raise ClipError(f'its {len(x) / RATE:.2f} s can be made {SHORTEST * len(x) / RATE:.2f} to {LONGEST * len(x) / RATE:.2f} s long')
+        least, most = math.ceil(100 * SHORTEST * len(x) / RATE) / 100, math.floor(100 * LONGEST * len(x) / RATE) / 100       # these two can be asked for as they stand
+        raise ClipError(f'its {len(x) / RATE:.2f} s can be made {least:.2f} to {most:.2f} s long')
     levels = _levels(x)
     apart = [a * HOP - LEAD - WINDOW for a, _ in _pieces(_over(levels, TAKE_UNDER_DB, _hiss(levels)), STILL_MS)]
     starts = [0] + [a for a in apart if a >= STILL_MS * RATE // 1000]                    # the first of them too, where something soft comes before it
@@ -203,9 +236,31 @@ def eased(x):
     n = min(CUT_MOST, int(CUT_PART * len(x)))
     if len(levels) < 40 or levels[-30:-20].max() < levels.max() - CUT_DB or n <= FADE_OUT:       # its last 20 ms have been faded already
         return x, 0.0
-    y = x.copy()
+    return ended(x, len(x)), n / RATE
+
+
+def ended(x, frames):
+    """x until `frames`, its end faded out."""
+    y = x[:frames].copy()
+    n = min(CUT_MOST, int(CUT_PART * len(y)))
     y[len(y) - n:] *= np.cos(np.linspace(0, math.pi / 2, n))[:, None] ** 2
-    return y, n / RATE
+    return y
+
+
+def rung_out(x, least, most=None):
+    """x until it has died away, its end faded: `least` frames of it at any rate, and no more than `most`."""
+    levels = _levels(x)
+    end = min(len(x), max(int(np.flatnonzero(levels > levels.max() - TAIL_DB)[-1]) * HOP + WINDOW, least))
+    if most and end > most:
+        return ended(x, most)
+    y, n = x[:end].copy(), min(FADE_OUT, end // 3)
+    y[end - n:] *= np.cos(np.linspace(0, math.pi / 2, n))[:, None] ** 2
+    return y
+
+
+def loudest(x):
+    """At which frame x is at its loudest."""
+    return int(np.argmax(_levels(x))) * HOP
 
 
 def fades(x):
@@ -216,15 +271,16 @@ def fades(x):
 
 def trimmed(x, inside=False, of=None, named=False):
     """(the sound without the silence round it, its first frame, the frame after its last). `inside`: x was cut out of something longer, so that it
-    may begin in the middle of a wave; `of`: (the hiss of that,); `named`: where x ends was said, so a soft end that hiss may hide goes on to there."""
+    may begin in the middle of a wave; `of`: what lies under that (`ground`); `named`: where x ends was said, so a soft end that hiss may hide goes on to there."""
     if silent(x):
         raise ClipError('holds only silence')
     levels = _levels(x)
-    noise = of[0] if of else _hiss(levels)
+    noise, quiet = of or _ground(levels)
     heard = np.flatnonzero(_over(levels, QUIET_DB, noise))
     if not len(heard):
         raise ClipError("nothing there stands out of the recording's hiss: keep takes that part as it is")
-    first = int(heard[0]) * HOP
+    late = _struck_later(levels, int(heard[0]), quiet)
+    first = (int(heard[0]) + late) * HOP
     if first:                                                            # the window that rises holds the sound's start: find it there
         limit = 10 ** ((levels.max() - QUIET_DB) / 20)
         before = np.max(np.abs(x[max(0, first - 10 * WINDOW):first]))
@@ -242,6 +298,45 @@ def trimmed(x, inside=False, of=None, named=False):
     if out:
         y[len(y) - out:] *= np.cos(np.linspace(0, math.pi / 2, out))[:, None] ** 2
     return y, start, end
+
+
+def _struck_later(levels, first, quiet):
+    """How many ms lie between `first`, where a sound is over silence, and the strike it begins with, where they hold only the recording's own noise or what is faint beside the strike: else 0."""
+    late, near = 0, WINDOW // HOP                                        # windows as near as that to a strike hold some of it
+    part = levels[first:first + NOISE_MS + RISE]
+    over = np.flatnonzero(part > quiet + OVER_HISS_DB)
+    if len(over) and near < over[0] <= NOISE_MS:
+        noise, struck = part[:over[0] - near], part[over[0]:over[0] + RISE].max()
+        under = NOISE_DB if over[0] <= WAITED else FAINT_DB              # long enough to be heard by itself, it may be how the sound begins: that strike, and no louder one after it, says how faint it is
+        if noise.max() <= min(struck - under, np.median(noise) + EVEN_DB):
+            late = int(over[0])
+    late += _strike(levels[first + late:], FAINT_DB)
+    return late if late >= LATE else 0
+
+
+def _strike(levels, by, within=FAINT_MS):
+    """The ms, within so many, at which the last strike begins that stands so far over all that comes before it, or 0."""
+    part, near = levels[:within + RISE], WINDOW // HOP
+    if len(part) <= near + RISE:
+        return 0
+    before = np.maximum.accumulate(part)[:len(part) - near - RISE + 1]
+    struck = np.flatnonzero(np.lib.stride_tricks.sliding_window_view(part[near:], RISE).max(axis=1) >= before + by)
+    return int(np.argmax(part > before[struck[-1]] + 3)) if len(struck) else 0
+
+
+def comes_late(x):
+    """At how many ms a finished cut's strike begins where something softer comes first, too loud to be left out unasked, or 0: whoever hears it waits for it, unless that belongs to it."""
+    levels = _levels(x)
+    at = _strike(levels, NOISE_DB, len(levels))
+    if at < WAITED or levels[at:at + RISE].max() < levels.max() - NOISE_DB or at > FAINT_MS and len(takes(x)[0]) > 1:       # of several sounds the loudest is not the one to start with
+        return 0
+    return at
+
+
+def stands_over(x, a, b):
+    """By how many dB the loudest of a clip stands over all that lies between two of its frames."""
+    levels = _levels(x)
+    return float(levels.max() - levels[a // HOP:max(a // HOP + 1, b // HOP - WINDOW // HOP)].max())
 
 
 def whole(x, cut_before, cut_after):
@@ -289,15 +384,59 @@ def _again(levels, a, b):
     return max(float(np.max(np.maximum.accumulate(part[:top + 1]) - part[:top + 1])), float(np.max(part[top:] - np.minimum.accumulate(part[top:]))))
 
 
-def _chosen(levels, parts, count):
-    """`count` of the parts: of those like most in level and length, the ones that hold one strike and no other."""
-    tops = np.array([levels[a:max(b, a + 1)].max() for a, b in parts])
+def _ranked(levels, parts):
+    """The parts, the best single sounds first: those like most in level and length, the ones that hold one strike and no other before the rest, then the nearest to them."""
+    if not parts:
+        return []
+    tops = np.array(_tops(levels, parts))
     lengths = np.log2([max(b - a, 1) for a, b in parts])
     off = np.maximum(np.abs(tops - np.median(tops)) / USUAL_DB, np.abs(lengths - np.median(lengths)))
-    usual = [i for i in range(len(parts)) if off[i] <= 1]
-    if len(usual) < count:
-        usual = np.argsort(off, kind='stable')[:count].tolist()
-    return [parts[i] for i in sorted(sorted(usual, key=lambda i: _again(levels, *parts[i]))[:count])]
+    return [parts[i] for i in sorted(range(len(parts)), key=lambda i: (max(1.0, off[i]), _again(levels, *parts[i]) if off[i] <= 1 else 0.0))]
+
+
+def _asides(levels, parts, noise):
+    """Those of the parts that are far softer than what is near them: a bounce comes after a strike, and so does an echo; before it a hand takes hold. By twice as
+    much softer than the loudest of all, wherever it comes, a sound is not one of those that are wanted either, nor is one that hardly stands out of the noise."""
+    top, floor = levels.max(), -np.inf if noise is None else noise + OVER_HISS_DB + 1
+    return [(a, b) for (a, b), own in zip(parts, _tops(levels, parts))
+            if max(levels[max(0, a - NEAR_MS):b + NEAR_MS].max(), top - ASIDE_DB) >= own + ASIDE_DB or own <= floor < top]
+
+
+class _Way:
+    """A clip parted in one way. `found`: its parts in ms; `parts`: the same, each until it has died away; `asides`: those of them that are none of its sounds, and `own` the
+    others; `frames`: where each is cut out, with some of the silence round it."""
+
+    def __init__(self, x, levels, noise, found):
+        aside = _asides(levels, found, noise)
+        self.found, self.parts = found, _died_away(levels, found, noise)
+        self.asides = [part for part, was in zip(self.parts, found) if was in aside]
+        self.own = [part for part in self.parts if part not in self.asides]
+        self.frames = dict(zip(self.parts, _around(x, self.parts)))
+        self.holds = max(_tops(levels, found), default=-np.inf) > levels.max() - ASIDE_DB               # its loudest moment: where that swells up, no strike is found
+
+    def at_silences(self, count):
+        """`count` takes, each of them one part or several, as (first part, last part), cut at the longest silences: where those stand out from the others, the takes
+        are alike and none of them is asides alone; else none."""
+        gaps = [b[0] - a[1] for a, b in zip(self.found, self.found[1:])]
+        order = sorted(gaps, reverse=True)
+        if not 1 < count <= len(gaps) or order[count - 2] < max(1000 * LEAST_GAP_S, APART * order[count - 1]):       # a strike may ring until the next: no silence
+            return []
+        cuts = sorted(sorted(range(len(gaps)), key=lambda i: -gaps[i])[:count - 1])
+        groups = [self.parts[a:b + 1] for a, b in zip([0] + [i + 1 for i in cuts], cuts + [len(gaps)])]
+        long = [group[-1][1] - group[0][0] for group in groups]
+        alike = max(long) <= ALIKE * min(long) and max(map(len, groups)) <= IN_ONE
+        return [(group[0], group[-1]) for group in groups] if alike and all(set(group) - set(self.asides) for group in groups) else []
+
+    def of_length(self, long, timed):
+        """(its own that last as long as asked, those that can: longer, and at their loudest well before they would end)."""
+        fits, longer = [], []
+        for part in self.own:
+            lasts, loudest = timed(*self.frames[part])
+            if long[0] <= lasts <= long[1]:
+                fits.append(part)
+            elif lasts > long[1] and loudest < (1 - CUT_PART) * long[1]:
+                longer.append(part)
+        return fits, longer
 
 
 def _between(found):
@@ -325,11 +464,13 @@ def _struck(levels, x):
     return out
 
 
-def _parted(x):
-    """(the levels of a clip, the noise under them, its parts with silence between them, its strikes, its single strikes), the last three in ms."""
+def _ways(x):
+    """(the levels of a clip, and it parted in four ways: at its silences, at short ones too, by its strikes and by its single strikes)."""
     levels = _levels(x)
     noise = _hiss(levels)
-    return levels, noise, _loud(levels, _pieces(_over(levels, TAKE_UNDER_DB + 10, noise), 1000 * TAKE_GAP_S)), *_struck(levels, x)
+    on = _over(levels, TAKE_UNDER_DB + 10, noise)
+    silent = [_loud(levels, _pieces(on, 1000 * gap)) for gap in (TAKE_GAP_S, LEAST_GAP_S)]
+    return levels, *(_Way(x, levels, noise, found) for found in (*silent, *_struck(levels, x)))
 
 
 def _runs(parts, single):
@@ -340,31 +481,34 @@ def _runs(parts, single):
 
 
 def _sounds(x):
-    """The sounds of a clip, in ms: those with silence between them, or its strikes where they are more."""
-    levels, noise, apart, struck, _ = _parted(x)
-    return _died_away(levels, max(apart, struck, key=len), noise)
+    """The sounds of a clip that `take=N` counts, in ms: those with silence between them, or its strikes where they are more."""
+    _, apart, _, struck, _ = _ways(x)
+    return max(apart.parts, struck.parts, key=len)
+
+
+def shape(x):
+    """What `takes` and `strikes` cut out of a clip, or None for silence: {'sounds': how many, 'groups': the numbers N for which takes=N gives groups of them,
+    'strikes': how many single strikes, 'named': 'strikes' where the sounds are runs of those or all of it is one, else 'sounds', 'at': [(from, to), ...] of these in seconds,
+    the best first, 'faint': how many more are too faint beside them, 'seconds': how long it is where it is one sound, 'loudest': whether its loudest moment is in one of these}."""
+    if silent(x):
+        return None
+    levels, apart, _, _, each = _ways(x)
+    noise, sounds, strikes = ground(x), apart.own, each.own
+    single = len(strikes) > len(sounds) and bool(_runs(sounds, strikes) or len(sounds) == 1)
+
+    def lies(way, part):
+        a, b = way.frames[part]
+        _, start, end = trimmed(x[a:b], inside=a > 0, of=noise)
+        return math.floor((a + start) * 100 / RATE) / 100, min(math.ceil((a + end) * 100 / RATE) / 100, round(len(x) / RATE, 2))
+    way = each if single else apart
+    return {'sounds': len(sounds), 'groups': [n for n in range(2, min(len(sounds), GROUPS + 1)) if apart.at_silences(n)], 'strikes': len(strikes), 'named': 'strikes' if single else 'sounds',
+            'at': [lies(way, part) for part in _ranked(levels, way.own)[:NAMED]], 'faint': sum(b - a >= CLICK_MS for a, b in way.asides),
+            'seconds': round(float(np.subtract(*lies(apart, sounds[0])[::-1])), 2) if len(sounds) == 1 else None, 'loudest': way.holds}
 
 
 def held(x):
     """Where (seconds) each of the sounds is of which `take=N` is the Nth."""
-    return counted(x)[0]
-
-
-def counted(x):
-    """(where each sound is, as `held` has it; how many parts have silence between them; where each single strike is, if one of those is a run of them, or if there is
-    no silence between any and some lie close together, else [])."""
-    if silent(x):
-        return [], 0, []
-    levels, noise, apart, struck, single = _parted(x)
-    sounds = max(apart, struck, key=len)
-    each, strikes = ([(a / 1000, b / 1000) for a, b in _died_away(levels, parts, noise)]
-                     for parts in (sounds, single if _runs(apart, single) or len(apart) == 1 and len(single) > len(sounds) else []))
-    return each, len(apart), strikes
-
-
-def struck(x):
-    """How many strikes a clip holds: those of one take as one, and single ones."""
-    return tuple(map(len, _struck(_levels(x), x)))
+    return [] if silent(x) else [(a / 1000, b / 1000) for a, b in _sounds(x)]
 
 
 def nth(x, n):
@@ -377,10 +521,10 @@ def nth(x, n):
 
 
 def _around(x, parts):
-    """`parts` (ms) in frames, each with some of the silence round it: `trimmed` finds the start in that."""
-    lead = LEAD + WINDOW
-    edges = [0] + [(a[1] + b[0]) * HOP // 2 for a, b in zip(parts, parts[1:])] + [len(x)]
-    return [(max(lo, a * HOP - lead), min(hi, b * HOP + WINDOW + AFTER)) for (a, b), lo, hi in zip(parts, edges, edges[1:])]
+    """`parts` (ms) in frames, each with some of the silence round it: `trimmed` finds the start in that. None goes on into the next, whose strike would end it with a
+    tick; what the one before it leaves in the few ms before a strike is no harm, and the strike is not faded in."""
+    until = [(a[1] + b[0]) * HOP // 2 for a, b in zip(parts, parts[1:])] + [len(x)]
+    return [(max(0, a * HOP - LEAD - WINDOW), min(end, b * HOP + WINDOW + AFTER)) for (a, b), end in zip(parts, until)]
 
 
 def _tops(levels, parts):
@@ -393,44 +537,89 @@ def softer(x, parts):
     return [max(tops) - top for top in tops]
 
 
-def takes(x, count=None, single=False):
-    """([(first frame, frame after the last)], what to say): the takes of one clip, by the silence between them. `count`: as many as that, by their strikes
-    where a noise fills the clip, as rain does too, which is why a number has to ask for them. With more in the clip, the silences that stand out decide, or
-    the cleanest of the usual ones are kept. `single`: its strikes, whatever silence there is."""
-    levels = _levels(x)
-    noise = _hiss(levels)
-    on = _over(levels, TAKE_UNDER_DB + 10, noise)
-    silent = [_loud(levels, _pieces(on, 1000 * gap)) for gap in ((TAKE_GAP_S, LEAST_GAP_S) if count else (TAKE_GAP_S,))]
-    struck, each = _struck(levels, x)
-    parts = each if single else silent[0]
-    if count and len(parts) < max(count, 2):                               # one that holds many strikes is not yet the one asked for
-        found = [parts, each if single else struck, *silent[1:]]
-        parts = next((f for f in found if len(f) >= max(count, 2)), max(found, key=len))
-        if len(parts) < count:
-            raise ClipError(f"{count} {'strikes' if single else 'takes'} asked for, and {len(parts)} found")
-    gaps = [b[0] - a[1] for a, b in zip(parts, parts[1:])]
-    parts, said = _died_away(levels, parts, noise), ''
-    if count and len(parts) > count:
-        order = sorted(gaps, reverse=True)
-        cuts = sorted(sorted(range(len(gaps)), key=lambda i: -gaps[i])[:count - 1])
-        groups = list(zip([0] + [i + 1 for i in cuts], cuts + [len(parts) - 1]))
-        long = [parts[b][1] - parts[a][0] for a, b in groups]
-        stands_out = count > 1 and order[count - 2] >= max(1000 * LEAST_GAP_S, APART * order[count - 1])        # a strike may ring until the next: no silence
-        if not single and stands_out and max(long) <= ALIKE * min(long) and max(b - a for a, b in groups) < IN_ONE:
-            said = f'cut at its {count - 1} longest silences'
-            parts = [(parts[a][0], parts[b][1]) for a, b in groups]
-        else:
-            said = f"{count} of its {len(parts)} {'strikes' if single else 'sounds'}, of the usual length and level"
-            tops, every = _tops(levels, parts), parts
-            parts = _chosen(levels, parts, count)
-            over = max(tops) - max(_tops(levels, parts))
-            if over >= ASIDE_DB:                                           # of a strike and what bounces after it the usual ones are the bounces
-                said += f'; its loudest, {over:.0f} dB over these at {every[int(np.argmax(tops))][0] * HOP / RATE:.2f} s, is not among them'
-    if not single and (runs := _runs(parts, each)):
-        many = f'{min(runs)} to {max(runs)}' if min(runs) < max(runs) else f'{runs[0]}'
-        which = 'it holds' if len(parts) == 1 else 'each holds' if len(runs) == len(parts) else f"{len(runs)} of them hold{'s' if len(runs) == 1 else ''}"
-        said = '; '.join(filter(None, [said, f"{which} {many} strikes: strikes={count or min(4, len(each))} cuts {'a single one' if count == 1 else 'single ones'} out"]))
-    return _around(x, parts), said
+def where(parts, start=0.0):
+    """Parts (ms) as they are told, in seconds of a clip that begins at `start` of its file: so from= and to= take one out."""
+    return ', '.join(f'{start + a / 1000:.2f}-{start + b / 1000:.2f}' for a, b in parts[:TOLD]) + (' ...' if len(parts) > TOLD else '') + ' s'
+
+
+def _lasting(long):
+    return f'last {long[0]:g} to {long[1]:g} s' if long[0] else f'last {long[1]:g} s at most'
+
+
+def takes(x, count=None, single=False, start=0.0, long=None, timed=None):
+    """([(first frame, frame after the last)], what to say): the takes of one clip, by the silence between them, without the asides of one of them. `count`: as many as
+    that, or as there are: by their strikes where a noise fills the clip, as rain does too, which is why a number has to ask for them. With more in the clip, the
+    silences that stand out decide, or the cleanest of the usual ones are kept. `single`: its strikes, whatever silence there is. `start`: where in its file (s) the
+    clip begins, for what is said. `long`: (at least, at most) how long each is to last, in seconds; `timed`: (how long what is cut out between two frames lasts, when it is loudest)."""
+    levels, apart, closer, struck, each = _ways(x)
+    least = bool(long and long[0])                                         # then a heel is not taken for a step
+    ways = [each, *[struck] * least, closer] if single else [apart, *([struck, closer, *[each] * least] if count or long else [])]
+    ways = [way for way in ways if way.own and (single or way.holds)]
+    enough = max(count or 1, 1 if single else 2)                           # one sound that holds many strikes is not yet the one asked for
+    way = next((way for way in ways if len(way.own) >= enough), max(ways, key=lambda way: len(way.own)))
+    if single and len(way.parts) == 1 and not each.parts:
+        raise ClipError(f"{count} strike{'s' if count != 1 else ''} asked for, and it holds none")
+    groups = way.at_silences(count) if not single and count and count < len(way.own) else []
+    if groups:
+        parts = [(a[0], b[1]) for a, b in groups]
+        frames = [(way.frames[a][0], way.frames[b][1]) for a, b in groups]
+        if not long or all(long[0] <= timed(*cut)[0] <= long[1] for cut in frames):
+            return frames, '; '.join(filter(None, [f'cut at its {count - 1} longest silences', '' if long else _run_in(parts, each.own, count)]))
+    said, own = '', way.own
+    if long:
+        way, own, said = _of_that_length(ways, levels, count, long, timed)
+    elif count and count < len(own):
+        said = f"{count} of its {len(way.parts)} {'strikes' if single else 'sounds'}, of the usual length and level"
+        own = sorted(_ranked(levels, own)[:count])
+    more = '' if single or long else _run_in(own, each.own, count)
+    faint = [part for part in way.asides if part[1] - part[0] >= CLICK_MS]
+    left = faint and f'left out, too faint beside the rest, as a bounce is: {where(faint, start)}'
+    if not long and count and len(own) < count:
+        more = more or not single and len(each.own) >= count and f'strikes={count} cuts its single strikes out'
+        said = f'{len(own)} of the {count} asked for' + ('' if left or more else ': it holds no more')
+    if not count and not long and len(own) == 1:                           # two close together are one take
+        what, strikes = ('strikes', len(each.own)) if len(each.own) > len(struck.own) or not struck.holds else ('takes', len(struck.own))
+        return [way.frames[own[0]]], (f'one sound; {left}: without takes they stay with it' if left else 'one sound only' if strikes < 2 else
+                                      f'one sound, for no silence parts it: {what}={min(4, strikes)} cuts {min(4, strikes)} of its {strikes} strikes out, loop makes it go round')
+    over = levels.max() - max(_tops(levels, own))                          # where most are soft, the usual ones are; and what swells up is no strike
+    loud = over >= ASIDE_DB and f'its loudest, {over:.0f} dB over these at {start + int(np.argmax(levels)) / 1000:.2f} s, is not among them'
+    said = [said, loud, left if not count or len(own) < count else '', more]
+    return [way.frames[part] for part in own], '; '.join(filter(None, said))
+
+
+def _run_in(parts, each, count):
+    """What to say of parts that hold a run of strikes."""
+    runs = _runs(parts, each)
+    if not runs:
+        return ''
+    many = f'{min(runs)} to {max(runs)}' if min(runs) < max(runs) else f'{runs[0]}'
+    which = 'it holds' if len(parts) == 1 else 'each holds' if len(runs) == len(parts) else f"{len(runs)} of them hold{'s' if len(runs) == 1 else ''}"
+    return f"{which} {many} strikes: strikes={count or min(4, len(each))} cuts {'a single one' if count == 1 else 'single ones'} out"
+
+
+def _of_that_length(ways, levels, count, long, timed):
+    """(the way to part a clip in which the most sounds last as long as asked, those of them that are given, what to say). Longer ones come after them, to be ended there."""
+    best = None
+    for way in ways:
+        fits, longer = way.of_length(long, timed)
+        rank = (len(fits) >= (count or max(1, len(way.own) / 2)), 0 if count is None else min(count, len(fits) + len(longer)), len(fits))
+        if best is None or rank > best[0]:
+            best = rank, way, fits, longer
+        if rank[0]:
+            break
+    _, way, fits, longer = best
+    there, can = len(way.parts), len(fits) + len(longer)
+    if not can:
+        least, most = (f'{pick(timed(*way.frames[part])[0] for part in way.own):.2f}' for pick in (min, max))
+        raise ClipError(f"{f'none of its {there} sounds' if there > 1 else 'its one sound does not'} {_lasting(long)}: {'they last' if there > 1 else 'it lasts'} {least if least == most else f'{least} to {most}'} s")
+    own = sorted((_ranked(levels, fits) + _ranked(levels, longer))[:count])
+    if count and can < count:
+        said = f'{can} of the {count} asked for: ' + (f'no other of its {there} sounds can {_lasting(long)}' if can < there else 'it holds no more')
+    elif len(own) < can:
+        said = f'{len(own)} of its {there} sounds, ' + (f'{can} of which can {_lasting(long)}' if can < there else 'of the usual length and level')
+    else:
+        said = f'the {can} of its {there} sounds that can {_lasting(long)}' if can < there else ''
+    return way, own, said
 
 
 def gap(x, least=1e-14):
@@ -482,8 +671,18 @@ def _beat(strikes):
     return None
 
 
+def _by_turns(x, at, many):
+    """Whether the beats of a clip, of so many strikes each, are of two kinds by turns, as a clock's tick is not its tock: each sounds like the next but one, and unlike the next."""
+    long = TICK_MS * RATE // 1000
+    parts = [part for ms in at if len(part := x[max(0, ms - LEAD_IN) * RATE // 1000:][:long]) == long]
+    if len(parts) < 4 * many or np.min(np.diff(at)) < 2 * TICK_MS:
+        return False
+    next_, after = (float(np.median([check.spectral_distance_db(a, b) for a, b in zip(parts, parts[k * many:])])) for k in (1, 2))
+    return next_ >= UNLIKE_DB and after <= NEXT_BUT_ONE * next_
+
+
 def _beaten(x):
-    """(the levels of a clip, its strikes, their beat as `_beat` has it, whether little lies between them). A soft second click here and there may be no part of the
+    """(the levels of a clip, its strikes, their beat as `_beat` has it, whether little lies between them, after how many beats it sounds the same again: 2 for a tick and a tock). A soft second click here and there may be no part of the
     beat; and two ticks have one, that is, two strikes each of which has gone down as far as that within a tenth of a second: two barks come when they come. A beep that
     sounds from the first moment on has no beginning to be found by, and is one of the strikes where the next comes a beat later."""
     levels, strikes = _levels(x), _ticks(x)
@@ -504,7 +703,7 @@ def _beaten(x):
         first = float(np.max(levels[:STEP]) - np.max(levels))
         if first >= np.median([db for _, db in strikes]) - ASIDE_DB and abs(strikes[many - 1][0] - beat) <= max(STEP, UNEVEN * beat):
             strikes = [(0, first), *strikes]
-    return levels, strikes, found, alone
+    return levels, strikes, found, alone, 2 if found and _by_turns(x, [ms for ms, _ in strikes], found[0]) else 1
 
 
 def _over_its_end(levels, strikes, found):
@@ -522,20 +721,21 @@ def _over_its_end(levels, strikes, found):
 
 def in_step(x):
     """Whether the strikes of a clip, where they come evenly, come evenly round its end too, or with a rest of its own there. A clock that was cut out where it happened to be is
-    silent at both its ends, and they join; but it would tick early or late each time round."""
-    levels, strikes, found, _ = _beaten(x)
-    return not found or any(_over_its_end(levels, strikes, found)[1:])
+    silent at both its ends, and they join; but it would tick early or late each time round, or tick twice where its tock should come."""
+    return not at_its_join(x, rests=False)
 
 
 def _said_of_its_join(beat, over):
     return f'its beat is {beat / 1000:.2f} s, and {over / 1000:.2f} s over its join'
 
 
-def at_its_join(x):
-    """What to say of a clip that goes round as it is where its strikes come evenly, but not over its join, or with a rest there; else ''."""
-    levels, strikes, found, _ = _beaten(x)
-    over, in_time, _ = _over_its_end(levels, strikes, found) if found else (0, True, False)
-    return '' if in_time else _said_of_its_join(found[1], over)
+def at_its_join(x, rests=True):
+    """What to say of a clip that goes round as it is where its strikes come evenly, but not over its join, or with a rest there (unless `rests` is False); else ''."""
+    levels, strikes, found, _, turns = _beaten(x)
+    over, in_time, rest = _over_its_end(levels, strikes, found) if found else (0, True, False)
+    if in_time or rest and not rests:
+        return 'every other beat is alike, and two that are come one after the other over its join' if turns > 1 and not rest and len(strikes) % (found[0] * turns) else ''
+    return _said_of_its_join(found[1], over)
 
 
 def _as_far(levels, a, b):
@@ -558,38 +758,58 @@ def _faded(tail, head, r=None):
     return (tail * (1 - t) + head * t) / np.sqrt((1 - t) ** 2 + t ** 2 + 2 * r * t * (1 - t))
 
 
-def from_strike_to_strike(x, whole=False, beaten=None):
+def from_strike_to_strike(x, whole=False, beaten=None, long=None):
     """What `closed` gives for a clip that beats evenly, or ticks just twice, else None: it goes round from just before one strike to just before another some beats on,
-    or whole where it rests at its end. So the beat is the recording's own and no strike is laid over another: the end fades into what lies before the first of them."""
-    levels, strikes, found, alone = beaten or _beaten(x)
+    or whole where it rests at its end. So the beat is the recording's own and no strike is laid over another: the end fades into what lies before the first of them.
+    `long`: as many beats as last no less than so many frames; of two strikes with a longer rest, as much of the rest."""
+    levels, strikes, found, alone, turns = beaten or _beaten(x)
     if not found:
         return None
     many, beat, _ = found
     at, (over, _, rests) = [ms for ms, _ in strikes], _over_its_end(levels, strikes, found)
     if rests and not alone:                                                # a bed with some strikes in it
         return None
-    if rests:
-        lead, end = 0, len(x)
-        first = fade = max(0, min(at[0] - LEAD_IN, (len(levels) - at[-1]) // 2, int(1000 * CROSSFADE_S))) * RATE // 1000
-        said = f'goes round with the rest it has: {_said_of_its_join(beat, over - 1000 * first / RATE)}'
-    else:
-        usual = [float(np.median([db for _, db in strikes[k::many]])) for k in range(many)]
-        full = [i for i, (_, db) in enumerate(strikes) if whole or db >= usual[i % many] - STEADY_DB]          # but for what was faded in and out
+    first = fade = max(0, min(at[0] - LEAD_IN, (len(levels) - at[-1]) // 2, int(1000 * CROSSFADE_S))) * RATE // 1000
+    if rests and (long or 0) > len(x) - first + STEP * RATE // 1000:
+        raise TooShort(len(x) - first)
+    less, final = bool(long) and long < len(x) - first - STEP * RATE // 1000, at[-1]
+    if by_beats := less or not rests:
+        kinds = many * turns
+        usual = [float(np.median([db for _, db in strikes[k::kinds]])) for k in range(kinds)]
+        full = [i for i, (_, db) in enumerate(strikes) if whole or db >= usual[i % kinds] - STEADY_DB]         # but for what was faded in and out
         i, last = full[0], full[-1] + 1
         if last == len(at):                                                # as far as the next would come, where the clip goes on until then
             at += [ms for ms in (int(round(at[k - many] + beat)) for k in range(last, last + many)) if ms <= len(levels) + STEP]
         last = min(last + many - 1, len(at) - 1) if last >= len(strikes) else last
         i = next((k for k in range(i, i + many + 1) if k + FEW * many <= last and at[k] >= ONE_TICK), i)       # one with room before it to fade in, where beats enough are left
-        n = i + (last - i) // many * many
+        kinds = kinds if last - i >= kinds else many
+
+        def far(i, n):                                                     # the ms between two strikes, of which the later may be the one that would come next
+            return _as_far(levels, at[i], at[n]) if n < len(strikes) else _as_far(levels, at[i], at[n - kinds]) + int(round(beat * kinds / many))
+        n = i + (last - i) // kinds * kinds                                # a tick follows a tock over the join too
+        if long:                                                           # the next whole number of them that is no shorter, by the strikes themselves: a clock may hurry
+            whole_ones = ((k, m) for k in dict.fromkeys((i, full[0])) for m in range(k + kinds, last + 1, kinds))
+            by_beats = next(((k, m) for k, m in whole_ones if far(k, m) >= 1000 * long / RATE - STEP), None)
+            if not by_beats and not rests:
+                raise TooShort(max(far(k, k + (last - k) // kinds * kinds) for k in (i, full[0])) * RATE // 1000)
+            i, n = by_beats or (i, n)
+    if by_beats:
         if n == i:
             return None
         lead = max(0, at[i] - LEAD_IN)
         fade = min(lead, (at[i] - at[i - 1] if i else 2 * lead) // 2, (at[n] - at[n - 1]) // 2, int(1000 * CROSSFADE_S)) * RATE // 1000
-        far = _as_far(levels, at[i], at[n]) if n < len(strikes) else _as_far(levels, at[i], at[n - many]) + int(round(beat))
-        first, end = lead * RATE // 1000, (lead + far) * RATE // 1000
+        first, end = lead * RATE // 1000, (lead + far(i, n)) * RATE // 1000
         beats = (n - i) // many
-        said = f"goes round from strike to strike, {beats} beat{'s' if beats > 1 else ''} of {beat / 1000:.2f} s"
-    if end - first < LEAST_LOOP_S * RATE:
+        said = f"goes round from strike to strike, {beats} beat{'s' if beats > 1 else ''} of {beat / 1000:.2f} s" + (', an even number, as every other one is alike' if kinds > many else '')
+    else:
+        lead, end = 0, len(x)
+        if less:                                                           # as much of its rest as the length asks for; the last strike is heard out
+            first, heard = max(0, at[0] - LEAD_IN) * RATE // 1000, min(len(x), int((final + beat / many) * RATE / 1000))
+            first = min(first, len(x) - max(long, heard - first))
+            end = max(first + long, heard)
+            fade = min(first, (end - final * RATE // 1000) // 2, int(CROSSFADE_S * RATE))
+        said = f"goes round with {'a part of ' if less else ''}the rest it has: {_said_of_its_join(beat, over - 1000 * (first + len(x) - end) / RATE)}"
+    if end - first < LEAST_LOOP_S * RATE and not long:
         return None
     y = np.concatenate([x[first:end], np.zeros((max(0, end - len(x)), x.shape[1]))])
     before = x[first - fade:first]
@@ -611,17 +831,74 @@ def _bed(x):
     return int(steady[0]) * w, len(x) if steady[-1] == len(levels) - 1 else (int(steady[-1]) + 1) * w
 
 
-def closed(x, whole=False):
-    """(one period of a loop made of the clip, the frames of it that were used, what to say): its end faded into its start. `whole`: its softer ends too."""
+def longest(frames):
+    """How many frames a loop can last that is made of so many: they hold the fade and what its length is searched over too."""
+    return max(frames - BESIDE - int(LEAST_FADE_S * RATE), int(frames / (1 + 1 / 200 + 1 / 8)))
+
+
+def holds_one(x, rate, seconds, whole=False):
+    """Whether a loop of so many seconds can be made of a clip, which may have a rate of its own."""
+    first, last = (0, len(x)) if whole else _bed(x)
+    return longest(int((last - first) * RATE / rate)) >= seconds * RATE
+
+
+def _most_even(x, first, last, long):
+    """(first, last, how many frames its end fades over, how far apart the lengths lie among which the best one is searched) of the part of a clip that a loop of `long` frames is made of:
+    where, between these two frames, its level keeps nearest to the usual one."""
+    beside = min(BESIDE, long // 200)
+    room = last - first - long - beside
+    if room < min(int(LEAST_FADE_S * RATE), long // 8):
+        raise TooShort(longest(last - first))
+    fade, w = min(room, long // 2, int(CROSSFADE_S * RATE)), RATE // 20
+    levels = np.array([10 * math.log10(max(float(np.mean(np.square(x[i:i + w]))), 1e-20)) for i in range(first, last - w + 1, w)])
+    off, over = np.concatenate([[0.0], np.cumsum(np.square(levels - np.median(levels)))]), -(-(long + beside + fade) // w)
+    first += int(np.argmin(off[over:] - off[:len(off) - over])) * w if over < len(off) else 0
+    return first, first + long + beside + fade, fade, 2 * beside
+
+
+def _rounds(x):
+    """([after how many frames a clip that swells evenly is the same again once, twice and so on, as often as it does], how many frames a round lasts, (first, last) of the part of it that swells so): a
+    rest at its start or its end that is longer than those between is no part of that. Of an alarm of two tones by turns, every other length. ([], 0, (0, all of it)) for every other clip."""
+    w, e = RATE // 200, sum(_loudness(x))
+    loud = e >= 0.3 * np.percentile(e, 98)
+    first, last = int(np.argmax(loud)), len(e) - int(np.argmax(loud[::-1]))
+    k = _swells(x) or _swells(x[first * w:last * w])
+    if not k:
+        return [], 0, (0, len(x))
+    rest = k - int(np.mean(loud[first:last]) * k)
+    first, last = max(0, first - rest), min(len(e), last + rest)
+    e, at = e[first:last] - np.mean(e[first:last]), [k]
+    while (n := len(at) + 1) * k <= len(e):                # the error of a round read to 5 ms would add up: each length is looked for beside what those before it come to, and where less than half a
+        near = at[-1] * n // (n - 1)                       # round is left to go by, that is all there is to tell
+        at.append(max(range(near - 3, min(near + 3, len(e) - k // 2) + 1), key=lambda i: _alike(e[i:], e[:len(e) - i]), default=near))
+    loudest = first + int(np.argmax(e[:k]))
+    return [n * w for n in at][1::2] if _by_turns(x, [(loudest + n) * 5 for n in (0, *at)], 1) else [n * w for n in at], at[-1] * w // len(at), (first * w, last * w)
+
+
+def closed(x, whole=False, long=None):
+    """(one period of a loop made of the clip, the frames of it that were used, what to say): its end faded into its start. `whole`: its softer ends too. `long`: one of so many frames, made of
+    where the clip is most even; of a clip that beats or swells evenly, as many whole beats as last no less. TooShort where it holds none that long."""
     beaten = _beaten(x)
-    if beats := from_strike_to_strike(x, whole, beaten):
+    if beats := from_strike_to_strike(x, whole, beaten, long):
         return beats
-    long, (first, last) = len(x), (0, len(x)) if whole else _bed(x)
+    there, (first, last) = len(x), (0, len(x)) if whole else _bed(x)
+    if last - first < LEAST_LOOP_S * RATE:
+        raise ClipError(f'too short to go round as a loop: {(last - first) / RATE:.2f} s of it stand at one level')
+    fade, lags = min((last - first) // 3, int(CROSSFADE_S * RATE)), min(int(LAG_S * RATE), (last - first) // 3)
+    went = ''
+    if long:
+        rounds, every, (a, b) = _rounds(x[first:last])
+        rounds = [n for n in rounds if n <= longest(b - a)]
+        if enough := [n for n in rounds if n >= long - STEP * RATE // 1000]:
+            long, first, last = enough[0], first + a, first + b
+            went = f"{(many := round(long / every))} round{'s' * (many > 1)} of {every / RATE:.2f} s, "
+        elif rounds and last - first - (b - a) < every:    # nothing else of it is left
+            raise TooShort(rounds[-1])
+        begins = first
+        first, last, fade, lags = _most_even(x, first, last, long)
+        into = (first - begins) % every if went else 0     # from the start of a round, and not out of the middle of a ring
+        first, last = first - into, last - into
     x = x[first:last]
-    if len(x) < LEAST_LOOP_S * RATE:
-        raise ClipError(f'too short to go round as a loop: {len(x) / RATE:.2f} s of it stand at one level')
-    fade = min(len(x) // 3, int(CROSSFADE_S * RATE))
-    lags = min(int(LAG_S * RATE), len(x) // 3)
     head, tail = x[:fade], x[len(x) - fade - lags:]
     size = fast_length(len(tail) + fade)
     both = sum(np.fft.irfft(np.fft.rfft(tail[:, c], size) * np.conj(np.fft.rfft(head[:, c], size)), size)[:lags + 1] for c in range(x.shape[1]))
@@ -629,12 +906,13 @@ def closed(x, whole=False):
     own = float(np.sum(np.square(head)))
     alike = both / np.sqrt(np.maximum(power[fade:fade + lags + 1] - power[:lags + 1], 1e-6 * own) * own + 1e-30)    # nothing is alike to silence
     best = float(np.max(alike))
-    at = int(np.flatnonzero(alike >= best - NO_WORSE * (1 - best) - SAME)[-1])
+    at = int(np.argmax(alike)) if long else int(np.flatnonzero(alike >= best - NO_WORSE * (1 - best) - SAME)[-1])
     at += int(np.argmax(alike[max(0, at - BESIDE):at + BESIDE + 1])) - min(at, BESIDE)
     y = x[:len(x) - fade - lags + at].copy()
     y[:fade] = _faded(tail[at:at + fade], head, float(alike[at]))
     beside = at_its_join(y) if beaten[2] else ''                           # strikes in a bed, or too close together to be cut from the one to the other
-    return y, (first, last), f'{"its softer ends left out, " if (first, last) != (0, long) else ""}its end faded into its start over {fade / RATE:.1f} s{"; " + beside if beside else ""}'
+    where_from = 'from where it is most even, ' if long else 'its softer ends left out, ' if (first, last) != (0, there) else ''
+    return carried_round(y, long or len(y)), (first, last), f'{where_from}{went}its end faded into its start over {fade / RATE:.1f} s{"; " + beside if beside else ""}'
 
 
 def _loudness(x):

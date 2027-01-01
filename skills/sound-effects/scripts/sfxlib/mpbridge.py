@@ -71,7 +71,7 @@ def load_config(path):
     """music-production's configuration (the JSON its bootstrap.py writes) as a dict."""
     path = Path(path)
     try:
-        return json.loads(path.read_text(encoding='utf-8'))
+        return json.loads(path.read_text(encoding='utf-8-sig'))
     except FileNotFoundError:
         raise MusicSkillError(f'configuration not found: {path}') from None
     except (OSError, ValueError) as error:

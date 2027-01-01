@@ -124,5 +124,5 @@ Where to begin. These are this skill's starting points, to change for the game a
 
 | Builder | What it makes |
 |---|---|
-| `sound(id, category, notes, layers, chain=None, **extra)` | one sound; `extra` takes `channels`, `variants`, `trim_db`, `vary`, `use`, `loop`, `peak_at`, `style`, `crackle` |
+| `sound(sid, category, notes, layers, chain=None, **extra)` | one sound; `extra` takes `channels`, `variants`, `trim_db`, `vary`, `use`, `loop`, `peak_at`, `style`, `crackle` |
 | `save(path, title, sounds, **extra)` | checks the project and writes it; `extra` takes `variants`, `seed`, `style`, `flows`, `level`, `notes`, `voices`, `dialects` |

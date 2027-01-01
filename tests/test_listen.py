@@ -395,8 +395,8 @@ class Held(Page):
     def test_whom_to_credit_stands_on_it(self):
         with contextlib.redirect_stdout(io.StringIO()):
             sfx.main(['make', 'coin=retro.coin', '--into', str(self.sounds)])
-        for name in ('knock', 'latch', 'own'):
-            self.there(f'{name}.wav', tone(0.2 + len(name) / 100))
+        for number, name in enumerate(('knock', 'latch', 'own')):
+            self.there(f'{name}.wav', tone(0.2 + number / 50))
         record = self.top / 'game/sounds.origin.json'
         kept = json.loads(record.read_text(encoding='utf-8'))
         by = {'licence': 'CC-BY-4.0', 'author': 'A. Recordist', 'page': 'https://example.invalid/p', 'clip': 'pack/knock'}
@@ -531,17 +531,29 @@ class Used(Page):
             const first = ids.text.value; await click(part(0, 'yes')); await click(part(1, 'no')); part(1, 'note').value = 'too long'; part(1, 'note').fire('input');
             const marked = ids.text.value; await click(part(0, 'yes')); return { first, marked, unmarked: ids.text.value, kept: Array.from(store) };""")
         self.assertIn('Nothing marked', got['first'])
-        self.assertEqual(got['marked'].splitlines(), ['Listened to sounds (3 sounds)', 'Wanted: a.wav', 'Not wanted: b.wav', 'b.wav: too long'])
+        self.assertEqual(got['marked'].splitlines(), ['Listened to sounds (3 sounds)', 'Wanted: a.wav', 'Not wanted: b.wav', 'b.wav: too long', listen.ASK])
         self.assertNotIn('Wanted: a', got['unmarked'].replace('Not wanted', ''))
+        self.assertNotIn('star', got['first'] + got['unmarked'])                                          # with nothing wanted there is nothing to ask
         again = self.play("return [ids.text.value, part(1, 'note').value, part(1, 'no').attrs['aria-pressed']];", kept=got['kept'])     # opened again, it is as it was left
         self.assertEqual(again, [got['unmarked'], 'too long', 'true'])
+
+    def test_whom_to_credit_and_what_the_person_had_said_can_be_read_on_it(self):
+        self.listen()
+        self.assertEqual(self.play("return [ids.credits.textContent, ids.said.textContent];"), ['', ''])
+        by = {'a.wav': {'made': 'clip', 'clip': 'oak/creak', 'licence': 'CC-BY-4.0', 'author': 'Mei'}, 'b.wav': {'made': 'clip', 'clip': 'pan.wav', 'from': 'my own kitchen'}}
+        rows = {name: dict(row, sha256=hashlib.sha256((self.sounds / name).read_bytes()).hexdigest()) for name, row in by.items()}
+        (self.sounds.parent / 'sounds.origin.json').write_text(json.dumps({'made_by': 'sound-effects 0.6.0', 'sounds': rows}), encoding='utf-8')
+        self.listen()
+        credits, said = self.play("return [ids.credits.textContent, ids.said.textContent];")
+        self.assertRegex(credits, r'^To be credited: .*by Mei, CC-BY-4\.0.*\(a\.wav\)$')
+        self.assertEqual(said, 'Written down of them: "my own kitchen" (b.wav)')
 
     def test_a_name_with_a_comma_stays_one_name(self):
         for name in ('a.wav', 'b.wav', 'c.wav'):
             (self.sounds / name).rename(self.sounds / {'b.wav': 'b, c.wav'}.get(name, name))
         self.listen()
         got = self.play("for (const i of [0, 1, 2]) await click(part(i, 'yes')); part(1, 'note').value = 'fine'; part(1, 'note').fire('input'); return ids.text.value;")
-        self.assertEqual(got.splitlines()[1:], ['Wanted: a.wav, "b, c.wav", c.wav', '"b, c.wav": fine'])
+        self.assertEqual(got.splitlines()[1:-1], ['Wanted: a.wav, "b, c.wav", c.wav', '"b, c.wav": fine'])
 
     def test_the_keys(self):
         """A hundred sounds are heard with the hands off the mouse: X marks the one that is heard, the arrows go on and back."""

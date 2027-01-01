@@ -1,4 +1,6 @@
 """The command line: validate, render, check, recipes, expand (run as a user would run them)."""
+import contextlib
+import io
 import json
 import subprocess
 import sys
@@ -107,6 +109,22 @@ class Banks(unittest.TestCase):
         self.assertEqual(none.returncode, 1)
         self.assertIn('--config', none.stdout)
         self.assertIn('MUSIC_SKILL_CONFIG', none.stdout)
+
+    def test_a_bank_is_found_by_its_own_name(self):
+        """What a bank is, sometimes only its own name says: a search for a piano did not list the Salamander Grand."""
+        import sfx
+        from test_instruments import fake_bank
+        folder = helpers.scratch('cli_a_banks_name')
+        banks = {}
+        for name, preset in (('piano_salamander', 'Salamander Grand'), ('mallets', 'Marimba')):
+            (folder / f'{name}.sf2').write_bytes(fake_bank([(0, 0, preset)]))
+            banks[name] = {'path': str(folder / f'{name}.sf2'), 'license': 'CC0-1.0'}
+        (folder / 'config.json').write_text(json.dumps({'soundfonts': banks}), encoding='utf-8')
+        for words, there, left in (('Piano', 'Salamander', 'Marimba'), ('marimba', 'Marimba', 'Salamander')):
+            with contextlib.redirect_stdout(said := io.StringIO()):
+                self.assertEqual(sfx.main(['banks', '--config', str(folder / 'config.json'), '--find', words]), 0)
+            self.assertIn(there, said.getvalue())
+            self.assertNotIn(left, said.getvalue())
 
 
 if __name__ == '__main__':

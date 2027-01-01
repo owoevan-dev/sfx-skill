@@ -14,7 +14,7 @@ from unittest import mock
 import helpers
 import make_fsd50k_packs as maker
 import test_fsd50k_packs as packs
-from sfxlib import catalogue, fsd50k, samples
+from sfxlib import catalogue, fsd50k, samples, shapes
 
 URL = 'https://example.invalid/r'
 MEASURED = {'peak_db': -6.0, 'clipped_runs': 0, 'floor_db': -40.5, 'range_db': 30.0, 'top_db': -20.0}
@@ -60,6 +60,42 @@ class Writing(unittest.TestCase):
             data = (release / listing['parts'][part]['name']).read_bytes()[start:start + size]
             blob = zlib.decompressobj(-zlib.MAX_WBITS).decompress(data)
             self.assertEqual((len(blob), hashlib.sha256(blob).hexdigest()), (full, row['sha256']), row['path'])
+
+    def test_it_says_what_each_holds(self):
+        folder = helpers.scratch('catalogue_shapes')
+        release, path = stand_in(folder)
+        with reading(path):
+            listing = catalogue.load()
+            for row in listing['files']:
+                x, rate = samples.decode(folder / 'source' / row['path'])
+                self.assertEqual(catalogue.shape(row), shapes.read(x, rate))
+                self.assertEqual(shapes.said(catalogue.shape(row)), 'one sound of 0.40 s')
+            self.assertIsNone(catalogue.shape(dict(row, sha256='0' * 64)))                        # another file under that name
+            self.assertIsNone(catalogue.shape({}))
+        with reading(folder / 'nowhere'):
+            self.assertIsNone(catalogue.shape(row))
+
+    def test_that_is_written_anew_after_a_change_of_how_it_is_read(self):
+        """The recordings of the release are no part of the project: a library that holds them is enough, and nothing else of the list changes."""
+        folder = helpers.scratch('catalogue_renewed')
+        release, path = stand_in(folder)
+        as_it_was = {p.name: p.read_bytes() for p in path.iterdir()}
+        for p in path.glob('*.csv'):                                                             # as a release from before had it, without the column
+            rows = [line.rsplit(',', 1)[0] for line in p.read_text(encoding='utf-8').splitlines()]
+            p.write_bytes(('\n'.join(rows) + '\n').encode('utf-8'))
+        with reading(path), self.assertRaises(samples.SampleError):
+            catalogue.load()
+        maker.renew_shapes(folder / 'source', path, log=lambda m: None, workers=2)
+        self.assertEqual({p.name: p.read_bytes() for p in path.iterdir()}, as_it_was)
+        gone = folder / 'source' / 'fsd50k-dev' / '201.wav'
+        sound = gone.read_bytes()
+        gone.write_bytes(sound[:-2] + b'zz')
+        with self.assertRaisesRegex(SystemExit, '201.wav: not the recording that the list tells of'):
+            maker.renew_shapes(folder / 'source', path, log=lambda m: None, workers=2)
+        gone.rename(gone.with_suffix('.elsewhere'))
+        with self.assertRaisesRegex(SystemExit, "lacks 1 of the list's 12 recordings, 201.wav for one"):
+            maker.renew_shapes(folder / 'source', path, log=lambda m: None, workers=2)
+        self.assertEqual({p.name: p.read_bytes() for p in path.iterdir()}, as_it_was)
 
     def test_its_entries_are_the_packs_own(self):
         folder = helpers.scratch('catalogue_entries')
@@ -168,11 +204,12 @@ class Reading(unittest.TestCase):
             row = catalogue.load()['files'][0]
             size = catalogue.load()['parts'][0]['bytes']
         place = ','.join(map(str, row['at'][1:]))
-        for name, old, new in (('file', '\n100,', '\n../100,'), ('sum', row['sha256'], 'x' * 64), ('part', f',0,{place}\n', f',9,{place}\n'),
-                               ('before', f',0,{place}\n', f",0,-5,{','.join(place.split(',')[1:])}\n"),
-                               ('past', f',0,{place}\n', f",0,{size - 5},{','.join(place.split(',')[1:])}\n"),
-                               ('large', f',0,{place}\n', f",0,{','.join(place.split(',')[:2])},{2 ** 40}\n"),
-                               ('empty', f',0,{place}\n', f",0,{place.split(',')[0]},0,{place.split(',')[2]}\n")):
+        for name, old, new in (('file', '\n100,', '\n../100,'), ('sum', row['sha256'], 'x' * 64), ('part', f',0,{place},', f',9,{place},'),
+                               ('before', f',0,{place},', f",0,-5,{','.join(place.split(',')[1:])},"),
+                               ('past', f',0,{place},', f",0,{size - 5},{','.join(place.split(',')[1:])},"),
+                               ('large', f',0,{place},', f",0,{','.join(place.split(',')[:2])},{2 ** 40},"),
+                               ('empty', f',0,{place},', f",0,{place.split(',')[0]},0,{place.split(',')[2]},"),
+                               ('shape', f',0,{place},1 0 1 0 40 ', f',0,{place},1 0 1 0 forty ')):
             def change(text):
                 self.assertEqual(text.count(old), 1, name)
                 return text.replace(old, new)
@@ -226,7 +263,7 @@ class Searching(unittest.TestCase):
         self.assertIn('--fetch PACK/FILE', out)
         self.assertIn('ask the person first', out)
         self.assertIn(str(self.library), out)
-        self.assertRegex(out, r"fsd50k-eval/100  0\.40 s mono  'clip 100' by author100 \[Door\] .*passes; 0\.0\d MB to fetch")
+        self.assertRegex(out, r"fsd50k-eval/100  0\.40 s mono  'clip 100' by author100 \[Door\] .*passes; one sound of 0\.40 s; 0\.0\d MB to fetch")
         self.assertFalse(self.library.exists())                                           # a search makes nothing
 
     def test_what_is_here_already_is_said_to_need_no_fetch(self):
@@ -238,7 +275,7 @@ class Searching(unittest.TestCase):
         self.assertRegex(out, rf"(?m)^2 recordings match 'clip'\. {said}$")
         self.assertRegex(out, r"(?m)^10 more recordings match 'clip'$")
         self.assertIn(f"2 recordings match 'clip' (the best 1 shown; --limit 0 lists all). {said}", told('--library', self.library, '--find', 'clip', '--limit', '1')[1])
-        for text, words in (('nowhere', "0 recordings match 'nowhere'"), ('100', "1 recording match '100'. It is on this computer already: a layer plays it as it is, nothing to fetch")):
+        for text, words in (('nowhere', "0 recordings match 'nowhere'"), ('100', "1 recording matches '100'. It is on this computer already: a layer plays it as it is, nothing to fetch")):
             self.assertIn(words, told('--library', self.library, '--find', text)[1].splitlines())
         for name, gone in (('fsd50k-eval/100', '1 whose file is gone'), ('fsd50k-dev/201', '2 whose files are gone')):
             (self.library / f'{name}.wav').replace(self.library / f"{name.replace('/', '_')}.elsewhere")
@@ -269,8 +306,10 @@ class Searching(unittest.TestCase):
         self.hold('100', '102')
         theirs, index = 'studio' + '@' + 'example.org', json.loads((self.library / samples.INDEX).read_text(encoding='utf-8'))
         for pack, shown in (('fsd50k-eval', fsd50k.NO_ADDRESS), ('mine', theirs)):
+            if pack == 'mine':
+                (self.library / 'fsd50k-eval').rename(self.library / pack)
             for row in index['files']:
-                row.update(library=pack, author=theirs)
+                row.update(library=pack, author=theirs, path=f"{pack}/{Path(row['path']).name}")
             index['packs'][pack] = dict(next(iter(index['packs'].values())), title=pack, author='')
             samples._write_index(self.library, index)
             with self.subTest(pack), mock.patch.object(samples, 'VOICE_LABELS', frozenset({'Door'})):
@@ -294,6 +333,35 @@ class Searching(unittest.TestCase):
         with mock.patch.object(samples, 'VOICE_LABELS', frozenset({'Door'})):
             out = told('--library', self.library, '--find', 'clip', '--limit', '1')[1]
         self.assertRegex(out, rf"(?m)^  by author104: .*fsd50k-eval/102 'clip 102' \(its file is gone; {size['102']} to fetch it again\)")
+
+    def test_what_each_holds_is_said_without_a_look_into_it(self):
+        """Whoever chooses knows how many sounds one holds and how long they are, before anything is fetched and with no file read."""
+        self.hold('100', '201')
+        with mock.patch.object(samples, 'decode', side_effect=AssertionError('read')):
+            code, out, _ = told('--library', self.library, '--find', 'clip')
+            data = json.loads(told('--library', self.library, '--find', 'clip', '--json')[1])
+        self.assertEqual((code, len(re.findall(r'(?m)^  fsd50k-.* passes; one sound of 0\.40 s(?:; 0\.0\d MB to fetch)?$', out))), (0, 12), out)
+        self.assertEqual([f['holds'] for f in data['files'] + data['to_fetch']], ['one sound of 0.40 s'] * 12)
+        index = json.loads((self.library / samples.INDEX).read_text(encoding='utf-8'))
+        blob = packs.wav_for(100) + packs.wav_for(100)[44:]                                       # another file under a name of the release: what that holds is read from it
+        for row in index['files']:
+            if row['file'] == '100':
+                row.update(sha256=hashlib.sha256(blob).hexdigest())
+                (self.library / row['path']).write_bytes(blob[:4] + (len(blob) - 8).to_bytes(4, 'little') + blob[8:40] + (len(blob) - 44).to_bytes(4, 'little') + blob[44:])
+        samples._write_index(self.library, index)
+        self.assertRegex(told('--library', self.library, '--find', 'clip')[1], r"(?m)^  fsd50k-eval/100 .* passes; 2 strikes in one sound of 0\.80 s, ")
+
+    def test_an_ffmpeg_that_is_not_there_leaves_the_json_whole(self):
+        """A recording that only FFmpeg reads is looked into for what it holds, and what is wrong with the FFmpeg that was named is no part of the answer."""
+        self.hold('100')
+        index = json.loads((self.library / samples.INDEX).read_text(encoding='utf-8'))
+        index['files'][0].update(path='fsd50k-eval/100.flac', sha256='1' * 64)
+        (self.library / 'fsd50k-eval' / '100.wav').replace(self.library / 'fsd50k-eval' / '100.flac')
+        samples._write_index(self.library, index)
+        for asked in ((), ('--json',)):
+            code, out, err = told('--library', self.library, '--find', 'clip', '--ffmpeg', self.folder / 'no ffmpeg here', *asked)
+            self.assertEqual((code, 'no ffmpeg here' in out, 'no ffmpeg here' in err), (0, not asked, bool(asked)), out + err)
+        self.assertIsNone(json.loads(out)['files'][0]['holds'])
 
     def test_its_json_keeps_the_librarys_keys_and_adds_what_can_be_fetched(self):
         self.hold('100', '201')
@@ -361,6 +429,9 @@ class Searching(unittest.TestCase):
         self.assertIn('(holds only: clip)', out)
         self.assertIn('0 recordings match', out)
         self.assertIn('12 more hold some of its words', out)
+        self.assertEqual(out.count('No title, tag or class here has the word zebra: a search for it again finds nothing'), 1)
+        self.hold('100', '201')                                                             # and of both lists together
+        self.assertEqual(told('--library', self.library, '--find', '101 zebra')[1].count('has the word zebra: a'), 1)
 
     def test_the_classes_count_both_and_none_twice(self):
         for held in ((), ('100', '201')):
