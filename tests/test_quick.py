@@ -1286,7 +1286,8 @@ class Fit(InAGame):
         self.assertIn('2 were there already, the same', self.make('coin', 'jump', '--even'))
         self.fit('knock', '--even')
         self.assertAlmostEqual(self.loud('knock.wav'), level, delta=0.1)
-        self.make('new=ui.open', 'coin', '--even')                                 # and one that is new comes to them, not they to it
+        said = self.make('new=ui.open', 'coin', '--even')                          # and one that is new comes to them, not they to it
+        self.assertRegex(said, r': the new sounds follow them, and with --even come to -\d+(\.\d+)? LUFS\n')
         self.assertAlmostEqual(self.loud('new.wav'), level, delta=0.1)
         for name in 'abcd':
             self.there(f'own_{name}.wav', at(tone(0.3), level + 6))

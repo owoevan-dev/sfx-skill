@@ -189,6 +189,7 @@ def build_parser():
     aud.add_argument('--ffmpeg', help='the FFmpeg that makes the page smaller (FLAC); without one the page holds WAV')
     aud.add_argument('--config', help="music-production's configuration file, another place to find FFmpeg")
     _previous_options(aud)
+    aud.add_argument('--samples', action='append', metavar='LIB', help='the sample library in which whose a recording is may have been put right since (default: $SFX_SKILL_LIBRARY or ~/.sfx-skill/library)')
     aud.set_defaults(func=cmd_audition)
 
     xp = sub.add_parser('export', help="write a render's files for an engine", description='Write the masters of '
@@ -204,6 +205,7 @@ def build_parser():
                     'the one music-production names, or ffmpeg on the PATH or where a package manager puts it')
     xp.add_argument('--res-path', default='res://sfx', help='godot: the project folder the files will sit in '
                     '(default res://sfx)')
+    xp.add_argument('--samples', action='append', metavar='LIB', help='the sample library in which whose a recording is may have been put right since (default: $SFX_SKILL_LIBRARY or ~/.sfx-skill/library)')
     xp.set_defaults(func=cmd_export)
 
     sg = sub.add_parser('spectrogram', help='draw a picture of each sound of a render (or one WAV) to look at',

@@ -70,7 +70,7 @@ def refresh_listing(folder, names):
     path = Path(folder) / 'files.json'
     if not path.is_file():
         return
-    rows = {r['path']: r for r in json.loads(path.read_text(encoding='utf-8'))}
+    rows = {r['path']: r for r in json.loads(path.read_text(encoding='utf-8-sig'))}
     for name in names:
         data = (Path(folder) / name).read_bytes()
         rows[name] = {'path': name, 'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
@@ -80,7 +80,7 @@ def refresh_listing(folder, names):
 def as_listed(folder, name):
     """True when the file `name` is what files.json lists under that name (its size and SHA-256)."""
     try:
-        rows = {r['path']: r for r in json.loads((Path(folder) / 'files.json').read_text(encoding='utf-8'))}
+        rows = {r['path']: r for r in json.loads((Path(folder) / 'files.json').read_text(encoding='utf-8-sig'))}
         data = (Path(folder) / name).read_bytes()
     except (OSError, ValueError, KeyError, TypeError):
         return False
@@ -379,7 +379,7 @@ def _sources(sound):
 
 
 def render(proj, out_dir, config=None, samples=None, ffmpeg=None, page=True, takes=None, record_takes=False, music_skill=None,
-           partial=False, previous=None, notes=None):
+           partial=False, previous=None, notes=None, since=()):
     """Render a validated project (project.validate) into out_dir; returns the report. `config` (music-production's
     configuration, a dict) is needed by instrument layers, which are rendered into out_dir/instruments, and by sample
     layers on files other than WAV (its FFmpeg decodes them); `samples` is the sample library's folder, or a list of
@@ -530,7 +530,7 @@ def render(proj, out_dir, config=None, samples=None, ffmpeg=None, page=True, tak
         _write_json(out / 'resolved.json', resolved)
         report_check = check.run(out)
         if page:
-            audition.build(out, ffmpeg=ffmpeg, previous=previous, notes=notes)
+            audition.build(out, ffmpeg=ffmpeg, previous=previous, notes=notes, since=since)
         report = {'status': 'RENDERED', 'title': proj['title'], 'files': len(items),
                   'target_lufs': plan['target_lufs'], 'limited_by': plan['limited_by'],
                   'flags': len(report_check['flags']), 'seconds': round(time.time() - started, 2)}

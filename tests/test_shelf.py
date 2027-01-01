@@ -345,6 +345,18 @@ class Starred(Shelf):
         packs = json.loads(Path('library/index.json').read_text(encoding='utf-8'))['packs']
         self.assertEqual((packs['second-game']['licence'], self.rows()['second-game/pop']['licence'], self.rows()['second-game/found']['licence']), ('CC0-1.0', 'own', 'CC0-1.0'))
 
+    def test_a_pack_is_whose_all_of_it_is_whichever_of_it_is_starred(self):
+        """Of two recordings by two people the first was starred, and the list said 'forest by Ann (CC-BY-4.0: attribution), 2 files'."""
+        for name, hz in (('wood0', 300), ('wood1', 500)):
+            self.tone(f'forest/{name}.wav', hz)
+        self.run_it('samples', '--add', 'forest', '--library', 'library', '--licence', 'CC-BY-4.0', '--author', 'Ann')
+        self.run_it('samples', '--library', 'library', '--change', 'forest/wood1', '--licence', 'CC-BY-NC-4.0', '--author', 'Bob')
+        self.star('forest/wood0')
+        for words in ((), ('wood',)):
+            said = self.run_it('samples', '--library', 'library', '--starred', *words)
+            self.assertIn('forest: forest (CC-BY-4.0: attribution (1 of them); CC-BY-NC-4.0: attribution, non-commercial (1 of them)), 2 files', said)
+            self.assertTrue('forest/wood0' in said and 'forest/wood1' not in said, said)
+
     def test_what_is_there_already_is_starred_in_a_line(self):
         """Five sounds of a game that had been kept were starred by their files, and ten lines said that none was added."""
         sounds = self.first_game()

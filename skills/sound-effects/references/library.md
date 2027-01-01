@@ -49,6 +49,9 @@ Many come from a text file, one a line: `samples --tag --list tags.txt`. `SOUND=
 
 SOUND is PACK/FILE, a whole pack, or a sound file.
 
+A render keeps what it was told of its recordings. Where an author or a licence was put right since, `export` stops and says so: render again, then export
+that. It looks in the usual library; `--samples LIB` names another.
+
 ## Packs and recordings from elsewhere
 
 One command and one question:

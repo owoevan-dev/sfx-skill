@@ -241,7 +241,8 @@ another licence passes its conditions to the sound, and the record gives the cre
 **Instruments (`instrument` layers).** Notes played dry on a sample bank of music-production's configuration; render
 with `--config`. `python scripts/sfx.py banks --config CONFIG --find marimba` lists the banks and their presets
 (`bank:program name`); only banks whose licence puts no condition on the sound are usable (CC0, the public domain, the
-University of Iowa recordings, the Unlicense, MIT). Uses:
+University of Iowa recordings, the Unlicense, MIT). A bank whose licence text says anything more that the
+scripts do not know is listed as not usable, with that text: read it to the user, who decides. Uses:
 
 - Musical interface sounds and jingles: mallet instruments (vibraphone, marimba, xylophone, glockenspiel or orchestra
   bells, tubular bells), harp, steel drum, chimes. A note or two under a synthesized sparkle gives it a body.

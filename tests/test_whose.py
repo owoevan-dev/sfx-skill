@@ -271,6 +271,35 @@ class OfARender(Whose):
         self.assertEqual(by_place, {f'sfx/{bits}bit/{name}_01.wav': who for bits in (16, 24) for name, who in (('a', 'Bob'), ('b', 'Alice'))})
         self.assertIn('BY-SA', self.run_it('fit', 'peal=fresh/drop/a_01.wav+library/alice/tone.wav', '--into', 'last', code=1))
 
+    def test_a_list_that_another_program_saved_says_as_much(self):
+        """Windows PowerShell begins what it saves with a byte order mark: the sums of a render were passed over, and a sound that lay in the place of another was taken for that one, and for the person's own."""
+        self.two_makers()
+        self.tone('mine/beep.wav', 1400)
+        self.keep('mine', 'library', 'own', pack='mine')
+        self.project(('a', 'bob', 'tone'), ('b', 'mine', 'beep'))
+        self.run_it('render', 'test.sfx.json', '--samples', 'library', '--output', 'take')
+        shutil.copyfile('take/master/a_01.wav', 'take/master/b_01.wav')
+        listed = Path('take/files.json')
+        text = listed.read_text(encoding='utf-8')
+        listed.write_text(text, encoding='utf-8-sig')
+        self.keep('take/master/b_01.wav', 'next', None, pack='kept')
+        self.assertEqual(self.kept('next'), {'b_01': (BY_NC, 'Bob')})
+        self.run_it('export', 'take', '--target', 'web', '--output', 'drop')
+        manifest = json.loads(Path('drop/manifest.json').read_text(encoding='utf-8'))
+        self.assertEqual([f['recordings'] for s in manifest['sounds'] for f in s['files']], [['bob/tone']] * 2)
+        for name in ('resolved.json', 'check.json'):                               # and so with what else it wrote
+            Path('take', name).write_text(Path('take', name).read_text(encoding='utf-8'), encoding='utf-8-sig')
+        self.run_it('export', 'take', '--target', 'web', '--output', 'again')
+        self.run_it('audition', 'take')
+        for spoiled in (text[:-9], '[1]', '[{"path": 1}]', ''):                    # one that cannot be read is no leave to go by the names
+            listed.write_text(spoiled, encoding='utf-8')
+            for said in (self.run_it('export', 'take', '--target', 'web', '--output', 'none', code=1), self.run_it('audition', 'take', code=1), self.keep('take/master/b_01.wav', 'none', None, pack='kept', code=1),
+                         self.run_it('fit', 'b=take/master/b_01.wav', '--into', 'none', code=1)):
+                self.assertRegex(said, r'files\.json cannot be read \(')
+            self.assertFalse(Path('none').exists())
+        listed.unlink()                                                            # one that is not there says nothing, as in a render of an early version
+        self.run_it('export', 'take', '--target', 'web', '--output', 'none')
+
     def test_the_pages_of_a_render_credit_them_so_too(self):
         self.two_makers()
         self.tone('cas/tone.wav', 300)
@@ -507,6 +536,46 @@ class PutRight(Whose):
         self.right('--licence', BY_SA, name='shared/s', library='of_bob')                   # he had not, after all
         self.run_it('fit', 'hit=shared/s', '--library', 'of_bob', '--into', 'game/sounds')
         self.assertEqual(self.credits('game/sounds'), [('Alice', BY), ('Bob', BY_SA)])
+
+    def test_an_export_of_what_was_rendered_before_waits_for_a_new_render(self):
+        """Given away, the person had written down, and it was not for sale after all: `listen` said so of the render, and a new export of it, and its page, that no credit is needed."""
+        self.meis('CC0-1.0')
+        self.project(('hit', 'bells', 'tap'))
+
+        def render(into, *more):
+            return self.run_it('render', 'test.sfx.json', '--samples', 'library', '--output', into, *more)
+
+        def note(of):
+            page = Path(of, 'audition.html').read_text(encoding='utf-8')
+            data = json.JSONDecoder().raw_decode(page[page.index('{"title"'):])[0]
+            return [(r['licence'], r['author'], bool(r['conditions'])) for r in data['recordings']], data['recordings_note'], data.get('before', {}).get('recordings_note', '')
+        with mock.patch.dict(os.environ, SFX_SKILL_LIBRARY=str(self.top / 'library')):
+            render('take')
+            self.run_it('export', 'take', '--target', 'web', '--output', 'first')
+            self.right('--licence', BY_NC)
+            said = self.run_it('export', 'take', '--target', 'web', '--output', 'second', code=1)
+            self.assertRegex(said, r'bells/tap: CC0-1\.0 by Mei -> CC-BY-NC-4\.0 by Mei.*render it again')
+            self.assertFalse(Path('second').exists())
+            self.run_it('audition', 'take')
+            self.assertEqual(note('take')[0], [(BY_NC, 'Mei', True)])
+            self.assertIn('may not be used commercially', note('take')[1])
+            design = Path('test.sfx.json')
+            design.write_text(design.read_text(encoding='utf-8').replace('0.18', '0.05'), encoding='utf-8')          # another sound by now, so that the page plays what it was before beside it
+            render('anew', '--previous', 'take')
+            for said in note('anew')[1:]:
+                self.assertIn('may not be used commercially', said)
+            self.run_it('audition', 'anew', '--previous', 'take')
+            for said in note('anew')[1:]:
+                self.assertIn('may not be used commercially', said)
+            self.run_it('export', 'anew', '--target', 'web', '--output', 'second')
+            self.assertIn(BY_NC, Path('second/manifest.json').read_text(encoding='utf-8'))
+            self.right('--title', 'Tap')                                           # which is nobody's licence
+            self.run_it('export', 'anew', '--target', 'web', '--output', 'third')
+        self.assertIn('render it again', self.run_it('export', 'take', '--target', 'web', '--samples', 'library', '--output', 'fourth', code=1))          # where the library is another than the usual one
+        self.run_it('audition', 'take')
+        self.assertEqual(note('take')[0], [('CC0-1.0', 'Mei', False)])
+        self.run_it('audition', 'take', '--samples', 'library')
+        self.assertEqual(note('take')[0], [(BY_NC, 'Mei', True)])
 
     def test_an_earlier_cut_that_comes_back_is_whose_it_is_by_now(self):
         """The record keeps what a file was before it was replaced. One that became that again was credited to whoever the library had named wrongly then, and with two licences that rule each other
@@ -940,6 +1009,7 @@ class PutRight(Whose):
         """Ten times were written down, and the eleventh did not hold for what a game had from before."""
         self.meis('CC0-1.0')
         self.put('first=bells/tap')
+        self.put('first=bells/tap', into='other/sounds')                                                # a game that nothing else went into
         for n in range(12):
             self.right('--author', f'Mei {n}')
         self.put('hit=bells/tap,semitones=2')
@@ -949,6 +1019,9 @@ class PutRight(Whose):
         self.run_it('samples', '--library', 'library', '--drop', 'bells/tap')
         self.keep('a/tap.wav', 'library', BY_SA, 'Mei 11', pack='bells')                                # and put in again
         self.assertEqual(self.credits('game/sounds/first.wav', '--library', 'library'), [('Mei 11', BY_SA)])
+        os.rename('library/.sfx-trash', 'emptied')                                                      # and what was taken out thrown away for good
+        for game in ('game', 'other'):
+            self.assertEqual(self.credits(f'{game}/sounds/first.wav', '--library', 'library'), [('Mei 11', BY_SA)])
 
     def test_what_another_library_has_put_right_once_as_well_holds(self):
         """Each of the two had one word taken back, so neither seemed the later; but only the second took back what the game says."""

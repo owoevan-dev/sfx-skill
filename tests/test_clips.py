@@ -999,6 +999,44 @@ class Loops(unittest.TestCase):
         self.assertEqual(len(clips.closed(rests, long=whole)[0]), whole)
         self.assertAlmostEqual(len(clips.closed(rests, long=5 * RATE)[0]) / RATE, 8 * 0.64, delta=0.003)
 
+    def test_what_swells_evenly_goes_round_by_whole_rings_no_shorter_than_asked(self):
+        """A phone rang every 2.6 s, a loop of 12 s was asked for, and each time round the first ring came a second early. What strikes went round by whole beats, and what swells did not."""
+        def rings(long, lead, every, each=0.4, noise=-50):
+            x, t = hiss(long, noise), seconds(each)
+            for a in np.arange(lead, long, every):
+                part = x[int(round(a * RATE)):][:len(t)]
+                part += (0.4 * np.sin(2 * np.pi * 300 * t) * np.sin(np.pi * t / each) ** 2)[:len(part)]
+            return x[:, None]
+
+        def goes(x, asked, every, many):
+            y, (first, last), said = clips.closed(x, long=int(asked * RATE))
+            self.assertAlmostEqual(len(y) / RATE, many * every, delta=0.012)
+            self.assertTrue(0 <= first < last <= len(x))
+            self.assertIn(f'{many} round{"s" * (many > 1)} of {every:.2f} s', said)
+            e = np.sqrt(np.mean(np.square(np.concatenate([y, y])[:len(y) * 2 // 240 * 240]).reshape(-1, 240), axis=1))
+            on = e > 0.3 * np.max(e)
+            starts = np.flatnonzero(on[1:] & ~on[:-1]) * 0.005
+            self.assertLess(np.max(np.abs(np.diff(starts) - every)), 0.03)
+            self.assertFalse(on[:4].any())                                     # and begins between two rings: one that begins in a ring is cut in it when a game starts it
+        for lead, every, each, asked, many in ((0.1, 2.6, 0.4, 12.0, 5), (0.1, 2.6, 0.4, 13.0, 5), (0.1, 2.6, 0.4, 13.1, 6), (0.9, 1.0, 0.3, 3.5, 4), (0.4, 1.437, 0.5, 11.2, 8), (0.05, 0.6025, 0.5, 11.9, 20), (0.5, 2.6, 0.4, 0.5, 1),
+                                               (0.675, 0.996, 0.482, 11.0, 12), (0.628, 1.114, 0.332, 6.0, 6)):
+            with self.subTest(every=every, asked=asked):
+                goes(rings(20.0, lead, every, each), asked, every, many)
+        goes(rings(15.0, 2.01, 2.046, 0.29), 11.0, 2.046, 6)                   # as long a rest before the first as between them
+        for before, after in ((0.0, 5.0), (4.0, 0.0), (1.9, 3.2)):             # every second recording of this kind rests longer at one end than between its rings
+            with self.subTest(before=before, after=after):
+                rests = np.concatenate([hiss(before, -50)[:, None], rings(13.0, 0.1, 2.6), hiss(after, -50, 2)[:, None]])
+                goes(rests, 7.0, 2.6, 3)
+        t = seconds(90.0)                                                      # an engine that idles for a minute and a half: its rounds are counted one by one, and quickly
+        y, _, said = clips.closed((hiss(90.0, -26) * (0.65 + 0.35 * np.cos(2 * np.pi * 4 * t)))[:, None], long=75 * RATE)
+        self.assertEqual((len(y), '300 rounds of 0.25 s' in said), (75 * RATE, True))
+        self.assertEqual(len(clips.closed(rests, long=14 * RATE)[0]), 14 * RATE)          # more than its rings last is made of all of it, as it was
+        for there, asked, most in ((14.0, 14, 13.0), (13.2, 12, 10.4)):        # as many as it holds beside the fade, and no part of one
+            with self.subTest(there=there), self.assertRaises(clips.TooShort) as caught:
+                clips.closed(rings(there, 0.1, 2.6), long=asked * RATE)
+            self.assertAlmostEqual(caught.exception.most / RATE, most, delta=0.012)
+            self.assertEqual(len(clips.closed(rings(there, 0.1, 2.6), long=int(caught.exception.most / RATE * 100) * 480)[0]), caught.exception.most)          # which is asked for next, as it was told
+
     def test_one_that_hurries_goes_round_no_shorter_than_asked_either(self):
         """How many beats it takes was reckoned from the usual one: of a clock whose first beats are shorter six seconds were asked for, and 5.88 came without a word."""
         beats = np.array([0.95, 0.96, 0.96, 0.97, 0.97, 0.98, 1.0, 1.0, 1.0, 1.0, 1.0, 1.02, 1.02, 1.02])

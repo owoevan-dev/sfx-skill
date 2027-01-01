@@ -285,7 +285,7 @@ def _sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def export(render_dir, out_dir, target, formats=None, ffmpeg=None, res_path='res://sfx'):
+def export(render_dir, out_dir, target, formats=None, ffmpeg=None, res_path='res://sfx', since=()):
     """Export the render in render_dir for `target` into the new folder out_dir; returns the manifest."""
     folder, out = Path(render_dir), Path(out_dir)
     if target not in TARGETS:
@@ -313,6 +313,12 @@ def export(render_dir, out_dir, target, formats=None, ffmpeg=None, res_path='res
     if out.exists() and any(out.iterdir()):
         raise ExportError(f'{out} already holds files; an export goes into a new folder')
     resolved = render_record.load(folder)
+    from . import folder as places                       # it imports this module
+    if (now := places.render_by_now(resolved, since)) is not resolved:
+        said = [[f"{r['licence']}{' by ' * bool(r.get('author'))}{r.get('author') or ''}" for r in pair] for pair in zip(resolved['recordings'], now['recordings'])]
+        raise ExportError('; '.join(licences.one_line(f"{r['library']}/{r['file']}: {was} -> {by_now}") for r, (was, by_now) in zip(now['recordings'], said) if was != by_now)
+                          + '. That was put right in the library since this was rendered: render it again, and export that')
+    resolved, changed, moved = render_record.as_it_lies(folder, resolved)
     ceiling = resolved['level']['ceiling_dbtp']
     sfx = out / 'sfx'
     sfx.mkdir(parents=True, exist_ok=True)
@@ -321,7 +327,6 @@ def export(render_dir, out_dir, target, formats=None, ffmpeg=None, res_path='res
     def flag(kind, sound, file, message):
         flags.append({'kind': kind, 'sound': sound, 'file': file, 'message': message})
 
-    resolved, changed, moved = render_record.as_it_lies(folder, resolved)
     for s in resolved['sounds']:
         loop = s.get('use') == 'loop'
         files, lengths = [], []

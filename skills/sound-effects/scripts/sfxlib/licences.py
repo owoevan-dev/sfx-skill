@@ -26,6 +26,7 @@ version, a free licence mentioned without being granted ('not public domain'). T
 cannot understand a licence, so they never grant one: they only stop an import until the person has seen the lines."""
 import hashlib
 import re
+import unicodedata
 
 FREE = ('CC0-1.0', 'public domain', 'own', 'Unlicense')
 _VERSIONS = ('1.0', '2.0', '2.5', '3.0', '4.0')
@@ -107,6 +108,11 @@ _LEGAL_SECTIONS = re.compile(r'\b(?:definitions|term and termination|disclaimer|
                              r'statement of purpose|public license fallback)\b', re.I)
 
 
+def plain(text):
+    """A text with the hyphens, the spaces and the wide letters of a web page or a PDF as the ones that the patterns here have."""
+    return re.sub('[\u2010-\u2015\u2212]', '-', re.sub('[\u00ad\u200b-\u200d\u2060\ufeff]', '', unicodedata.normalize('NFKC', str(text))))
+
+
 def conditions(licence):
     """What a licence asks of a sound made with it (a list; empty for none); 'other terms' for an unknown licence."""
     return list(CONDITIONS.get(licence, ['other terms']))
@@ -128,7 +134,7 @@ def usable(licence):
 
 def normalize(text):
     """A licence the person named, as this module's name, or None when it is not recognised."""
-    t = re.sub(r'[\s_]+', ' ', str(text or '').strip()).lower()
+    t = re.sub(r'[\s_]+', ' ', plain(text or '').strip()).lower()
     simple = {'cc0': 'CC0-1.0', 'cc0-1.0': 'CC0-1.0', 'cc0 1.0': 'CC0-1.0', 'creative commons zero': 'CC0-1.0',
               'public domain': 'public domain', 'public-domain': 'public domain', 'pd': 'public domain',
               'own': 'own', 'mine': 'own', 'my own': 'own', 'unlicense': 'Unlicense', 'other': 'other',
@@ -175,7 +181,7 @@ def detect(text):
     dedication, so its legal text's words on the public domain are not a second licence."""
     found, seen = [], set()
     for line in _lines(text):
-        for licence, granted in _read_line(line)[0]:
+        for licence, granted in _read_line(plain(line))[0]:
             if granted and licence not in seen:
                 seen.add(licence)
                 found.append((licence, line[:200]))
@@ -201,7 +207,7 @@ def doubts(text):
     asks = {c for licence, _ in detect(text) for c in conditions(licence)}
     out, seen = [], set()
     for line in _lines(text):
-        hits, rest = _read_line(line)
+        hits, rest = _read_line(plain(line))
         kinds = ['an unclear mention of a licence' for _, granted in hits if not granted]
         kinds += [kind for kind, rx in _DOUBTS if rx.search(rest) and _COVERED.get(kind) not in asks
                   and not (legal and kind in _LEGAL_CODE_SAYS)]

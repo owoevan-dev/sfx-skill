@@ -6,6 +6,7 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import re
 import struct
 import subprocess
@@ -97,6 +98,11 @@ class Licences(unittest.TestCase):
         self.assertEqual(licences.detect('Attribution-NonCommercial 4.0 International')[0][0], 'CC-BY-NC-4.0')
         self.assertEqual(licences.detect('see creativecommons.org/licenses/by-nc-sa/3.0/')[0][0], 'CC-BY-NC-SA-3.0')
         self.assertEqual(licences.detect('Thanks for downloading!'), [])
+        for copied in ('CC\u2011BY\u2011NC\u20114.0', 'CC\u00a0BY\u2010NC\u00a04.0', 'CC BY\u2013NC 4.0', 'CC-BY\u200b-NC-4.0', '\uff23\uff23\uff0d\uff22\uff39\uff0d\uff2e\uff23\uff0d\uff14\uff0e\uff10'):          # from a web page or a PDF, with its hyphens and spaces
+            self.assertEqual((licences.detect(copied)[:1] or [('', '')])[0][0], 'CC-BY-NC-4.0', ascii(copied))
+            self.assertEqual(licences.normalize(copied), 'CC-BY-NC-4.0', ascii(copied))
+        for said in (licences.detect('\u6388\u6b0a\uff1aCC\u2011BY\u20114.0'), licences.doubts('\u6388\u6b0a\uff1anon\u2011commercial')):          # and the line is shown as it was written
+            self.assertEqual([(kind, line.startswith('\u6388\u6b0a\uff1a')) for kind, line in said], [('CC-BY-4.0' if 'BY' in said[0][1] else 'non-commercial', True)])
         for named, expected in (('cc0', 'CC0-1.0'), ('CC BY 4.0', 'CC-BY-4.0'), ('cc-by-sa-4', 'CC-BY-SA-4.0'),
                                 ('own', 'own'), ('Public Domain', 'public domain'), ('nonsense', None)):
             self.assertEqual(licences.normalize(named), expected, named)
@@ -359,10 +365,14 @@ class Import(unittest.TestCase):
             with self.subTest(source.name):
                 self.assertEqual(samples.add(source, self.folder / f'library{i}', licence='own', pack='x')['unsaid'], [])
                 self.assertEqual(self.credits('x', self.folder / f'library{i}'), {'lid': ('CC-BY-SA-4.0', 'A. Maker', 'chest'), 'tock': ('own', '', 'tock')})
-        for spoiled in ('{', '[1]', '[{"path": 1}]', '{"path": "sfx/chest_01.wav"}'):                               # its sums are not to be had: named, no fault
+        for spoiled in ('{', '[1]', '[{"path": 1}]', '{"path": "sfx/chest_01.wav"}'):                               # which sound each holds is not known then: nothing is taken for the person's own
             (out / 'files.json').write_text(spoiled, encoding='utf-8')
-            with self.subTest(spoiled):
-                self.assertEqual(samples.add(out, self.folder / f'spoiled{len(spoiled)}', licence='own', pack='x')['unsaid'], ['sfx/lid.wav', 'tock.wav'])
+            for source in (out, as_zip(self.folder / f'spoiled{len(spoiled)}.zip', {p.relative_to(out).as_posix(): p.read_bytes() for p in out.rglob('*') if p.is_file()})):
+                with self.subTest(spoiled, source=source.name), self.assertRaisesRegex(samples.SampleError, r'files\.json cannot be read \(') as caught:
+                    samples.add(source, self.folder / f'spoiled{len(spoiled)}', licence='own', pack='x')
+                self.assertNotIn('an' + os.sep + 'archive', str(caught.exception))
+        (out / 'files.json').unlink()                                                                               # none at all: what is called otherwise is named
+        self.assertEqual(samples.add(out, self.folder / 'without', licence='own', pack='x')['unsaid'], ['sfx/lid.wav', 'tock.wav'])
 
     def test_a_sound_laid_in_the_place_of_another_is_still_what_it_is(self):
         """The record was asked by the name first: of two whose names were changed about each was credited to whoever recorded the other. One that no record knows keeps the credit

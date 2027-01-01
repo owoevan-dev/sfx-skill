@@ -109,8 +109,44 @@ class Banks(unittest.TestCase):
                         'Public domain', 'CC0', 'MIT License', 'MIT licence; samples CC0', 'CC0-1.0: no credit needed', 'CC0-1.0, credit is appreciated but not required', 'Unlicense; public-domain samples',
                         'CC0-1.0 source samples: VSCO 2 Community Edition by Versilian Studios (the library also asks that the samples are not sold as such and encourages credit and a link to its homepage); built',
                         "Public domain since 4 March 2022 by its author's statement: Salamander Grand Piano V3 by Alexander Holm, before that CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/); its FLAC edition",
-                        'Public domain piano (formerly under CC-BY-3.0)', 'CC0; commercial use is allowed, reselling the samples is not',
-                        'University of Iowa Electronic Music Studios, Musical Instrument Samples: "may be downloaded and used for any projects, without restrictions." (https://theremin.music.uiowa.edu/credits.html)'):
+                        'Public domain piano (formerly under CC-BY-3.0)',
+                        'University of Iowa Electronic Music Studios, Musical Instrument Samples: "may be downloaded and used for any projects, without restrictions." (https://theremin.music.uiowa.edu/MIS.html)'):
+            self.assertTrue(instruments.allowed(licence), licence)
+
+    def test_only_what_is_known_to_ask_for_nothing_does(self):
+        """'Public domain piano; choir may not be used in commercial games.' was said to ask for nothing, and so was a CC‑BY‑NC‑4.0 with the hyphens of a web page."""
+        for licence in ('Public domain piano; choir may not be used in commercial games.', 'Public domain piano; choir CC\u2011BY\u2011NC\u20114.0', 'CC0 drums; choir CC\u00a0BY\u2013NC\u00a04.0', 'CC0 drums; choir CC\u00ad-BY-NC-4.0',
+                        'CC0 drums; the choir only in free games', 'CC0 drums except the choir', 'CC0 drums; whoever sells a game needs permission for the choir', 'CC0 drums; choir: ask Maya first',
+                        'CC0 drums; choir for private use', 'CC0 drums; the choir has its own terms', 'CC0 drums; write to Maya before you sell a game with the choir', 'CC0 drums. Choir (c) Maya', 'CC0 drums \u00a9 Maya',
+                        'CC0 drums; \u5408\u5531\u4e0d\u53ef\u5546\u7528', 'CC0 drums, no restrictions but for the choir', 'CC0; commercial use is allowed, reselling the samples is not', 'CC0 drums - choir not in games that are sold',
+                        'CC0 drums; choir free for indie developers', 'CC0 drums; choir licensed from Maya', 'CC0 drums; choir: see LICENSE.txt', 'CC0 (mostly)', 'Public domain in the US', 'Public domain piano (US)', 'CC0 drums; choir NC',
+                        'CC0 drums; choir not under CC0', 'CC0 drums; choir: personal', 'CC0 drums; choir for evaluation', "CC0 drums; choir isn't", 'CC0 drums; Chor nur privat', 'CC0 drums; choeur interdit', 'CC0; free for any use,\nexcept the choir',
+                        'CC0; commercial use is allowed\nonly for the drums', 'CC0 drums; choir per\u00adsonal', 'CC0 drums; choir isnt CC0', 'CC0 drums; choir Sampling+', 'CC0 drums; choir: hands off', 'CC0 drums; choir kept back',
+                        'CC0 drums; choir ripped from a CD', 'CC0 drums; choir of Sony', 'CC0 drums; choir BY', 'CC0 drums; choir BY 4.0', 'CC0 drums; choir https://example.org/noncommercial', 'CC0; no credit or resale',
+                        'CC0; free for hobby games without credit', 'CC0; credit for commercial games is appreciated', 'CC0 part of the samples', 'CC0 drums; choir \u274c', 'CC0 drums; choir $5', 'CC0: solo cello by Maya Lund', 'CC0 drums; choir royalty-free',
+                        'CC0 drums; choir free for any use by the University of Iowa', 'CC0 drums\nformerly\nCC BY 3.0 choir'):
+            self.assertFalse(instruments.allowed(licence), licence)
+        for licence in ('CC0 (no rights reserved)', 'CC0 - no restrictions', 'Public domain, no known copyright', 'Public domain; free for personal and commercial use', 'CC0: solo cello and choir', 'CC0; free for any use, without any conditions.',
+                        'Public domain \u2013 may be used for any purpose', 'CC0 1.0 Universal (CC0 1.0) Public Domain Dedication', 'CC0; commercial use is allowed', 'CC0 (https://creativecommons.org/publicdomain/zero/1.0/)',
+                        'Public domain since 4 May 2022', 'CC0: Grand Piano, 24bit 48 kHz stereo', 'CC0 1.0 Universal licence', 'CC0 drums, released under the CC0 licence', 'CC0; free to use', 'CC0 drums\nfree for any\nuse',
+                        'Public domain piano, formerly\nCC BY 3.0'):
+            self.assertTrue(instruments.allowed(licence), licence)
+
+    def test_every_bank_that_music_production_sets_up_is_known(self):
+        """Their texts as its lists have had them: a word that is not known makes a bank one to ask about, so the names in these are."""
+        built = '; built by music-production soundbank.py'
+        salamander = ("Public domain since 4 March 2022 by its author's statement: Salamander Grand Piano V3 by Alexander Holm (https://rytmenpinne.wordpress.com/sounds-and-such/salamander-grandpiano/), before that CC BY 3.0 "
+                      '(https://creativecommons.org/licenses/by/3.0/); its FLAC edition by kinwie (https://github.com/sfzinstruments/SalamanderGrandPiano), each take trimmed, levelled and ')
+        for licence in ('MIT; retain named sample-author notices', *(f'CC0-1.0 source samples (sfzinstruments/{name}){built}' for name in (
+                            'aliexpress-erhu', 'karoryfer.bear-sax', 'karoryfer.shinyguitar', 'karoryfer.sneakybass', 'karoryfer.war-tuba', 'legato_vocal_tutorial')),
+                        *(f'CC0-1.0 source samples: {what}{built}' for what in (
+                            'Big Rusty Drums by Karoryfer Samples', 'Black And Blue Basses by Karoryfer Samples', 'Karoryfer x bigcat cello by Karoryfer Lecolds and bigcat instruments', 'Osiris Piano by Karoryfer Samples',
+                            'Osiris Piano, recorded and edited by Versilian Studios, its SFZ by Karoryfer Samples', 'VCSL by Versilian Studios, pipe organ sampled by Simon Dalzell (Ivy Audio)', 'VCSL by Versilian Studios',
+                            'VSCO 2 Community Edition by Versilian Studios', 'VSCO 2 Community Edition by Versilian Studios (the library also asks that the samples are not sold as such and encourages credit and a link to its homepage)')),
+                        'CC0-1.0: Finger Bass YR, samples by Andrea Biasior; FreePats', 'CC0-1.0: Picked Bass YR, samples by Andrea Biasior; FreePats', *(f'CC0-1.0: FreePats Electric Guitar FSBS ({way})' for way in ('clean', 'direct', 'dist1', 'dist2')),
+                        *(f'{salamander}{how}{built}' for how in ('repaired where steps and knocks were found', 'freed of steps and knocks')), f'Unlicense (public-domain dedication) source samples (sfzinstruments/jlearman.SteelDrum){built}',
+                        'University of Iowa Electronic Music Studios, Musical Instrument Samples: "Since 1997, these recordings have been freely available on this website and may be downloaded and used for any projects, without restrictions." '
+                        '(https://theremin.music.uiowa.edu/MIS.html, retrieved 2026-11-02)'):
             self.assertTrue(instruments.allowed(licence), licence)
 
     def test_unknown_refused_and_missing_banks_are_named(self):

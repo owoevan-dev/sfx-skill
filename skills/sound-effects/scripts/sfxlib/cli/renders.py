@@ -149,6 +149,11 @@ def _missing(args, proj, error):
         print(f'  {command}')
 
 
+def _since(args):
+    """What the person has put right since a render was made, in the libraries named or in the usual one."""
+    return [row for lib in args.samples or [samples.default_library()] for row in samples.put_right_in(lib)]
+
+
 def cmd_render(args):
     proj = _load_project(args.project)
     if proj is None:
@@ -173,7 +178,7 @@ def cmd_render(args):
     try:
         report = render.render(proj, args.output, config=config, samples=lib, ffmpeg=ff, page=not args.no_page,
                                takes=Path(args.project).absolute().parent / surge.FOLDER, record_takes=args.record_takes,
-                               music_skill=args.music_skill, partial=bool(args.sound), previous=args.previous, notes=notes)
+                               music_skill=args.music_skill, partial=bool(args.sound), previous=args.previous, notes=notes, since=_since(args) if args.previous else ())
     except (render.RenderError, rounds.RoundError) as error:
         if isinstance(error, render.RecordingsMissing):
             _missing(args, proj, error)
@@ -222,7 +227,7 @@ def cmd_audition(args):
     if not ok:
         return 1
     try:
-        path = audition.build(folder, ffmpeg=ff, previous=args.previous, notes=notes)
+        path = audition.build(folder, ffmpeg=ff, previous=args.previous, notes=notes, since=_since(args))
     except rounds.RoundError as error:
         print(f'audition: {error}')
         return 1
@@ -292,7 +297,7 @@ def cmd_export(args):
         return 1
     try:
         manifest = export.export(args.render, args.output, args.target, formats=formats, ffmpeg=ff,
-                                 res_path=args.res_path)
+                                 res_path=args.res_path, since=_since(args))
     except export.ExportError as error:
         print(f'export: {error}')
         return 1

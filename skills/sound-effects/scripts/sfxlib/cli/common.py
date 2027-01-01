@@ -53,7 +53,7 @@ def _print_flags(report):
 
 def _print_level(folder):
     """The render's loudness target, the file that set it and the files the limiter took the most from."""
-    resolved = json.loads((Path(folder) / 'resolved.json').read_text(encoding='utf-8'))
+    resolved = json.loads((Path(folder) / 'resolved.json').read_text(encoding='utf-8-sig'))
     level = resolved['level']
     if level.get('target_lufs') is not None:
         has_loops = any(s.get('use') == 'loop' for s in resolved['sounds'])

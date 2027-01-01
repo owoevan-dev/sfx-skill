@@ -25,14 +25,26 @@ RATE = 48000
 PEAK = 0.5                 # a rendered layer comes at this peak before the layer's gain
 TAIL_S = 3.0               # the MIDI file holds this long after the last note so releases ring out
 ALLOWED_LICENCES = ('CC0', 'Public domain', 'University of Iowa', 'Unlicense', 'MIT')
-EARLIER = re.compile(r'\b(?:before that|formerly|previously)(?: (?:licensed|released))?(?: under)? CC[- ]BY(?:[- ](?:NC|SA|ND))*[- ]\d\.\d(?: \(https?://[^\s()]+\))?', re.I)      # what a bank was under until it was freed: that licence, and its address
-NO_CONDITION = {'an unclear mention of a licence', 'AI or machine-learning terms'}      # of what `licences.doubts` finds: 'Public domain' alone is such a mention
-# A part of its text that speaks of a credit asks for one, unless all of it says in one of these ways that none is asked for: what "not" or "without" in it is about no rule can tell.
-CREDIT, KIND, NEEDED = re.compile(r'\b(?:credit|attribut|acknowledg|mention)', re.I), '(?:optional|welcome|appreciated|encouraged)', '(?:needed|required|necessary|mandatory)'
-WAIVED = re.compile(rf'(?:and |but |so |with )?(?:no (?:\w+ )?(?:credit|attribution)(?: (?:or|nor) \w+)?(?: is| are)?(?: {NEEDED})?(?: but (?:is )?{KIND})?'
-                    rf'|(?:credit|attribution)(?: to [\w ]+?)?(?: is| would be)?(?: very| much| always)? (?:{KIND}(?: but (?:is )?not {NEEDED})?|not {NEEDED}(?: but (?:is )?{KIND})?)'
-                    r'|(?:free|(?:may|can) be used)(?: (?!no\b|not\b|never\b|only\b)\w+)* without (?:any )?(?:credit|attribution)'
-                    r'|(?:(?!credit|attribut|acknowledg|mention).)*\b(?:encourages|welcomes|appreciates) credit(?: and a link to [\w ]+)?)', re.I)
+# What the licence text of a bank may say besides the name of such a licence. Every other word in it may put a limit on the sound, and is for a person to read.
+CREDIT, NEEDED, KIND = '(?:credit|attribution)', '(?:needed|required|necessary|mandatory)', '(?:optional|welcome|appreciated|encouraged)'
+ANY_USE = '(?:any|all) (?:uses?|purposes?|projects?|games?)'
+SAID = re.compile(r'\b(?:' + '|'.join((                                # sentences that ask for nothing; no other word may follow one
+    rf'no {CREDIT}(?: is)?(?: {NEEDED})?(?: but (?:is )?{KIND})?', rf'{CREDIT}(?: is)? {KIND}(?: but (?:is )?not {NEEDED})?', rf'(?:{CREDIT} (?:is )?)?not {NEEDED}(?: but (?:is )?{KIND})?',
+    r'(?:no|without)(?: any| known)? (?:rights reserved|restrictions?|conditions?|copyright)', rf'free (?:to use|for {ANY_USE}|for (?:personal|private) and commercial use)(?: without {CREDIT})?',
+    rf'(?:these recordings have been freely available on this website and )?may be (?:downloaded and )?used (?:for {ANY_USE}|in games without {CREDIT})', 'commercial use is (?:allowed|permitted)',
+    r"since (?:(?:\d\d? )?(?:January|February|March|April|May|June|July|August|September|October|November|December) )?\d{4}(?: by its author's statement)?",
+    r'(?:before that|formerly|previously)(?: under)? CC[- ]BY(?:[- ](?:NC|SA|ND))*[- ]\d\.\d(?: \(https?://creativecommons\.org/licenses/[\w-]+/\d\.\d/\))?',
+    'the library also asks that the samples are not sold as such and encourages credit and a link to its homepage', 'retain named sample-author notices',
+    'each take trimmed', 'levelled and (?:repaired where steps and knocks were found|freed of steps and knocks)')) + r')(?=\s*(?:[;:,.()"]|- |$))', re.I)
+NAMES = re.compile(r'\b(?:(?:released|licen[cs]ed|dedicated|placed|published) )?(?:(?:under|in|into|to) )?(?:the )?(?:CC0(?:[- ]1\.0)?(?: Universal)?|public[- ]domain|Unlicense|MIT)(?: licen[cs]e| dedication)?\b', re.I)
+PAGES = re.compile(r'https?://(?:creativecommons\.org/publicdomain/(?:zero|mark)/1\.0/?|theremin\.music\.uiowa\.edu/MIS\.html|rytmenpinne\.wordpress\.com/sounds-and-such/salamander-grandpiano/'
+                   r'|github\.com/sfzinstruments/SalamanderGrandPiano)(?=[\s(),;]|$)')
+WORDS = frozenset("""and its of the x
+    acoustic bass basses bassoon bell bells brass cello cellos choir clarinet cymbals drum drums electric ensemble flute grand guitar harp harpsichord horn instrument instruments keys mallets marimba music musical oboe orchestra organ
+    percussion piano pipe saxophone solo steel strings synth timpani trombone trumpet tuba upright vibraphone viola violin vocal voice winds world xylophone
+    built clean direct dist1 dist2 edited edition electronic flac mono recorded recordings retrieved sample sampled samples sfz source stereo studios
+    aliexpress erhu bear sax shinyguitar sneakybass war legato tutorial big rusty black blue finger picked yr fsbs osiris salamander community vcsl vsco steeldrum
+    karoryfer lecolds bigcat versilian simon dalzell ivy audio andrea biasior freepats alexander holm kinwie jlearman sfzinstruments university iowa production soundbank py""".split())      # the last three lines: the banks that music-production sets up
 KNOWN = 'banks.json'       # {a bank played in this folder: [its size, its time, its SHA-256]}
 
 
@@ -41,15 +53,14 @@ class InstrumentError(Exception):
 
 
 def allowed(licence):
-    """Whether a bank puts no condition on the sound it makes, by what its configuration says of it: that begins with one of these licences, and nothing in it is under one that asks for something or
-    wants a credit. A line of it may end anywhere: it is read line by line, and as one."""
-    return isinstance(licence, str) and licence.strip().startswith(ALLOWED_LICENCES) and all(map(_asks_nothing, (licence, ' '.join(licence.split()))))
-
-
-def _asks_nothing(text):
-    now = re.sub(r'\bMIT licen[cs]e\b', 'MIT', EARLIER.sub('', text), flags=re.I)
-    asks = [name for name, _ in licences.detect(now) if licences.conditions(name)] or {kind for kind, _ in licences.doubts(now)} - NO_CONDITION
-    return not asks and not any(CREDIT.search(part) and not WAIVED.fullmatch(' '.join(part.split())) for part in re.split(r'[;:,.()]', re.sub(r'https?://\S+', ' ', now)))
+    """Whether a bank puts no condition on the sound it makes, by what its configuration says of it: that begins with one of these licences, and the rest is known to ask for nothing. Its lines end
+    anywhere, and it is read as one."""
+    if not isinstance(licence, str) or not licence.strip().startswith(ALLOWED_LICENCES):
+        return False
+    said = ' '.join(licences.plain(licence).split())
+    for known in (SAID, PAGES, NAMES, re.compile(r'\bby (?=[^\W\d_])')):                          # 'by' before a name; 'choir BY 4.0' is a licence
+        said = known.sub(' ', said)
+    return all(word in WORDS or re.fullmatch('v?[0-9]+(?:bit|khz)?|khz', word) for word in re.split(r'[\s;:,.()/"_+&-]+', said.lower()) if word)
 
 
 class Provider:
@@ -70,7 +81,8 @@ class Provider:
         if not allowed(entry.get('license')):
             raise InstrumentError(f"bank '{name}' is licensed '{entry.get('license')}', which may put conditions on the "
                                   'sound; this skill uses only banks whose sound needs no credit (CC0, public domain, '
-                                  'Iowa, Unlicense, MIT)')
+                                  'Iowa, Unlicense, MIT). If the user has read that and says that nothing in it limits the sound, write the '
+                                  "licence alone there ('CC0-1.0')")
         path = Path(entry['path'])
         if not path.is_file():
             raise InstrumentError(f"bank '{name}' is configured at {path}, which is not a file")

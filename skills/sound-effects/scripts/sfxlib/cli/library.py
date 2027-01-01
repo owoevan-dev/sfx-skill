@@ -402,14 +402,14 @@ def _readable(text, say):
 
 def _to_search(args, lib, answers, say):
     """What a listing goes through: (the library's index, the release's list or None, those of its recordings that the library does not hold, the library in its usual place where this is another,
-    which of them that one holds). Or, where that is all there is to say (nothing held, nothing starred, the classes), the command's exit code."""
+    which of them that one holds, all that is in the library, starred or not). Or, where that is all there is to say (nothing held, nothing starred, the classes), the command's exit code."""
     held = (lib / samples.INDEX).is_file()
     try:
         index = samples.offered(samples.load_index(lib)) if held else samples.new_index()
     except samples.SampleError as error:
         say(f'samples: {error}')
         return 1
-    only = args.starred is not None                      # what the person has starred, and nothing else
+    every, only = index['files'], args.starred is not None   # what the person has starred, and nothing else
     if only and not args.json and not any(samples.is_starred(index, f) for f in index['files']):
         print(f'Nothing is starred in the library at {lib}: --star PACK/FILE puts a star on a sound that the person likes, and a search names it first')
         return 0
@@ -439,13 +439,13 @@ def _to_search(args, lib, answers, say):
                   + '); search them with --find:')
             print(textwrap.fill(licences.one_line(', '.join(f'{name} {count}' for name, count in classes.items())), 118))
         return 0
-    return index, release, away, default, there
+    return index, release, away, default, there, every
 
 
 def _listing(args, lib, text, through, most):
     """What `samples` lists: the library's recordings, or those that hold the words of `text`; and beside them the release's recordings that
     the library does not hold, which the list that comes with the skill tells of. `most` of them unless --limit says it. For --json it gives the answer instead."""
-    (index, release, away, default, there), only = through, args.starred is not None
+    (index, release, away, default, there, every), only = through, args.starred is not None
     how = dict(passing=args.passing, exclude=args.exclude or (), min_seconds=args.min_seconds, max_seconds=args.max_seconds, project=Path.cwd().name)
     files = [f for f in index['files'] if not (args.passing and samples.screened(index, f))] if text is None else samples.find(index, text, **how)
     more = catalogue.find(index, text, **how) if text is not None and away else []
@@ -466,7 +466,7 @@ def _listing(args, lib, text, through, most):
         return dict(out, to_fetch=[_to_fetch(f) for f in more_shown]) if text is not None else out
     named = {f['library'] for f in shown}
     under, makers = {pack_id: Counter() for pack_id in index['packs']}, {pack_id: set() for pack_id in index['packs']}
-    for f in index['files']:                                    # a sound may have a licence of its own, and be by somebody else
+    for f in every:                                             # a sound may have a licence of its own, and be by somebody else, whichever of them are listed here
         under[f['library']][f.get('licence', index['packs'][f['library']]['licence'])] += 1
         makers[f['library']].add(f.get('author', index['packs'][f['library']].get('author')) or '')
     for pack_id, pack in sorted(index['packs'].items()):        # beside single sounds only the packs with something among them whose licence asks for something

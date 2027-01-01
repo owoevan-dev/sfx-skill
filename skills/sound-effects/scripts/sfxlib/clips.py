@@ -856,9 +856,27 @@ def _most_even(x, first, last, long):
     return first, first + long + beside + fade, fade, 2 * beside
 
 
+def _rounds(x):
+    """([after how many frames a clip that swells evenly is the same again once, twice and so on, as often as it does], how many frames a round lasts, (first, last) of the part of it that swells so): a
+    rest at its start or its end that is longer than those between is no part of that. ([], 0, (0, all of it)) for every other clip."""
+    w, e = RATE // 200, sum(_loudness(x))
+    loud = e >= 0.3 * np.percentile(e, 98)
+    first, last = int(np.argmax(loud)), len(e) - int(np.argmax(loud[::-1]))
+    k = _swells(x) or _swells(x[first * w:last * w])
+    if not k:
+        return [], 0, (0, len(x))
+    rest = k - int(np.mean(loud[first:last]) * k)
+    first, last = max(0, first - rest), min(len(e), last + rest)
+    e, at = e[first:last] - np.mean(e[first:last]), [k]
+    while (n := len(at) + 1) * k <= len(e):                # the error of a round read to 5 ms would add up: each length is looked for beside what those before it come to, and where less than half a
+        near = at[-1] * n // (n - 1)                       # round is left to go by, that is all there is to tell
+        at.append(max(range(near - 3, min(near + 3, len(e) - k // 2) + 1), key=lambda i: _alike(e[i:], e[:len(e) - i]), default=near))
+    return [n * w for n in at], at[-1] * w // len(at), (first * w, last * w)
+
+
 def closed(x, whole=False, long=None):
     """(one period of a loop made of the clip, the frames of it that were used, what to say): its end faded into its start. `whole`: its softer ends too. `long`: one of so many frames, made of
-    where the clip is most even; of a clip that beats, as many whole beats as last no less. TooShort where it holds none that long."""
+    where the clip is most even; of a clip that beats or swells evenly, as many whole beats as last no less. TooShort where it holds none that long."""
     beaten = _beaten(x)
     if beats := from_strike_to_strike(x, whole, beaten, long):
         return beats
@@ -866,8 +884,19 @@ def closed(x, whole=False, long=None):
     if last - first < LEAST_LOOP_S * RATE:
         raise ClipError(f'too short to go round as a loop: {(last - first) / RATE:.2f} s of it stand at one level')
     fade, lags = min((last - first) // 3, int(CROSSFADE_S * RATE)), min(int(LAG_S * RATE), (last - first) // 3)
+    went = ''
     if long:
+        rounds, every, (a, b) = _rounds(x[first:last])
+        rounds = [n for n in rounds if n <= longest(b - a)]
+        if enough := [n for n in rounds if n >= long - STEP * RATE // 1000]:
+            long, first, last = enough[0], first + a, first + b
+            went = f"{len(rounds) - len(enough) + 1} round{'s' * (len(enough) < len(rounds))} of {every / RATE:.2f} s, "
+        elif rounds and last - first - (b - a) < every:    # nothing else of it is left
+            raise TooShort(rounds[-1])
+        begins = first
         first, last, fade, lags = _most_even(x, first, last, long)
+        into = (first - begins) % every if went else 0     # from the start of a round, and not out of the middle of a ring
+        first, last = first - into, last - into
     x = x[first:last]
     head, tail = x[:fade], x[len(x) - fade - lags:]
     size = fast_length(len(tail) + fade)
@@ -882,7 +911,7 @@ def closed(x, whole=False, long=None):
     y[:fade] = _faded(tail[at:at + fade], head, float(alike[at]))
     beside = at_its_join(y) if beaten[2] else ''                           # strikes in a bed, or too close together to be cut from the one to the other
     where_from = 'from where it is most even, ' if long else 'its softer ends left out, ' if (first, last) != (0, there) else ''
-    return carried_round(y, long or len(y)), (first, last), f'{where_from}its end faded into its start over {fade / RATE:.1f} s{"; " + beside if beside else ""}'
+    return carried_round(y, long or len(y)), (first, last), f'{where_from}{went}its end faded into its start over {fade / RATE:.1f} s{"; " + beside if beside else ""}'
 
 
 def _loudness(x):

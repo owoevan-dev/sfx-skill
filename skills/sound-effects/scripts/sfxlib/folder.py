@@ -32,7 +32,7 @@ from pathlib import Path
 import numpy as np
 
 from . import RATE, VERSION, check, clips, export, licences, loudness, measure, render, samples, wav
-from .record import as_it_was, is_link
+from .record import RecordError, as_it_was, is_link, sums
 
 LEVEL = -18.0                      # a coin made alone and one made in a set of fifty stand at the same level
 BED_UNDER_DB = 12.0                # loops lie this far under the one-shots where there are none to follow
@@ -249,12 +249,12 @@ def _set_down(folder, read):
                 raise ValueError('a sound in it names a recording that it does not list')
             if not all(isinstance(name, str) for name, *_ in files):
                 raise ValueError('a sound in it has something else for a name')
-            asks, sums = {n for n, r in lists.items() if licences.conditions(r['licence'])}, {}
+            asks, listed = {n for n, r in lists.items() if licences.conditions(r['licence'])}, sums(folder)
             free, each = {n for n, r in lists.items() if samples.is_own(r)} - asks, {n: dict(r, clip=n, clip_sha256=r.get('sha256')) for n, r in lists.items()}
-            with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RecursionError):
-                sums = {f['path']: f['sha256'] for f in json.loads((folder / 'files.json').read_text(encoding='utf-8'))}
             return {name: {'owed': [each[n] for n in names if n in asks], 'free': [each[n] for n in names if n in free], 'words': [(n, licences.one_line(lists[n]['from'])) for n in names if lists[n].get('from')], 'of': list(names), 'design': {k: s[k] for k in ('category', 'recipe', 'notes') if k in s}, 'by': f"designed with {held['made_by']}", 'loop': bool(s.get('loop')) or s.get('use') == 'loop',
-                           'frames': f['loop']['end'] if isinstance(f.get('loop'), dict) and isinstance(f['loop'].get('end'), int) else None, 'sha256': '' if f.get('changed') else sums.get(name)} for name, s, f, names in files}
+                           'frames': f['loop']['end'] if isinstance(f.get('loop'), dict) and isinstance(f['loop'].get('end'), int) else None, 'sha256': '' if f.get('changed') else listed.get(name)} for name, s, f, names in files}
+        except RecordError as error:
+            read.setdefault('unread', {})[record] = str(error)
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
             read.setdefault('unread', {})[record] = f'{record} cannot be read ({error}): mend it, or move it away, and run this again'
     return {}
@@ -338,6 +338,14 @@ def put_right(row, since):
         row = {**{k: v for k, v in row.items() if k not in WHOSE}, **{k: now[k] for k in (*WHOSE, 'was') if k in now}}
     within = {k: [put_right(one, since) if isinstance(one, dict) else one for one in row[k]] for k in ('parts', 'also') if isinstance(row.get(k), list)}
     return {**row, **within, **({'origin': put_right(row['origin'], since)} if isinstance(row.get('origin'), dict) else {})}
+
+
+def render_by_now(resolved, since):
+    """A render's record with every recording in it whose it is by now (`put_right`); the same record where nothing of that was put right since."""
+    rows = [(row, put_right(row, since)) for row in resolved.get('recordings', ())]
+    if all(licences.claim(row) == licences.claim(now) for row, now in rows):
+        return resolved
+    return dict(resolved, recordings=[{'author': '', 'page': '', **now, 'conditions': licences.conditions(now['licence'])} for _, now in rows])
 
 
 def _weighs(row):
