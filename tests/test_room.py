@@ -173,7 +173,7 @@ class Room(InAGame):
             self.assertEqual((self.row('tap.wav')[key], self.row('tap.wav')['room'], len(self.read('tap.wav'))), (now, first['room'], long), more)           # and no second room is laid on it
             if key == 'level':                                                                         # and the file is so loud, whatever the record says
                 self.assertAlmostEqual(self.loud('tap.wav'), now, delta=0.1)
-        self.assertIn('tap.ogg would stand beside it: keep its format', self.fit('tap', '--room', '0.8', '--format', 'ogg', code=1))
+        self.assertIn('tap.flac would stand beside it: keep its format', self.fit('tap', '--room', '0.8', '--format', 'flac', code=1))
 
     def test_what_was_kept_in_a_room_is_not_laid_in_another(self):
         library, second = self.top / 'library', self.top / 'second' / 'sounds'

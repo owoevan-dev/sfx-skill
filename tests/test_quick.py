@@ -615,9 +615,9 @@ class Fit(InAGame):
         """Once --from was written down of them they had somebody, and the text that lay beside them was passed over."""
         self.clip('pack/bell.wav', hit(hz=700)[:, None])
         (self.clips / 'pack/LICENSE.txt').write_text('In games, if you credit Ada Lund.', encoding='utf-8')
-        for asked in ([self.clips / 'pack/bell.wav'], [self.clips / 'pack']):
-            self.assertRegex(self.fit(*asked, '--from', 'recorded by Ada', into=self.top / f'told_{len(str(asked[0]))}'), r'Came with them: \S*pack/LICENSE\.txt\.')
-        self.assertNotIn('Came with them', self.fit(next(self.top.glob('told_*')) / 'bell.wav', into=self.top / 'next'))          # and once
+        for asked, told in ((self.clips / 'pack/bell.wav', self.top / 'by_file'), (self.clips / 'pack', self.top / 'by_folder')):
+            self.assertRegex(self.fit(asked, '--from', 'recorded by Ada', into=told), r'Came with them: \S*pack/LICENSE\.txt\.')
+            self.assertNotIn('Came with them', self.fit(told / 'bell.wav', into=self.top / f'after_{told.name}'))          # and once
 
     def test_a_licence_that_came_with_the_clips_is_named(self):
         """A pack that was bought or found says what it asks for in a text of its own, beside the sounds or some folders up."""
