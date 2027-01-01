@@ -858,7 +858,7 @@ def _most_even(x, first, last, long):
 
 def _rounds(x):
     """([after how many frames a clip that swells evenly is the same again once, twice and so on, as often as it does], how many frames a round lasts, (first, last) of the part of it that swells so): a
-    rest at its start or its end that is longer than those between is no part of that. ([], 0, (0, all of it)) for every other clip."""
+    rest at its start or its end that is longer than those between is no part of that. Of an alarm of two tones by turns, every other length. ([], 0, (0, all of it)) for every other clip."""
     w, e = RATE // 200, sum(_loudness(x))
     loud = e >= 0.3 * np.percentile(e, 98)
     first, last = int(np.argmax(loud)), len(e) - int(np.argmax(loud[::-1]))
@@ -871,7 +871,8 @@ def _rounds(x):
     while (n := len(at) + 1) * k <= len(e):                # the error of a round read to 5 ms would add up: each length is looked for beside what those before it come to, and where less than half a
         near = at[-1] * n // (n - 1)                       # round is left to go by, that is all there is to tell
         at.append(max(range(near - 3, min(near + 3, len(e) - k // 2) + 1), key=lambda i: _alike(e[i:], e[:len(e) - i]), default=near))
-    return [n * w for n in at], at[-1] * w // len(at), (first * w, last * w)
+    loudest = first + int(np.argmax(e[:k]))
+    return [n * w for n in at][1::2] if _by_turns(x, [(loudest + n) * 5 for n in (0, *at)], 1) else [n * w for n in at], at[-1] * w // len(at), (first * w, last * w)
 
 
 def closed(x, whole=False, long=None):
@@ -890,7 +891,7 @@ def closed(x, whole=False, long=None):
         rounds = [n for n in rounds if n <= longest(b - a)]
         if enough := [n for n in rounds if n >= long - STEP * RATE // 1000]:
             long, first, last = enough[0], first + a, first + b
-            went = f"{len(rounds) - len(enough) + 1} round{'s' * (len(enough) < len(rounds))} of {every / RATE:.2f} s, "
+            went = f"{(many := round(long / every))} round{'s' * (many > 1)} of {every / RATE:.2f} s, "
         elif rounds and last - first - (b - a) < every:    # nothing else of it is left
             raise TooShort(rounds[-1])
         begins = first

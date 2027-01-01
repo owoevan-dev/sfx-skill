@@ -1037,6 +1037,23 @@ class Loops(unittest.TestCase):
             self.assertAlmostEqual(caught.exception.most / RATE, most, delta=0.012)
             self.assertEqual(len(clips.closed(rings(there, 0.1, 2.6), long=int(caught.exception.most / RATE * 100) * 480)[0]), caught.exception.most)          # which is asked for next, as it was told
 
+    def test_an_alarm_of_two_tones_goes_round_after_an_even_number(self):
+        """High, low, high, low, and where it came round the high one twice: its rounds were counted by how loud they are alone."""
+        def alarm(long, lead, every, tones):
+            x, t = hiss(long, -50), seconds(0.4)
+            for n, a in enumerate(np.arange(lead, long, every)):
+                part = x[int(round(a * RATE)):][:len(t)]
+                part += (0.4 * np.sin(2 * np.pi * tones[n % len(tones)] * t) * np.sin(np.pi * t / 0.4) ** 2)[:len(part)]
+            return x[:, None]
+        for lead, every, tones, asked, many in ((0.1, 2.6, (300, 600), 12.0, 6), (0.1, 2.6, (300, 600), 15.6, 6), (0.3, 1.1, (450, 800), 4.0, 4), (0.3, 1.1, (450, 800), 5.0, 6), (0.1, 2.6, (300, 300), 12.0, 5)):
+            with self.subTest(every=every, tones=tones, asked=asked):
+                y, _, said = clips.closed(alarm(20.0, lead, every, tones), long=int(asked * RATE))
+                self.assertAlmostEqual(len(y) / RATE, many * every, delta=0.012)
+                self.assertIn(f'{many} rounds of {every:.2f} s', said)
+        with self.assertRaises(clips.TooShort) as caught:                       # five of them fit, and four is the most that goes round
+            clips.closed(alarm(14.0, 0.1, 2.6, (300, 600)), long=12 * RATE)
+        self.assertAlmostEqual(caught.exception.most / RATE, 10.4, delta=0.012)
+
     def test_one_that_hurries_goes_round_no_shorter_than_asked_either(self):
         """How many beats it takes was reckoned from the usual one: of a clock whose first beats are shorter six seconds were asked for, and 5.88 came without a word."""
         beats = np.array([0.95, 0.96, 0.96, 0.97, 0.97, 0.98, 1.0, 1.0, 1.0, 1.0, 1.0, 1.02, 1.02, 1.02])

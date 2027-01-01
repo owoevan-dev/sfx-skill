@@ -537,6 +537,35 @@ class PutRight(Whose):
         self.run_it('fit', 'hit=shared/s', '--library', 'of_bob', '--into', 'game/sounds')
         self.assertEqual(self.credits('game/sounds'), [('Alice', BY), ('Bob', BY_SA)])
 
+    def test_the_last_word_holds_however_often_it_was_taken_out(self):
+        """A recording came in three times, under a pack's name of its own each time, and was not for sale in the end: the page made anew of it said that it needs no credit."""
+        self.tone('a/tap.wav', 700)
+
+        def comes(pack, licence):
+            self.run_it('samples', '--library', 'library', '--add', 'a/tap.wav', '--pack', pack, '--licence', licence, '--author', 'Ada')
+
+        def goes(pack):
+            self.run_it('samples', '--library', 'library', '--drop', f'{pack}/tap')
+
+        def render(pack, into):
+            self.project(('hit', pack, 'tap'))
+            self.run_it('render', 'test.sfx.json', '--samples', 'library', '--output', into)
+        with mock.patch.dict(os.environ, SFX_SKILL_LIBRARY=str(self.top / 'library')):
+            comes('zed', BY)
+            goes('zed')
+            comes('alpha', BY_NC)
+            self.right('--licence', 'CC0-1.0', name='alpha/tap')
+            render('alpha', 'old')
+            goes('alpha')
+            comes('zed', BY)
+            self.right('--licence', BY_NC, name='zed/tap')
+            render('zed', 'fresh')
+            self.run_it('audition', 'fresh')
+            page = Path('fresh/audition.html').read_text(encoding='utf-8')
+            self.assertEqual([r['licence'] for r in json.JSONDecoder().raw_decode(page[page.index('{"title"'):])[0]['recordings']], [BY_NC])
+            self.run_it('export', 'fresh', '--target', 'web', '--output', 'first')
+            self.assertIn('CC0-1.0 by Ada -> CC-BY-NC-4.0 by Ada', self.run_it('export', 'old', '--target', 'web', '--output', 'second', code=1))
+
     def test_an_export_of_what_was_rendered_before_waits_for_a_new_render(self):
         """Given away, the person had written down, and it was not for sale after all: `listen` said so of the render, and a new export of it, and its page, that no credit is needed."""
         self.meis('CC0-1.0')

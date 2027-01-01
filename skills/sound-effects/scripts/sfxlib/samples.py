@@ -903,8 +903,8 @@ def _add_locked(source, library, members, audio, licence, status, pack, title, a
     staging = inside(library, library / '.staging' / pack_id)
     seen = {f['sha256']: f for f in index['files']}
     names = {f['file'] for f in index['files'] if f['library'] == pack_id}
-    trash = index_or_none(library / TRASH)               # what the person took out: that comes in again only where it is meant, not with the rest of its folder,
-    gone, by_itself = {f['sha256']: f for f in trash['files']}, is_sound(source) or Path(os.path.realpath(library / TRASH)) in Path(os.path.realpath(source)).parents
+    trash = index_or_none(library / TRASH)               # what the person took out, as they said last: that comes in again only where it is meant, not with the rest of its folder,
+    gone, by_itself = {f['sha256']: f for f in sorted(trash['files'], key=lambda f: len(licences.taken_back(f)))}, is_sound(source) or Path(os.path.realpath(library / TRASH)) in Path(os.path.realpath(source)).parents
     kept_for = {f['file']: f['sha256'] for f in trash['files'] if f['library'] == pack_id}    # and no other sound gets its name, by which a project may play it
     rows, moves, skipped, kept, stay, duplicates, restored, more, held, since, turned = [], [], [], [], {}, 0, 0, False, [], {}, []
     entry = shelf.finder(index)
